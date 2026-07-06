@@ -14,3 +14,6 @@ spring:
 server:
   address: 0.0.0.0
   port: 8080
+
+anthropic:
+  api-key: ${ANTHROPIC_API_KEY}
