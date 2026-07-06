@@ -1,0 +1,12 @@
+# Local AI runtime state
+.atl/
+
+# Maven build output
+target/
+
+# H2 embedded database files (runtime data, not source)
+data/
+
+# IDE
+.idea/
+*.iml
