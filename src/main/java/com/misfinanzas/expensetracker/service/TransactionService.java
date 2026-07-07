@@ -36,22 +36,21 @@ public class TransactionService {
         this.categoryNormalizer = categoryNormalizer;
     }
 
-    public Transaction save(TransactionType type, BigDecimal amount, String currency,
-                             LocalDate date, String concept, String categoryName) {
-        Category category = resolveCategory(type, categoryName);
-        Transaction transaction = new Transaction(type, amount, currency, date, concept, category);
+    public Transaction save(TransactionType type, TransactionCommand command) {
+        Category category = resolveCategory(type, command.categoryName());
+        Transaction transaction = new Transaction(type, command.amount(), command.currency(),
+                command.date(), command.concept(), category);
         return transactionRepository.save(transaction);
     }
 
-    public Transaction edit(Long id, BigDecimal amount, String currency, LocalDate date,
-                             String concept, String categoryName) {
+    public Transaction edit(Long id, TransactionCommand command) {
         Transaction transaction = transactionRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
-        transaction.setAmount(amount);
-        transaction.setCurrency(currency);
-        transaction.setDate(date);
-        transaction.setConcept(concept);
-        transaction.setCategory(resolveCategory(transaction.getType(), categoryName));
+        transaction.setAmount(command.amount());
+        transaction.setCurrency(command.currency());
+        transaction.setDate(command.date());
+        transaction.setConcept(command.concept());
+        transaction.setCategory(resolveCategory(transaction.getType(), command.categoryName()));
         return transactionRepository.save(transaction);
     }
 

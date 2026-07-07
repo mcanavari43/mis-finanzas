@@ -37,8 +37,8 @@ class TransactionServiceTest {
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction saved = service.save(TransactionType.EXPENSE, new BigDecimal("50.00"), "EUR",
-                LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado");
+        Transaction saved = service.save(TransactionType.EXPENSE, new TransactionCommand(
+                new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
 
         assertThat(saved.getCategory()).isSameAs(groceries);
         verify(categoryNormalizer).resolve("Supermercado");
@@ -49,8 +49,8 @@ class TransactionServiceTest {
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction saved = service.save(TransactionType.INCOME, new BigDecimal("1500.00"), "EUR",
-                LocalDate.of(2026, 6, 1), "Salary", null);
+        Transaction saved = service.save(TransactionType.INCOME, new TransactionCommand(
+                new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null));
 
         assertThat(saved.getCategory()).isNull();
         verifyNoInteractions(categoryNormalizer);
@@ -67,8 +67,8 @@ class TransactionServiceTest {
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction edited = service.edit(1L, new BigDecimal("25.00"), "EUR",
-                LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado");
+        Transaction edited = service.edit(1L, new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado"));
 
         assertThat(edited.getAmount()).isEqualByComparingTo("25.00");
         assertThat(edited.getDate()).isEqualTo(LocalDate.of(2026, 6, 15));
