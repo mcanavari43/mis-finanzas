@@ -13,10 +13,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -57,6 +60,28 @@ class TransactionServiceTest {
     }
 
     @Test
+    void save_expense_withNullCategoryName_throwsIllegalArgumentException() {
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThatThrownBy(() -> service.save(TransactionType.EXPENSE, new TransactionCommand(
+                new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("category is required for an expense");
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void save_expense_withBlankCategoryName_throwsIllegalArgumentException() {
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThatThrownBy(() -> service.save(TransactionType.EXPENSE, new TransactionCommand(
+                new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "   ")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("category is required for an expense");
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
     void edit_updatesFieldsAndReResolvesCategory_forExpense() {
         Category oldCategory = new Category("Farmacia", "farmacia");
         Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"),
@@ -77,12 +102,36 @@ class TransactionServiceTest {
     }
 
     @Test
+    void edit_unknownId_throwsNoSuchElementException() {
+        when(transactionRepository.findById(99L)).thenReturn(Optional.empty());
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThatThrownBy(() -> service.edit(99L, new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado")))
+                .isInstanceOf(NoSuchElementException.class);
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
     void delete_delegatesToRepositoryDeleteById() {
+        when(transactionRepository.findById(7L)).thenReturn(Optional.of(
+                new Transaction(TransactionType.INCOME, new BigDecimal("10.00"), "EUR",
+                        LocalDate.of(2026, 6, 1), "Concept", null)));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
         service.delete(7L);
 
         verify(transactionRepository).deleteById(7L);
+    }
+
+    @Test
+    void delete_unknownId_throwsNoSuchElementException() {
+        when(transactionRepository.findById(404L)).thenReturn(Optional.empty());
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThatThrownBy(() -> service.delete(404L))
+                .isInstanceOf(NoSuchElementException.class);
+        verify(transactionRepository, never()).deleteById(any());
     }
 
     @Test

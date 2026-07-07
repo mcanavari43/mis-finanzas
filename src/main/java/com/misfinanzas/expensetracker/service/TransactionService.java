@@ -55,6 +55,8 @@ public class TransactionService {
     }
 
     public void delete(Long id) {
+        transactionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
         transactionRepository.deleteById(id);
     }
 
@@ -136,6 +138,9 @@ public class TransactionService {
     private Category resolveCategory(TransactionType type, String categoryName) {
         if (type == TransactionType.INCOME) {
             return null;
+        }
+        if (categoryName == null || categoryName.isBlank()) {
+            throw new IllegalArgumentException("category is required for an expense");
         }
         return categoryNormalizer.resolve(categoryName);
     }
