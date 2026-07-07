@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.web.TransactionForm;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -12,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -23,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -57,9 +60,17 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                 "Supermercado", "EUR", 0.92, true));
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
 
-        mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
                 .andExpect(status().isOk())
-                .andExpect(view().name("confirm"));
+                .andExpect(view().name("confirm"))
+                .andExpect(model().attribute("unreadableNotice", false))
+                .andReturn();
+        TransactionForm prefilled = (TransactionForm) uploadResult.getModelAndView().getModel().get("form");
+        assertThat(prefilled.getAmount()).isEqualByComparingTo("42.50");
+        assertThat(prefilled.getCurrency()).isEqualTo("EUR");
+        assertThat(prefilled.getDate()).isEqualTo(LocalDate.of(2026, 6, 10));
+        assertThat(prefilled.getConcept()).isEqualTo("Mercadona");
+        assertThat(prefilled.getCategory()).isEqualTo("Supermercado");
         assertThat(transactionRepository.findAll()).isEmpty();
 
         mockMvc.perform(post("/confirm")
@@ -85,9 +96,16 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         when(receiptExtractor.extract(any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
 
-        mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
                 .andExpect(status().isOk())
-                .andExpect(view().name("confirm"));
+                .andExpect(view().name("confirm"))
+                .andExpect(model().attribute("unreadableNotice", true))
+                .andReturn();
+        TransactionForm emptyForm = (TransactionForm) uploadResult.getModelAndView().getModel().get("form");
+        assertThat(emptyForm.getAmount()).isNull();
+        assertThat(emptyForm.getDate()).isNull();
+        assertThat(emptyForm.getConcept()).isNull();
+        assertThat(emptyForm.getCategory()).isNull();
         assertThat(transactionRepository.findAll()).isEmpty();
 
         // Extraction failure is never a dead end (spec: "Extraction Failure
