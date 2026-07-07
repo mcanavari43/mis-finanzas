@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -93,7 +95,21 @@ class ReceiptControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
-        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new BigDecimal("42.50")), eq("EUR"),
-                eq(LocalDate.of(2026, 6, 10)), eq("Mercadona"), eq("Supermercado"));
+        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado")));
+    }
+
+    @Test
+    void postConfirm_rejectsBlankCategory_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/confirm")
+                        .param("amount", "42.50")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-10")
+                        .param("concept", "Mercadona")
+                        .param("category", ""))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(transactionService, never()).save(any(), any());
     }
 }

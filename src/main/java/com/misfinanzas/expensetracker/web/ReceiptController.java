@@ -5,9 +5,14 @@ import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +32,8 @@ import java.util.List;
  */
 @Controller
 public class ReceiptController {
+
+    private static final Logger log = LoggerFactory.getLogger(ReceiptController.class);
 
     private final ReceiptExtractor receiptExtractor;
     private final CategoryRepository categoryRepository;
@@ -58,10 +65,22 @@ public class ReceiptController {
     }
 
     @PostMapping("/confirm")
-    public String confirm(@ModelAttribute TransactionForm form) {
-        transactionService.save(TransactionType.EXPENSE, form.getAmount(), form.getCurrency(), form.getDate(),
-                form.getConcept(), form.getCategory());
+    public String confirm(@Valid @ModelAttribute("form") TransactionForm form, BindingResult bindingResult,
+                           Model model) {
+        FormValidation.requireCategoryForExpense(form, bindingResult);
+        if (bindingResult.hasErrors()) {
+            log.warn("Rejected receipt confirmation due to validation errors: {}", bindingResult.getFieldErrors());
+            model.addAttribute("formAction", "/confirm");
+            return "confirm";
+        }
+        transactionService.save(TransactionType.EXPENSE, toCommand(form));
+        log.info("Receipt confirmed and saved as expense: concept={}", form.getConcept());
         return "redirect:/dashboard";
+    }
+
+    private TransactionCommand toCommand(TransactionForm form) {
+        return new TransactionCommand(form.getAmount(), form.getCurrency(), form.getDate(), form.getConcept(),
+                form.getCategory());
     }
 
     private TransactionForm toForm(ExtractionResult result) {

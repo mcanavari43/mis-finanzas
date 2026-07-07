@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<div th:replace="~{fragments/layout :: nav}"></div>
+<h1 th:text="#{error.heading}">Error</h1>
+<p th:text="#{${errorMessageKey}}">Something went wrong.</p>
+<a th:href="@{/dashboard}" th:text="#{error.backLink}">Back to dashboard</a>
+</body>
+</html>

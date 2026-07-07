@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,8 +62,8 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        verify(transactionService).save(eq(TransactionType.INCOME), eq(new BigDecimal("1500.00")), eq("EUR"),
-                eq(LocalDate.of(2026, 6, 1)), eq("Salary"), eq(null));
+        verify(transactionService).save(eq(TransactionType.INCOME), eq(new TransactionCommand(
+                new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null)));
     }
 
     @Test
@@ -88,8 +91,8 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        verify(transactionService).edit(eq(1L), eq(new BigDecimal("25.00")), eq("EUR"),
-                eq(LocalDate.of(2026, 6, 15)), eq("Mercadona"), eq("Supermercado"));
+        verify(transactionService).edit(eq(1L), eq(new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado")));
     }
 
     @Test
@@ -99,6 +102,91 @@ class TransactionControllerTest {
                 .andExpect(redirectedUrl("/transactions"));
 
         verify(transactionService).delete(7L);
+    }
+
+    @Test
+    void create_rejectsNegativeAmount_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "-5.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-01")
+                        .param("concept", "Salary"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(transactionService, never()).save(any(), any());
+    }
+
+    @Test
+    void create_rejectsBlankConcept_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-01")
+                        .param("concept", ""))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(transactionService, never()).save(any(), any());
+    }
+
+    @Test
+    void create_rejectsBlankCategory_forExpense_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "EXPENSE")
+                        .param("amount", "25.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-15")
+                        .param("concept", "Mercadona")
+                        .param("category", ""))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(transactionService, never()).save(any(), any());
+    }
+
+    @Test
+    void editForm_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
+        when(transactionRepository.findById(999L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/transactions/999/edit"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void update_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
+        org.mockito.Mockito.doThrow(new java.util.NoSuchElementException("Transaction not found: 999"))
+                .when(transactionService).edit(eq(999L), any());
+
+        mockMvc.perform(post("/transactions/999")
+                        .param("type", "EXPENSE")
+                        .param("amount", "25.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-15")
+                        .param("concept", "Mercadona")
+                        .param("category", "Supermercado"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void delete_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
+        org.mockito.Mockito.doThrow(new java.util.NoSuchElementException("Transaction not found: 999"))
+                .when(transactionService).delete(999L);
+
+        mockMvc.perform(post("/transactions/999/delete"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void list_rendersEmptyStateMessage_whenNoTransactions() throws Exception {
+        when(transactionRepository.findAll()).thenReturn(List.of());
+
+        mockMvc.perform(get("/transactions"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("ledger"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Todavía no hay movimientos.")));
     }
 
     @Test

@@ -27,22 +27,27 @@
     <div>
         <label for="amount" th:text="#{confirm.amount}">Amount</label>
         <input id="amount" type="number" step="0.01" th:field="*{amount}"/>
+        <span class="fieldError" th:if="${#fields.hasErrors('amount')}" th:errors="*{amount}">Amount error</span>
     </div>
     <div>
         <label for="currency" th:text="#{confirm.currency}">Currency</label>
         <input id="currency" type="text" th:field="*{currency}"/>
+        <span class="fieldError" th:if="${#fields.hasErrors('currency')}" th:errors="*{currency}">Currency error</span>
     </div>
     <div>
         <label for="date" th:text="#{confirm.date}">Date</label>
         <input id="date" type="date" th:field="*{date}"/>
+        <span class="fieldError" th:if="${#fields.hasErrors('date')}" th:errors="*{date}">Date error</span>
     </div>
     <div>
         <label for="concept" th:text="#{confirm.concept}">Concept / merchant</label>
         <input id="concept" type="text" th:field="*{concept}"/>
+        <span class="fieldError" th:if="${#fields.hasErrors('concept')}" th:errors="*{concept}">Concept error</span>
     </div>
     <div>
         <label for="category" th:text="#{confirm.category}">Category</label>
         <input id="category" type="text" th:field="*{category}"/>
+        <span class="fieldError" th:if="${#fields.hasErrors('category')}" th:errors="*{category}">Category error</span>
     </div>
     <button type="submit" th:text="#{confirm.submit}">Save</button>
     <a th:href="@{/transactions}" th:text="#{common.cancel}">Cancel</a>
