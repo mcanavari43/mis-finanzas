@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,12 +44,12 @@ class CategoryMergeIntegrationTest {
 
     @Test
     void caseAccentAndWhitespaceVariants_silentlyMergeIntoOneCategory() {
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("30.00"), "EUR",
-                LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado");
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("20.00"), "EUR",
-                LocalDate.of(2026, 6, 15), "Carrefour", "SUPERMERCADO ");
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("50.00"), "EUR",
-                LocalDate.of(2026, 6, 20), "Dia", "Súpermercado");
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("30.00"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("20.00"), "EUR",
+                LocalDate.of(2026, 6, 15), "Carrefour", "SUPERMERCADO "));
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("50.00"), "EUR",
+                LocalDate.of(2026, 6, 20), "Dia", "Súpermercado"));
 
         List<Category> categories = categoryRepository.findAll();
         assertThat(categories).hasSize(1);
@@ -63,12 +64,12 @@ class CategoryMergeIntegrationTest {
 
     @Test
     void distinctCategories_doNotMerge_andBreakdownPercentagesStillSumToExactly100() {
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
-                LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado");
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
-                LocalDate.of(2026, 6, 12), "Farmacia Central", "Farmacia");
-        transactionService.save(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
-                LocalDate.of(2026, 6, 20), "Ferreteria Lopez", "Ferreteria");
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 12), "Farmacia Central", "Farmacia"));
+        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 20), "Ferreteria Lopez", "Ferreteria"));
 
         assertThat(categoryRepository.findAll()).hasSize(3);
 
