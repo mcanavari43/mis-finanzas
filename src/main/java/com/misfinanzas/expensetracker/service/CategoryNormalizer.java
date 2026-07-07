@@ -40,13 +40,26 @@ public class CategoryNormalizer {
                 .orElseGet(() -> categoryRepository.save(new Category(suggestedName, key)));
     }
 
+    // Spanish "n with tilde" (U+00F1) is a distinct letter, not an accented
+    // "n" — it must survive diacritic stripping. It is swapped out for a
+    // Private Use Area placeholder (U+E000, never produced by normal input)
+    // before NFD decomposition — which would otherwise split it into
+    // "n" + combining tilde (U+0303) and strip the mark — and restored
+    // afterward. Unicode escapes are used (rather than literal characters)
+    // so behavior does not depend on source file encoding.
+    private static final String N_TILDE = "ñ";
+    private static final String N_TILDE_PLACEHOLDER = "";
+
     /**
      * Computes the normalized identity of a category name: lowercase, trim,
-     * collapse internal whitespace, and strip diacritics.
+     * collapse internal whitespace, and strip diacritics — while preserving
+     * "n with tilde" (U+00F1) as a distinct letter (see {@link #N_TILDE}).
      */
     static String normalize(String raw) {
         String lowerTrimmed = raw.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-        String decomposed = Normalizer.normalize(lowerTrimmed, Normalizer.Form.NFD);
-        return decomposed.replaceAll("\\p{M}", "");
+        String protectedNTilde = lowerTrimmed.replace(N_TILDE, N_TILDE_PLACEHOLDER);
+        String decomposed = Normalizer.normalize(protectedNTilde, Normalizer.Form.NFD);
+        String stripped = decomposed.replaceAll("\\p{M}", "");
+        return stripped.replace(N_TILDE_PLACEHOLDER, N_TILDE);
     }
 }

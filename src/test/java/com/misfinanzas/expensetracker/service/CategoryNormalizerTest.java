@@ -54,6 +54,16 @@ class CategoryNormalizerTest {
     }
 
     @Test
+    void normalize_preservesNTildeAsDistinctLetter_doesNotCollapseIntoPlainN() {
+        assertThat(CategoryNormalizer.normalize("Baño")).isNotEqualTo(CategoryNormalizer.normalize("Bano"));
+    }
+
+    @Test
+    void normalize_stillCollapsesAccentOnlyVariants_ontoSameKey() {
+        assertThat(CategoryNormalizer.normalize("Café")).isEqualTo(CategoryNormalizer.normalize("Cafe"));
+    }
+
+    @Test
     void resolve_keepsDissimilarCategoriesDistinct_noCrossMerge() {
         when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
         when(categoryRepository.findByNormalizedKey("ferreteria")).thenReturn(Optional.empty());
