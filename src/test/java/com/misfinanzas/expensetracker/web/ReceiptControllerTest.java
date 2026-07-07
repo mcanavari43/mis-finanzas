@@ -15,13 +15,16 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -97,6 +100,46 @@ class ReceiptControllerTest {
 
         verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new TransactionCommand(
                 new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado")));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenContentTypeIsNotImage() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.pdf", "application/pdf", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen.")));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenFileIsEmpty() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[0]);
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen.")));
+    }
+
+    @Test
+    void postUpload_degradesGracefully_whenReadingPhotoThrowsIOException() throws IOException {
+        MultipartFile brokenFile = mock(MultipartFile.class);
+        when(brokenFile.isEmpty()).thenReturn(false);
+        when(brokenFile.getContentType()).thenReturn("image/jpeg");
+        when(brokenFile.getBytes()).thenThrow(new IOException("disk read error"));
+
+        ReceiptController controller = new ReceiptController(receiptExtractor, categoryRepository,
+                transactionService);
+        org.springframework.ui.Model model = new org.springframework.ui.ExtendedModelMap();
+
+        String view = controller.upload(brokenFile, model);
+
+        org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
+        org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
+        org.mockito.Mockito.verifyNoInteractions(receiptExtractor);
     }
 
     @Test

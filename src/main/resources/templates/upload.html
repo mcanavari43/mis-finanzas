@@ -8,6 +8,10 @@
 <div th:replace="~{fragments/layout :: nav}"></div>
 <h1 th:text="#{upload.heading}">Upload receipt</h1>
 
+<p th:if="${uploadError != null and uploadError}" th:text="#{upload.invalidPhoto}">
+    The file must be an image.
+</p>
+
 <form action="/upload" method="post" enctype="multipart/form-data">
     <label for="photo" th:text="#{upload.selectPhoto}">Receipt photo</label>
     <input id="photo" type="file" name="photo" accept="image/*" required/>

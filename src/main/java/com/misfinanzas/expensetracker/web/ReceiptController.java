@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
 
 /**
@@ -53,14 +52,39 @@ public class ReceiptController {
 
     @PostMapping("/upload")
     public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
+        if (!isImage(photo)) {
+            log.warn("Rejected receipt upload: contentType={} empty={}", photo.getContentType(), photo.isEmpty());
+            model.addAttribute("uploadError", true);
+            return "upload";
+        }
+
+        byte[] bytes;
+        try {
+            bytes = photo.getBytes();
+        } catch (IOException e) {
+            log.warn("Could not read uploaded photo, falling back to manual entry", e);
+            return renderUnreadableFallback(model);
+        }
+
         List<String> knownCategories = categoryRepository.findAll().stream()
                 .map(Category::getDisplayName)
                 .toList();
-        ExtractionResult result = receiptExtractor.extract(readBytes(photo), knownCategories);
+        ExtractionResult result = receiptExtractor.extract(bytes, knownCategories);
 
         model.addAttribute("form", toForm(result));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", !result.readable());
+        return "confirm";
+    }
+
+    private boolean isImage(MultipartFile photo) {
+        return !photo.isEmpty() && photo.getContentType() != null && photo.getContentType().startsWith("image/");
+    }
+
+    private String renderUnreadableFallback(Model model) {
+        model.addAttribute("form", toForm(ExtractionResult.unreadable()));
+        model.addAttribute("formAction", "/confirm");
+        model.addAttribute("unreadableNotice", true);
         return "confirm";
     }
 
@@ -94,13 +118,5 @@ public class ReceiptController {
             form.setCategory(result.category());
         }
         return form;
-    }
-
-    private byte[] readBytes(MultipartFile photo) {
-        try {
-            return photo.getBytes();
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read uploaded photo", e);
-        }
     }
 }
