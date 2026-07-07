@@ -30,8 +30,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * income/expense totals and category breakdown through the real
  * {@code TransactionController -> TransactionService -> TransactionRepository}
  * stack.
+ *
+ * <p>Overrides the shared test datasource URL with a DB name unique to this
+ * class, so isolation from other {@code @SpringBootTest} classes does not
+ * depend on Surefire's default sequential class ordering.
  */
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:TransactionEditDeleteFlowIntegrationTest;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @Transactional
 class TransactionEditDeleteFlowIntegrationTest {

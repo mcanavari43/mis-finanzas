@@ -38,8 +38,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * calls). Confirms the spec's "MUST NOT persist any transaction before
  * explicit user confirmation" rule holds end-to-end for both a successful
  * and an unreadable extraction.
+ *
+ * <p>Overrides the shared test datasource URL with a DB name unique to this
+ * class, so isolation from other {@code @SpringBootTest} classes does not
+ * depend on Surefire's default sequential class ordering.
  */
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:ReceiptUploadConfirmFlowIntegrationTest;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @Transactional
 class ReceiptUploadConfirmFlowIntegrationTest {

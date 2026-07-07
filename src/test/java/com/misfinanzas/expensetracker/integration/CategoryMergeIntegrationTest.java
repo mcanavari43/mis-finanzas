@@ -25,8 +25,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code TransactionService -> CategoryNormalizer -> CategoryRepository}
  * stack, saving real case/accent/whitespace variants of the same category
  * name rather than mocking the normalizer.
+ *
+ * <p>Overrides the shared test datasource URL with a DB name unique to this
+ * class, so isolation from other {@code @SpringBootTest} classes does not
+ * depend on Surefire's default sequential class ordering.
  */
-@SpringBootTest
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:CategoryMergeIntegrationTest;DB_CLOSE_DELAY=-1")
 @Transactional
 class CategoryMergeIntegrationTest {
 
