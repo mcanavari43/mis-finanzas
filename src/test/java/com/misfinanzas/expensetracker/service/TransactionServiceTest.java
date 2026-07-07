@@ -121,6 +121,29 @@ class TransactionServiceTest {
                 .satisfies(item -> assertThat(item.percentage()).isEqualByComparingTo("50.00"));
     }
 
+    @Test
+    void categoryBreakdown_nonEvenlyDivisibleSplit_percentagesSumToExactlyOneHundred() {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionRepository.sumAmountByCategoryAndPeriod(from, to)).thenReturn(List.of(
+                new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("100.00")),
+                new FakeCategoryTotal(2L, "Transporte", new BigDecimal("100.00")),
+                new FakeCategoryTotal(3L, "Ocio", new BigDecimal("100.00"))));
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to);
+
+        BigDecimal percentageSum = breakdown.stream()
+                .map(TransactionService.CategoryBreakdown::percentage)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(percentageSum).isEqualByComparingTo("100.00");
+        // Largest-remainder method: all three rows tie on remainder, so the
+        // leftover cent goes to the first row in original order (deterministic tie-break).
+        assertThat(breakdown.get(0).percentage()).isEqualByComparingTo("33.34");
+        assertThat(breakdown.get(1).percentage()).isEqualByComparingTo("33.33");
+        assertThat(breakdown.get(2).percentage()).isEqualByComparingTo("33.33");
+    }
+
     private record FakeCategoryTotal(Long categoryId, String categoryName,
                                       BigDecimal total) implements CategoryTotal {
         @Override

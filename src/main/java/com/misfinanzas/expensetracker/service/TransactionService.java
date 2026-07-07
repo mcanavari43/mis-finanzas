@@ -8,8 +8,12 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.stream.IntStream;
 
 /**
  * Application service for saving, editing, and deleting transactions, and
@@ -77,11 +81,54 @@ public class TransactionService {
         if (grandTotal.compareTo(BigDecimal.ZERO) == 0) {
             return List.of();
         }
-        return totals.stream()
-                .map(t -> new CategoryBreakdown(t.getCategoryName(), t.getTotal(),
-                        t.getTotal().multiply(BigDecimal.valueOf(100))
-                                .divide(grandTotal, 2, RoundingMode.HALF_UP)))
-                .toList();
+        return distributePercentages(totals, grandTotal);
+    }
+
+    /**
+     * Splits 100% across {@code totals} using the largest-remainder method
+     * (Hare-Niemeyer): each row's exact percentage is floored to 2 decimals,
+     * then the leftover hundredths are handed out one cent at a time to the
+     * rows with the largest fractional remainder, so the rounded values
+     * always sum to exactly 100.00 regardless of how the amounts divide.
+     * Ties in remainder are broken by original row order.
+     */
+    private List<CategoryBreakdown> distributePercentages(
+            List<TransactionRepository.CategoryTotal> totals, BigDecimal grandTotal) {
+        int rowCount = totals.size();
+        BigDecimal[] flooredPercentages = new BigDecimal[rowCount];
+        BigDecimal[] remainders = new BigDecimal[rowCount];
+        BigDecimal flooredSum = BigDecimal.ZERO;
+        for (int i = 0; i < rowCount; i++) {
+            BigDecimal exactPercentage = totals.get(i).getTotal()
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(grandTotal, 10, RoundingMode.HALF_UP);
+            BigDecimal floored = exactPercentage.setScale(2, RoundingMode.FLOOR);
+            flooredPercentages[i] = floored;
+            remainders[i] = exactPercentage.subtract(floored);
+            flooredSum = flooredSum.add(floored);
+        }
+        int shortfallCents = BigDecimal.valueOf(100).subtract(flooredSum)
+                .movePointRight(2)
+                .setScale(0, RoundingMode.HALF_UP)
+                .intValueExact();
+
+        Integer[] rowsByRemainderDesc = IntStream.range(0, rowCount).boxed().toArray(Integer[]::new);
+        Arrays.sort(rowsByRemainderDesc, Comparator
+                .<Integer, BigDecimal>comparing(i -> remainders[i]).reversed()
+                .thenComparing(Comparator.naturalOrder()));
+
+        BigDecimal centAdjustment = new BigDecimal("0.01");
+        for (int rank = 0; rank < shortfallCents; rank++) {
+            int row = rowsByRemainderDesc[rank];
+            flooredPercentages[row] = flooredPercentages[row].add(centAdjustment);
+        }
+
+        List<CategoryBreakdown> breakdown = new ArrayList<>(rowCount);
+        for (int i = 0; i < rowCount; i++) {
+            breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
+                    flooredPercentages[i]));
+        }
+        return breakdown;
     }
 
     public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage) {
