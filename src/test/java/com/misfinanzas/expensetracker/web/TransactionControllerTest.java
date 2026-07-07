@@ -1,0 +1,115 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+@WebMvcTest(TransactionController.class)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+class TransactionControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private TransactionService transactionService;
+
+    @MockBean
+    private TransactionRepository transactionRepository;
+
+    @Test
+    void newForm_rendersConfirmView_withRequestedType() throws Exception {
+        mockMvc.perform(get("/transactions/new").param("type", "INCOME"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+    }
+
+    @Test
+    void create_savesTransactionThroughService() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-01")
+                        .param("concept", "Salary"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/transactions"));
+
+        verify(transactionService).save(eq(TransactionType.INCOME), eq(new BigDecimal("1500.00")), eq("EUR"),
+                eq(LocalDate.of(2026, 6, 1)), eq("Salary"), eq(null));
+    }
+
+    @Test
+    void editForm_prefillsFormFromExistingTransaction() throws Exception {
+        Category category = new Category("Farmacia", "farmacia");
+        Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Farmacia Central", category);
+        when(transactionRepository.findById(1L)).thenReturn(Optional.of(existing));
+
+        mockMvc.perform(get("/transactions/1/edit"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Farmacia Central")));
+    }
+
+    @Test
+    void update_editsTransactionThroughService() throws Exception {
+        mockMvc.perform(post("/transactions/1")
+                        .param("type", "EXPENSE")
+                        .param("amount", "25.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-15")
+                        .param("concept", "Mercadona")
+                        .param("category", "Supermercado"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/transactions"));
+
+        verify(transactionService).edit(eq(1L), eq(new BigDecimal("25.00")), eq("EUR"),
+                eq(LocalDate.of(2026, 6, 15)), eq("Mercadona"), eq("Supermercado"));
+    }
+
+    @Test
+    void delete_removesTransactionThroughService() throws Exception {
+        mockMvc.perform(post("/transactions/7/delete"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/transactions"));
+
+        verify(transactionService).delete(7L);
+    }
+
+    @Test
+    void list_rendersLedgerView_withAllTransactions() throws Exception {
+        Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", new Category("Supermercado", "supermercado"));
+        when(transactionRepository.findAll()).thenReturn(List.of(transaction));
+
+        mockMvc.perform(get("/transactions"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("ledger"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")));
+    }
+}

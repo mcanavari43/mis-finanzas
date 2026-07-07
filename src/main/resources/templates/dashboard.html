@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<div th:replace="~{fragments/layout :: nav}"></div>
+<h1 th:text="#{dashboard.heading}">Dashboard</h1>
+
+<form th:action="@{/dashboard}" method="get">
+    <label for="period" th:text="#{dashboard.period}">Period</label>
+    <input id="period" type="month" name="period" th:value="${period}"/>
+    <button type="submit" th:text="#{dashboard.periodApply}">Apply</button>
+</form>
+
+<section>
+    <p><span th:text="#{dashboard.income}">Income</span>: <span th:text="${incomeTotal}">0</span></p>
+    <p><span th:text="#{dashboard.expense}">Expense</span>: <span th:text="${expenseTotal}">0</span></p>
+</section>
+
+<section>
+    <h2 th:text="#{dashboard.categoryBreakdown}">Category breakdown</h2>
+    <p th:if="${breakdown.isEmpty()}" th:text="#{dashboard.noExpenses}">No expenses</p>
+    <div th:unless="${breakdown.isEmpty()}">
+        <canvas id="categoryChart" width="300" height="300"></canvas>
+        <ul>
+            <li th:each="item : ${breakdown}">
+                <span th:text="${item.categoryName()}">Category</span>:
+                <span th:text="${item.percentage()} + '%'">0%</span>
+            </li>
+        </ul>
+        <script th:inline="javascript">
+            /*<![CDATA[*/
+            const categoryBreakdown = /*[[${breakdownJson}]]*/ [];
+            new Chart(document.getElementById('categoryChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: categoryBreakdown.map(function (entry) { return entry.categoryName; }),
+                    datasets: [{
+                        data: categoryBreakdown.map(function (entry) { return entry.percentage; })
+                    }]
+                }
+            });
+            /*]]>*/
+        </script>
+    </div>
+</section>
+</body>
+</html>

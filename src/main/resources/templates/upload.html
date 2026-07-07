@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<div th:replace="~{fragments/layout :: nav}"></div>
+<h1 th:text="#{upload.heading}">Upload receipt</h1>
+
+<form action="/upload" method="post" enctype="multipart/form-data">
+    <label for="photo" th:text="#{upload.selectPhoto}">Receipt photo</label>
+    <input id="photo" type="file" name="photo" accept="image/*" required/>
+    <button type="submit" th:text="#{upload.submit}">Extract</button>
+</form>
+</body>
+</html>

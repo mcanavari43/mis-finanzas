@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<nav th:fragment="nav">
+    <a th:href="@{/dashboard}" th:text="#{nav.dashboard}">Dashboard</a>
+    <a th:href="@{/transactions}" th:text="#{nav.ledger}">Ledger</a>
+    <a th:href="@{/upload}" th:text="#{nav.upload}">Upload</a>
+    <a th:href="@{/transactions/new(type='EXPENSE')}" th:text="#{nav.newExpense}">New expense</a>
+    <a th:href="@{/transactions/new(type='INCOME')}" th:text="#{nav.newIncome}">New income</a>
+    <span class="locale-switch">
+        <a th:href="@{/locale/es}" th:text="#{locale.es}">ES</a>
+        <a th:href="@{/locale/it}" th:text="#{locale.it}">IT</a>
+    </span>
+</nav>
+</body>
+</html>

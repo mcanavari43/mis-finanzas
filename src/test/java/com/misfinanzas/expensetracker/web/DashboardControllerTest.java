@@ -1,0 +1,77 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+@WebMvcTest(DashboardController.class)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+class DashboardControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private TransactionService transactionService;
+
+    @Test
+    void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
+        YearMonth currentMonth = YearMonth.now();
+        LocalDate from = currentMonth.atDay(1);
+        LocalDate to = currentMonth.atEndOfMonth();
+        when(transactionService.incomeTotal(from, to)).thenReturn(new BigDecimal("1500.00"));
+        when(transactionService.expenseTotal(from, to)).thenReturn(new BigDecimal("300.00"));
+        when(transactionService.categoryBreakdown(from, to)).thenReturn(List.of(
+                new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
+                        new BigDecimal("100.00"))));
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("dashboard"))
+                .andExpect(model().attribute("incomeTotal", new BigDecimal("1500.00")))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("300.00")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Supermercado")));
+    }
+
+    @Test
+    void dashboard_usesExplicitPeriodParam_whenGiven() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.incomeTotal(from, to)).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(from, to)).thenReturn(new BigDecimal("42.00"));
+        when(transactionService.categoryBreakdown(from, to)).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("42.00")));
+    }
+
+    @Test
+    void dashboard_showsNoExpensesMessage_whenBreakdownIsEmpty() throws Exception {
+        when(transactionService.incomeTotal(any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.categoryBreakdown(any(), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay gastos en este período.")));
+    }
+}

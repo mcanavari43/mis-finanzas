@@ -1,0 +1,87 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.extraction.ExtractionResult;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.List;
+
+/**
+ * Handles the receipt-photo capture flow (spec: "Photo-to-Expense
+ * Extraction", "Extraction Failure Fallback"): upload -> extract -> render
+ * a confirmation screen -> persist only on explicit confirm. Confirmed
+ * receipt transactions are always EXPENSE (receipts never represent
+ * income).
+ */
+@Controller
+public class ReceiptController {
+
+    private final ReceiptExtractor receiptExtractor;
+    private final CategoryRepository categoryRepository;
+    private final TransactionService transactionService;
+
+    public ReceiptController(ReceiptExtractor receiptExtractor, CategoryRepository categoryRepository,
+                              TransactionService transactionService) {
+        this.receiptExtractor = receiptExtractor;
+        this.categoryRepository = categoryRepository;
+        this.transactionService = transactionService;
+    }
+
+    @GetMapping("/upload")
+    public String uploadForm() {
+        return "upload";
+    }
+
+    @PostMapping("/upload")
+    public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
+        List<String> knownCategories = categoryRepository.findAll().stream()
+                .map(Category::getDisplayName)
+                .toList();
+        ExtractionResult result = receiptExtractor.extract(readBytes(photo), knownCategories);
+
+        model.addAttribute("form", toForm(result));
+        model.addAttribute("formAction", "/confirm");
+        model.addAttribute("unreadableNotice", !result.readable());
+        return "confirm";
+    }
+
+    @PostMapping("/confirm")
+    public String confirm(@ModelAttribute TransactionForm form) {
+        transactionService.save(TransactionType.EXPENSE, form.getAmount(), form.getCurrency(), form.getDate(),
+                form.getConcept(), form.getCategory());
+        return "redirect:/dashboard";
+    }
+
+    private TransactionForm toForm(ExtractionResult result) {
+        TransactionForm form = new TransactionForm();
+        form.setType(TransactionType.EXPENSE);
+        if (result.readable()) {
+            form.setAmount(result.total());
+            form.setCurrency(result.currency());
+            form.setDate(result.date());
+            form.setConcept(result.merchant());
+            form.setCategory(result.category());
+        }
+        return form;
+    }
+
+    private byte[] readBytes(MultipartFile photo) {
+        try {
+            return photo.getBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read uploaded photo", e);
+        }
+    }
+}

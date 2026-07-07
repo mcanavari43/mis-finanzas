@@ -1,0 +1,99 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.extraction.ExtractionResult;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+@WebMvcTest(ReceiptController.class)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+class ReceiptControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private ReceiptExtractor receiptExtractor;
+
+    @MockBean
+    private CategoryRepository categoryRepository;
+
+    @MockBean
+    private TransactionService transactionService;
+
+    @Test
+    void getUpload_rendersUploadForm() throws Exception {
+        mockMvc.perform(get("/upload"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"));
+    }
+
+    @Test
+    void postUpload_prefillsConfirmForm_whenExtractionSucceeds() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
+        ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),
+                LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true);
+        when(receiptExtractor.extract(any(), eq(List.of("Supermercado")))).thenReturn(result);
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("42.5")));
+    }
+
+    @Test
+    void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(receiptExtractor.extract(any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completá los datos manualmente.")));
+    }
+
+    @Test
+    void postConfirm_persistsAsExpense_onlyOnExplicitConfirm() throws Exception {
+        mockMvc.perform(post("/confirm")
+                        .param("amount", "42.50")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-10")
+                        .param("concept", "Mercadona")
+                        .param("category", "Supermercado"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new BigDecimal("42.50")), eq("EUR"),
+                eq(LocalDate.of(2026, 6, 10)), eq("Mercadona"), eq("Supermercado"));
+    }
+}
