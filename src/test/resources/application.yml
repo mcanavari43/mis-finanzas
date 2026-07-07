@@ -1,0 +1,23 @@
+# Test-only override. Takes precedence over src/main/resources/application.yml
+# on the test classpath (test-classes is resolved before classes), so
+# @SpringBootTest runs against an isolated in-memory H2 instance instead of
+# the real dev database file (jdbc:h2:file:./data/expenses). DB_CLOSE_DELAY=-1
+# keeps the in-memory schema alive across pooled connections for the
+# lifetime of the test's ApplicationContext.
+spring:
+  datasource:
+    url: jdbc:h2:mem:expense-tracker-test;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+# Harmless placeholder: ReceiptExtractor is always @MockBean'd in
+# @SpringBootTest classes, so ClaudeReceiptExtractor's real bean (which
+# requires this property with no default) is never actually instantiated.
+# Kept here as a defensive default in case a future test forgets to mock it.
+anthropic:
+  api-key: test-key-unused-receiptextractor-is-mocked
