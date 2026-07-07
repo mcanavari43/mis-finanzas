@@ -37,7 +37,7 @@ public class CategoryNormalizer {
     public Category resolve(String suggestedName) {
         String key = normalize(suggestedName);
         return categoryRepository.findByNormalizedKey(key)
-                .orElseGet(() -> categoryRepository.save(new Category(suggestedName, key)));
+                .orElseGet(() -> categoryRepository.save(new Category(suggestedName.trim(), key)));
     }
 
     // Spanish "n with tilde" (U+00F1) is a distinct letter, not an accented

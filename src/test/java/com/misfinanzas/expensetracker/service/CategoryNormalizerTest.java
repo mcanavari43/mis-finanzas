@@ -64,6 +64,17 @@ class CategoryNormalizerTest {
     }
 
     @Test
+    void resolve_createsNewCategory_withTrimmedDisplayName() {
+        when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
+        when(categoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        Category resolved = normalizer.resolve("  Farmacia  ");
+
+        assertThat(resolved.getDisplayName()).isEqualTo("Farmacia");
+    }
+
+    @Test
     void resolve_keepsDissimilarCategoriesDistinct_noCrossMerge() {
         when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
         when(categoryRepository.findByNormalizedKey("ferreteria")).thenReturn(Optional.empty());
