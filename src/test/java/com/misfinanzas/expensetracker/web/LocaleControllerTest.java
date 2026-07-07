@@ -33,6 +33,30 @@ class LocaleControllerTest {
     }
 
     @Test
+    void switchLocale_fallsBackToDashboard_whenRefererIsAbsoluteExternalUrl() {
+        LocaleController controller = new LocaleController(localeResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Referer", "https://evil.example.com/steal");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        String view = controller.switchLocale("it", request, response);
+
+        assertThat(view).isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_fallsBackToDashboard_whenRefererIsProtocolRelativeUrl() {
+        LocaleController controller = new LocaleController(localeResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Referer", "//evil.example.com/steal");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        String view = controller.switchLocale("it", request, response);
+
+        assertThat(view).isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
     void switchLocale_redirectsToDashboard_whenNoRefererHeader() {
         LocaleController controller = new LocaleController(localeResolver);
         MockHttpServletRequest request = new MockHttpServletRequest();
