@@ -3,7 +3,13 @@
 <head>
     <meta charset="UTF-8"/>
     <title th:text="#{app.title}">Mis Finanzas</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Pinned to a specific version instead of the unpinned "latest" tag. No SRI hash
+         is attached: generating one requires fetching the actual file bytes, which was
+         not possible without network access in this environment, and shipping a
+         fabricated hash would break the script entirely (worse than no SRI). Add
+         integrity="sha384-..." + crossorigin="anonymous" once the real hash for
+         chart.js@4.4.7 can be computed (e.g. via `curl | openssl dgst -sha384 -binary | openssl base64`). -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
 <div th:replace="~{fragments/layout :: nav}"></div>

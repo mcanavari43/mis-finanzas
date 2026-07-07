@@ -3,6 +3,8 @@ package com.misfinanzas.expensetracker.web;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +20,8 @@ import java.util.List;
 @Controller
 public class DashboardController {
 
+    private static final Logger log = LoggerFactory.getLogger(DashboardController.class);
+
     private final TransactionService transactionService;
     private final ObjectMapper objectMapper;
 
@@ -29,6 +33,7 @@ public class DashboardController {
     @GetMapping("/dashboard")
     public String dashboard(@RequestParam(required = false) String period, Model model) {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period);
+        log.info("Dashboard requested for period={} (resolved {} to {})", period, resolved.from(), resolved.to());
         List<TransactionService.CategoryBreakdown> breakdown =
                 transactionService.categoryBreakdown(resolved.from(), resolved.to());
 
