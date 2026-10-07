@@ -13,15 +13,29 @@
         }
     });
 
-    // Show the chosen receipt file name inside the upload drop zone.
+    // Show the chosen receipt file name inside the upload drop zone and, on
+    // the upload form, submit right away: no extra "Extract" tap needed.
     document.addEventListener('change', function (event) {
         var input = event.target;
         if (!input.matches || !input.matches('input[type="file"]')) {
             return;
         }
-        var label = input.form && input.form.querySelector('[data-file-name]');
+        var hasFile = !!(input.files && input.files.length);
+        var form = input.form;
+        var label = form && form.querySelector('[data-file-name]');
         if (label) {
-            label.textContent = input.files && input.files.length ? input.files[0].name : '';
+            label.textContent = hasFile ? input.files[0].name : '';
+        }
+        // A cancelled picker can fire "change" with no file: do nothing then.
+        if (!hasFile || !form || !form.hasAttribute('data-loading-form')) {
+            return;
+        }
+        if (typeof form.requestSubmit === 'function') {
+            // Fires "submit", so the loading overlay and double-submit guard run.
+            form.requestSubmit();
+        } else if (form.getAttribute('aria-busy') !== 'true') {
+            setLoading(form, true);
+            form.submit();
         }
     });
 
@@ -77,10 +91,22 @@
 
     // Back/forward cache (iPhone Safari) restores the page as it was left:
     // reset any upload form so the overlay is not stuck.
-    window.addEventListener('pageshow', function () {
+    window.addEventListener('pageshow', function (event) {
         var forms = document.querySelectorAll('[data-loading-form]');
         for (var i = 0; i < forms.length; i++) {
             setLoading(forms[i], false);
+            // Clear the restored file so picking the same photo again still
+            // fires "change" and auto-submits.
+            if (event.persisted) {
+                var file = forms[i].querySelector('input[type="file"]');
+                var name = forms[i].querySelector('[data-file-name]');
+                if (file) {
+                    file.value = '';
+                }
+                if (name) {
+                    name.textContent = '';
+                }
+            }
         }
     });
 

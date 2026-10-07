@@ -70,7 +70,9 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString("role=\"status\" aria-live=\"polite\""),
                         org.hamcrest.Matchers.containsString("data-message=\"Leyendo tu recibo…\""),
                         org.hamcrest.Matchers.containsString(
-                                "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""))));
+                                "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""),
+                        org.hamcrest.Matchers.containsString("Saca o elige una foto del recibo y se lee automáticamente."),
+                        org.hamcrest.Matchers.containsString("document.documentElement.classList.add(\"js\")"))));
     }
 
     @Test

@@ -1186,3 +1186,9 @@ input[type="month"]:focus {
         border-color: currentColor;
     }
 }
+
+/* With JS the upload form submits as soon as a photo is chosen, so the
+   explicit submit button is redundant; without JS it stays visible. */
+.js [data-loading-button] {
+    display: none;
+}
