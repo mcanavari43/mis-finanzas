@@ -13,6 +13,7 @@ import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -44,14 +45,20 @@ class GeminiReceiptExtractorTest {
     private MockRestServiceServer server;
     private GeminiReceiptExtractor extractor;
     private final List<Long> sleeps = new ArrayList<>();
+    private long nowMillis = 1_000_000;
 
+    /** Single-model chain retried up to three times: the plain backoff path. */
     private void buildExtractor(String apiKey) {
+        buildExtractor(apiKey, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL, List.of(),
+                3, Duration.ofSeconds(60)));
+    }
+
+    private void buildExtractor(String apiKey, GeminiReceiptExtractor.Options options) {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        // Recording sleeper and zero jitter: retries are observable and never actually wait.
-        extractor = new GeminiReceiptExtractor(builder, new ObjectMapper(), apiKey,
-                GeminiReceiptExtractor.DEFAULT_MODEL, GeminiReceiptExtractor.DEFAULT_MAX_RETRIES,
-                sleeps::add, () -> 0.0);
+        // Recording sleeper on a fake clock and zero jitter: waits are observable and never real.
+        extractor = new GeminiReceiptExtractor(builder, new ObjectMapper(), apiKey, options,
+                millis -> { sleeps.add(millis); nowMillis += millis; }, () -> 0.0, () -> nowMillis);
     }
 
     private static String candidateResponse(String text, String finishReason) {
@@ -219,7 +226,7 @@ class GeminiReceiptExtractorTest {
         server.verify();
         assertThat(result.readable()).isTrue();
         assertThat(sleeps).containsExactly(1_000L);
-        assertThat(output).contains("Gemini API returned HTTP 503 on attempt 1, retrying");
+        assertThat(output).contains("Gemini model gemini-3.8-flash failed on attempt 1 with HTTP 503");
         assertThat(output).doesNotContain(API_KEY);
     }
 
@@ -267,25 +274,10 @@ class GeminiReceiptExtractorTest {
     }
 
     @Test
-    void extract_keepsTotalRetryWaitWithinBudget() {
-        buildExtractor(API_KEY);
-        HttpHeaders longWait = new HttpHeaders();
-        longWait.add(HttpHeaders.RETRY_AFTER, "60");
-        server.expect(ExpectedCount.times(4), requestTo(GENERATE_URL))
-                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).headers(longWait));
-
-        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
-
-        assertThat(sleeps).containsExactly(5_000L, 5_000L, 2_000L);
-        assertThat(sleeps.stream().mapToLong(Long::longValue).sum())
-                .isLessThanOrEqualTo(GeminiReceiptExtractor.MAX_TOTAL_WAIT_MILLIS);
-    }
-
-    @Test
     void retryDelay_addsBoundedJitterToExponentialBackoff() {
         RestClient.Builder builder = RestClient.builder();
         GeminiReceiptExtractor withJitter = new GeminiReceiptExtractor(builder, new ObjectMapper(), API_KEY,
-                GeminiReceiptExtractor.DEFAULT_MODEL, 3, millis -> { }, () -> 0.999);
+                GeminiReceiptExtractor.Options.defaults(), millis -> { }, () -> 0.999, () -> 0L);
 
         assertThat(withJitter.retryDelay(1, null)).isBetween(1_000L, 1_250L);
         assertThat(withJitter.retryDelay(3, null)).isBetween(4_000L, 4_250L);
@@ -304,5 +296,107 @@ class GeminiReceiptExtractorTest {
 
         server.verify();
         assertThat(sleeps).containsExactly(1_000L);
+    }
+
+    // ---------- Fallback model chain ----------
+
+    private static final String FALLBACK_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent";
+    private static final String SECOND_FALLBACK_URL =
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent";
+
+    private void buildChainExtractor(int maxRetries, Duration window) {
+        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL,
+                List.of("gemini-3.5-flash", " gemini-3.7-flash ", "", "gemini-3.8-flash"), maxRetries, window));
+    }
+
+    @Test
+    void extract_fallsBackToNextModelAfterShortPause_whenPrimaryIsOverloaded(CapturedOutput output) {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo(FALLBACK_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isTrue();
+        assertThat(sleeps).containsExactly(GeminiReceiptExtractor.FALLBACK_PAUSE_MILLIS);
+        assertThat(output).contains("Gemini model gemini-3.8-flash failed on attempt 1 with HTTP 503")
+                .contains("Gemini model gemini-3.5-flash answered on attempt 2");
+    }
+
+    @Test
+    void extract_fallsBackOnTimeoutAnd429_thenRetriesWholeChainOnceWithBackoff() {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(requestTo(GENERATE_URL)).andRespond(request -> {
+            throw new java.net.SocketTimeoutException("Read timed out");
+        });
+        server.expect(requestTo(FALLBACK_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        server.expect(requestTo(SECOND_FALLBACK_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+        server.expect(requestTo(GENERATE_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+
+        server.verify();
+        assertThat(sleeps).containsExactly(300L, 300L, 1_000L);
+    }
+
+    @Test
+    void extract_givesUpAfterChainPlusOneRetry_whenEveryModelKeepsFailing(CapturedOutput output) {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(ExpectedCount.times(2), requestTo(GENERATE_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(ExpectedCount.times(2), requestTo(FALLBACK_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(ExpectedCount.times(2), requestTo(SECOND_FALLBACK_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        assertThat(sleeps).containsExactly(300L, 300L, 1_000L, 300L, 300L);
+        assertThat(output).contains("Receipt extraction failed: Gemini API returned HTTP 503");
+    }
+
+    @Test
+    void extract_doesNotFallBack_onNonTransientClientError() {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        assertThat(sleeps).isEmpty();
+    }
+
+    @Test
+    void extract_startsNoNewAttemptOnceRetryWindowElapsed() {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        // Each failing call takes 20s of (fake) wall-clock time, like a slow 503.
+        server.expect(requestTo(GENERATE_URL)).andRespond(request -> {
+            nowMillis += 20_000;
+            return withStatus(HttpStatus.SERVICE_UNAVAILABLE).createResponse(request);
+        });
+        server.expect(requestTo(FALLBACK_URL)).andRespond(request -> {
+            nowMillis += 20_000;
+            return withStatus(HttpStatus.SERVICE_UNAVAILABLE).createResponse(request);
+        });
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        assertThat(sleeps).containsExactly(300L);
+    }
+
+    @Test
+    void options_chainPutsPrimaryFirstAndDropsBlanksAndDuplicates() {
+        GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(" gemini-3.8-flash",
+                GeminiReceiptExtractor.parseModelList("gemini-3.5-flash, ,gemini-3.8-flash,gemini-3.7-flash"),
+                1, Duration.ofSeconds(25));
+
+        assertThat(options.chain()).containsExactly("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash");
+        assertThat(GeminiReceiptExtractor.Options.defaults().chain())
+                .containsExactly("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash");
     }
 }

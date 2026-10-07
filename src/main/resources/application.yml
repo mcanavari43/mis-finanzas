@@ -65,5 +65,10 @@ receipt:
 gemini:
   api-key: ${GEMINI_API_KEY:}
   model: ${GEMINI_MODEL:gemini-3.8-flash}
-  # Retries on HTTP 429/500/503/504 and timeouts (exponential backoff, ~12s total cap).
-  max-retries: ${GEMINI_MAX_RETRIES:3}
+  # On HTTP 429/500/503/504 or a timeout the next model of the chain is tried
+  # after ~300ms. Only free-tier (no output charge), vision-capable models.
+  fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-3.5-flash,gemini-3.7-flash}
+  # Extra passes over the whole chain once every model failed (with backoff).
+  max-retries: ${GEMINI_MAX_RETRIES:1}
+  # No new attempt starts after this long, bounding the upload wait.
+  retry-window: ${GEMINI_RETRY_WINDOW:25s}

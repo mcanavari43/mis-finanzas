@@ -6,6 +6,7 @@ import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
@@ -29,8 +30,14 @@ public class ReceiptExtractorConfig {
             ObjectMapper objectMapper,
             @Value("${gemini.api-key:}") String apiKey,
             @Value("${gemini.model:" + GeminiReceiptExtractor.DEFAULT_MODEL + "}") String model,
-            @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries) {
-        return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, model, maxRetries);
+            @Value("${gemini.fallback-models:" + GeminiReceiptExtractor.DEFAULT_FALLBACK_MODELS + "}")
+            String fallbackModels,
+            @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries,
+            @Value("${gemini.retry-window:25s}") String retryWindow) {
+        GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(model,
+                GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
+                DurationStyle.detectAndParse(retryWindow));
+        return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, options);
     }
 
     @Bean
