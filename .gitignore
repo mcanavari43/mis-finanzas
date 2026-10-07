@@ -7,6 +7,9 @@ target/
 # H2 embedded database files (runtime data, not source)
 data/
 
+# Local secrets (see .env.example)
+.env
+
 # IDE
 .idea/
 *.iml
