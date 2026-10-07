@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.LocaleResolver;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Locale;
 
 /**
@@ -36,23 +38,69 @@ public class LocaleController {
                                 HttpServletResponse response) {
         localeResolver.setLocale(request, response, Locale.forLanguageTag(lang));
         String referer = request.getHeader("Referer");
-        return "redirect:" + resolveSafeRedirect(referer);
+        return "redirect:" + resolveSafeRedirect(referer, request);
     }
 
     /**
-     * Only same-origin, relative paths are safe to redirect to (CWE-601:
-     * open redirect via the client-controlled {@code Referer} header). A
-     * path starting with a single {@code /} is relative; one starting with
-     * {@code //} is protocol-relative and browsers treat it as an absolute
-     * URL to a different host, so it must be rejected too.
+     * Only same-origin targets are safe to redirect to (CWE-601: open
+     * redirect via the client-controlled {@code Referer} header).
+     *
+     * <p>Browsers send absolute Referers ({@code http://host:port/path?q}),
+     * so an absolute URL is accepted when its scheme is http(s), it carries
+     * no user info, and its host and port match the current request (Tomcat
+     * derives {@link HttpServletRequest#getServerName()} and
+     * {@link HttpServletRequest#getServerPort()} from the {@code Host}
+     * header). Only its path and query are kept, so the redirect stays
+     * relative. A bare relative path starting with a single {@code /} is
+     * also accepted; {@code //host} is protocol-relative and backslashes are
+     * normalized to slashes by browsers ({@code /\host}), so both are
+     * rejected, as are control characters.
      */
-    private String resolveSafeRedirect(String referer) {
-        if (referer == null || !referer.startsWith("/") || referer.startsWith("//")) {
-            if (referer != null) {
-                log.warn("Rejected unsafe locale-switch redirect target: {}", referer);
-            }
+    private String resolveSafeRedirect(String referer, HttpServletRequest request) {
+        if (referer == null) {
             return DEFAULT_REDIRECT;
         }
-        return referer;
+        String target = toSameOriginPath(referer, request);
+        if (target == null) {
+            log.warn("Rejected unsafe locale-switch redirect target: {}", referer);
+            return DEFAULT_REDIRECT;
+        }
+        return target;
+    }
+
+    private String toSameOriginPath(String referer, HttpServletRequest request) {
+        if (referer.indexOf('\\') >= 0 || referer.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+            return null;
+        }
+        if (referer.startsWith("/")) {
+            return isSafeRelativePath(referer) ? referer : null;
+        }
+        URI uri;
+        try {
+            uri = new URI(referer);
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+                || uri.getRawUserInfo() != null || uri.getHost() == null
+                || !uri.getHost().equalsIgnoreCase(request.getServerName())
+                || effectivePort(uri) != request.getServerPort()) {
+            return null;
+        }
+        String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+        String target = uri.getRawQuery() == null ? path : path + "?" + uri.getRawQuery();
+        return isSafeRelativePath(target) ? target : null;
+    }
+
+    private static boolean isSafeRelativePath(String path) {
+        return path.startsWith("/") && !path.startsWith("//");
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() != -1) {
+            return uri.getPort();
+        }
+        return uri.getScheme().equalsIgnoreCase("https") ? 443 : 80;
     }
 }

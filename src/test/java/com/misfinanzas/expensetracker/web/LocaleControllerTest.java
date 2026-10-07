@@ -67,4 +67,61 @@ class LocaleControllerTest {
         verify(localeResolver).setLocale(request, response, Locale.forLanguageTag("es"));
         assertThat(view).isEqualTo("redirect:/dashboard");
     }
+
+    private String switchWithReferer(String referer) {
+        LocaleController controller = new LocaleController(localeResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setScheme("http");
+        request.setServerName("finanzas.tailnet.ts.net");
+        request.setServerPort(8080);
+        request.addHeader("Referer", referer);
+        return controller.switchLocale("it", request, new MockHttpServletResponse());
+    }
+
+    @Test
+    void switchLocale_redirectsToPathAndQuery_whenAbsoluteRefererMatchesRequestHostAndPort() {
+        assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080/dashboard?period=2026-06&currency=USD"))
+                .isEqualTo("redirect:/dashboard?period=2026-06&currency=USD");
+    }
+
+    @Test
+    void switchLocale_redirectsToRoot_whenAbsoluteRefererHasNoPath() {
+        assertThat(switchWithReferer("http://FINANZAS.tailnet.ts.net:8080")).isEqualTo("redirect:/");
+    }
+
+    @Test
+    void switchLocale_rejectsAbsoluteReferer_withDifferentPort() {
+        assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:9090/transactions"))
+                .isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_rejectsAbsoluteReferer_withDefaultPortWhenServerRunsOn8080() {
+        assertThat(switchWithReferer("http://finanzas.tailnet.ts.net/transactions"))
+                .isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_rejectsAbsoluteReferer_withForeignHost() {
+        assertThat(switchWithReferer("http://evil.example.com:8080/transactions"))
+                .isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_rejectsAbsoluteReferer_withUserInfoTrick() {
+        assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080@evil.example.com/x"))
+                .isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_rejectsReferer_withBackslashTricks() {
+        assertThat(switchWithReferer("/\\evil.example.com/steal")).isEqualTo("redirect:/dashboard");
+        assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080/\\evil.example.com"))
+                .isEqualTo("redirect:/dashboard");
+    }
+
+    @Test
+    void switchLocale_rejectsNonHttpScheme() {
+        assertThat(switchWithReferer("javascript:alert(1)")).isEqualTo("redirect:/dashboard");
+    }
 }
