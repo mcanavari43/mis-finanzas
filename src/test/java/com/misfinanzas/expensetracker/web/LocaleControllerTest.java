@@ -26,10 +26,10 @@ class LocaleControllerTest {
         request.addHeader("Referer", "/dashboard?period=2026-06");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        String view = controller.switchLocale("it", request, response);
+        String view = controller.switchLocale("it", request, response).getUrl();
 
         verify(localeResolver).setLocale(request, response, Locale.forLanguageTag("it"));
-        assertThat(view).isEqualTo("redirect:/dashboard?period=2026-06");
+        assertThat(view).isEqualTo("/dashboard?period=2026-06");
     }
 
     @Test
@@ -39,9 +39,9 @@ class LocaleControllerTest {
         request.addHeader("Referer", "https://evil.example.com/steal");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        String view = controller.switchLocale("it", request, response);
+        String view = controller.switchLocale("it", request, response).getUrl();
 
-        assertThat(view).isEqualTo("redirect:/dashboard");
+        assertThat(view).isEqualTo("/dashboard");
     }
 
     @Test
@@ -51,9 +51,9 @@ class LocaleControllerTest {
         request.addHeader("Referer", "//evil.example.com/steal");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        String view = controller.switchLocale("it", request, response);
+        String view = controller.switchLocale("it", request, response).getUrl();
 
-        assertThat(view).isEqualTo("redirect:/dashboard");
+        assertThat(view).isEqualTo("/dashboard");
     }
 
     @Test
@@ -62,10 +62,10 @@ class LocaleControllerTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        String view = controller.switchLocale("es", request, response);
+        String view = controller.switchLocale("es", request, response).getUrl();
 
         verify(localeResolver).setLocale(request, response, Locale.forLanguageTag("es"));
-        assertThat(view).isEqualTo("redirect:/dashboard");
+        assertThat(view).isEqualTo("/dashboard");
     }
 
     private String switchWithReferer(String referer) {
@@ -75,53 +75,66 @@ class LocaleControllerTest {
         request.setServerName("finanzas.tailnet.ts.net");
         request.setServerPort(8080);
         request.addHeader("Referer", referer);
-        return controller.switchLocale("it", request, new MockHttpServletResponse());
+        return controller.switchLocale("it", request, new MockHttpServletResponse()).getUrl();
     }
 
     @Test
     void switchLocale_redirectsToPathAndQuery_whenAbsoluteRefererMatchesRequestHostAndPort() {
         assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080/dashboard?period=2026-06&currency=USD"))
-                .isEqualTo("redirect:/dashboard?period=2026-06&currency=USD");
+                .isEqualTo("/dashboard?period=2026-06&currency=USD");
     }
 
     @Test
     void switchLocale_redirectsToRoot_whenAbsoluteRefererHasNoPath() {
-        assertThat(switchWithReferer("http://FINANZAS.tailnet.ts.net:8080")).isEqualTo("redirect:/");
+        assertThat(switchWithReferer("http://FINANZAS.tailnet.ts.net:8080")).isEqualTo("/");
     }
 
     @Test
     void switchLocale_rejectsAbsoluteReferer_withDifferentPort() {
         assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:9090/transactions"))
-                .isEqualTo("redirect:/dashboard");
+                .isEqualTo("/dashboard");
     }
 
     @Test
     void switchLocale_rejectsAbsoluteReferer_withDefaultPortWhenServerRunsOn8080() {
         assertThat(switchWithReferer("http://finanzas.tailnet.ts.net/transactions"))
-                .isEqualTo("redirect:/dashboard");
+                .isEqualTo("/dashboard");
     }
 
     @Test
     void switchLocale_rejectsAbsoluteReferer_withForeignHost() {
         assertThat(switchWithReferer("http://evil.example.com:8080/transactions"))
-                .isEqualTo("redirect:/dashboard");
+                .isEqualTo("/dashboard");
     }
 
     @Test
     void switchLocale_rejectsAbsoluteReferer_withUserInfoTrick() {
         assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080@evil.example.com/x"))
-                .isEqualTo("redirect:/dashboard");
+                .isEqualTo("/dashboard");
     }
 
     @Test
     void switchLocale_rejectsReferer_withBackslashTricks() {
-        assertThat(switchWithReferer("/\\evil.example.com/steal")).isEqualTo("redirect:/dashboard");
+        assertThat(switchWithReferer("/\\evil.example.com/steal")).isEqualTo("/dashboard");
         assertThat(switchWithReferer("http://finanzas.tailnet.ts.net:8080/\\evil.example.com"))
-                .isEqualTo("redirect:/dashboard");
+                .isEqualTo("/dashboard");
     }
 
     @Test
     void switchLocale_rejectsNonHttpScheme() {
-        assertThat(switchWithReferer("javascript:alert(1)")).isEqualTo("redirect:/dashboard");
+        assertThat(switchWithReferer("javascript:alert(1)")).isEqualTo("/dashboard");
+    }
+
+    @Test
+    void switchLocale_redirectsVerbatim_whenRefererQueryContainsBraces() throws Exception {
+        LocaleController controller = new LocaleController(localeResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Referer", "/transactions?a={y}");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        controller.switchLocale("it", request, response).render(java.util.Map.of(), request, response);
+
+        assertThat(response.getStatus()).isEqualTo(302);
+        assertThat(response.getRedirectedUrl()).isEqualTo("/transactions?a={y}");
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.web.servlet.view.RedirectView;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -33,12 +34,20 @@ public class LocaleController {
         this.localeResolver = localeResolver;
     }
 
+    /**
+     * Returns a {@link RedirectView} rather than a {@code "redirect:"} view
+     * name so the target is used verbatim: braces in a Referer query (e.g.
+     * {@code /x?a={y}}) must not be expanded as URI template variables, which
+     * would fail with a 400.
+     */
     @GetMapping("/locale/{lang}")
-    public String switchLocale(@PathVariable String lang, HttpServletRequest request,
-                                HttpServletResponse response) {
+    public RedirectView switchLocale(@PathVariable String lang, HttpServletRequest request,
+                                     HttpServletResponse response) {
         localeResolver.setLocale(request, response, Locale.forLanguageTag(lang));
         String referer = request.getHeader("Referer");
-        return "redirect:" + resolveSafeRedirect(referer, request);
+        RedirectView redirect = new RedirectView(resolveSafeRedirect(referer, request), true);
+        redirect.setExpandUriTemplateVariables(false);
+        return redirect;
     }
 
     /**
