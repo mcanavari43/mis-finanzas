@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Clock;
 import java.util.Arrays;
 
 /**
@@ -24,6 +25,12 @@ import java.util.Arrays;
  */
 @Configuration
 public class ServiceConfig {
+
+    /** The application clock; tests pin it to make "current month" logic deterministic. */
+    @Bean
+    public Clock clock() {
+        return Clock.systemDefaultZone();
+    }
 
     @Bean
     public CategoryNormalizer categoryNormalizer(CategoryRepository categoryRepository) {

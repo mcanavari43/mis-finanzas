@@ -8,7 +8,6 @@ import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
@@ -65,15 +64,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final Clock clock;
     private int variantUses;
 
-    @Autowired
     public DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
-                          BudgetService budgetService, CategoryRepository categoryRepository,
-                          PlatformTransactionManager transactionManager) {
-        this(transactionService, transactionRepository, budgetService, categoryRepository, transactionManager,
-                Clock.systemDefaultZone());
-    }
-
-    DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
                    BudgetService budgetService, CategoryRepository categoryRepository,
                    PlatformTransactionManager transactionManager, Clock clock) {
         this.transactionService = transactionService;

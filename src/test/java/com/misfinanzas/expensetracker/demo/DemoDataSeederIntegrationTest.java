@@ -5,7 +5,9 @@ import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.url=jdbc:h2:mem:DemoDataSeederIntegrationTest;DB_CLOSE_DELAY=-1",
         "gemini.api-key=", "anthropic.api-key="})
 @ActiveProfiles("demo")
+@Import(PinnedClockConfig.class)
 class DemoDataSeederIntegrationTest {
 
     @Autowired
@@ -47,11 +50,11 @@ class DemoDataSeederIntegrationTest {
         List<Transaction> seeded = transactionRepository.findAll();
 
         Set<YearMonth> months = seeded.stream().map(tx -> YearMonth.from(tx.getDate())).collect(Collectors.toSet());
-        assertThat(months).hasSize(DemoDataSeeder.MONTHS).contains(YearMonth.now());
+        assertThat(months).hasSize(DemoDataSeeder.MONTHS).contains(PinnedClockConfig.CURRENT_MONTH);
         assertThat(seeded).extracting(Transaction::getCurrency).contains("EUR", "USD");
 
         // A full past month carries salary, rent and 25-45 expenses (+ trip extras).
-        YearMonth lastMonth = YearMonth.now().minusMonths(1);
+        YearMonth lastMonth = PinnedClockConfig.CURRENT_MONTH.minusMonths(1);
         long lastMonthExpenses = seeded.stream()
                 .filter(tx -> YearMonth.from(tx.getDate()).equals(lastMonth))
                 .filter(tx -> tx.getType().name().equals("EXPENSE"))

@@ -2,9 +2,10 @@ package com.misfinanzas.expensetracker.web;
 
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.format.DateTimeParseException;
 
 /**
  * The date range shown by the ledger, resolved from its query parameters.
@@ -14,8 +15,9 @@ import java.time.format.DateTimeParseException;
  *   <li>{@code from} and {@code to} (ISO {@code yyyy-MM-dd}) form a custom
  *       range and win over {@code period}. Reversed bounds are swapped
  *       silently (the intent is unambiguous).</li>
- *   <li>Only one bound, an unparsable bound, or a span longer than
- *       {@link #MAX_SPAN_YEARS} years is rejected: the current month is shown
+ *   <li>Only one bound, an unparsable bound, a year outside
+ *       {@link PeriodResolver#MIN_YEAR}-{@link PeriodResolver#MAX_YEAR}, or a
+ *       span longer than {@link #MAX_SPAN_YEARS} years is rejected: the current month is shown
  *       with a localized notice ({@link #noticeKey()}), never an error page.</li>
  *   <li>Otherwise {@code period} ({@code yyyy-MM}) is resolved exactly like
  *       the dashboard, via {@link PeriodResolver} (absent or malformed means
@@ -32,20 +34,23 @@ public record LedgerRange(LocalDate from, LocalDate to, boolean custom, String n
     static final String TOO_LONG_NOTICE = "ledger.range.tooLong";
     private static final String LEDGER_PATH = "/transactions";
 
-    static LedgerRange resolve(String period, String from, String to) {
+    static LedgerRange resolve(String period, String from, String to, Clock clock) {
         boolean hasFrom = from != null && !from.isBlank();
         boolean hasTo = to != null && !to.isBlank();
         if (hasFrom || hasTo) {
             if (!(hasFrom && hasTo)) {
-                return currentMonth(INVALID_NOTICE);
+                return currentMonth(INVALID_NOTICE, clock);
             }
             LocalDate start;
             LocalDate end;
             try {
                 start = LocalDate.parse(from.trim());
                 end = LocalDate.parse(to.trim());
-            } catch (DateTimeParseException e) {
-                return currentMonth(INVALID_NOTICE);
+            } catch (DateTimeException e) {
+                return currentMonth(INVALID_NOTICE, clock);
+            }
+            if (!PeriodResolver.isSupportedYear(start.getYear()) || !PeriodResolver.isSupportedYear(end.getYear())) {
+                return currentMonth(INVALID_NOTICE, clock);
             }
             if (start.isAfter(end)) {
                 LocalDate swap = start;
@@ -53,11 +58,11 @@ public record LedgerRange(LocalDate from, LocalDate to, boolean custom, String n
                 end = swap;
             }
             if (end.isAfter(start.plusYears(MAX_SPAN_YEARS))) {
-                return currentMonth(TOO_LONG_NOTICE);
+                return currentMonth(TOO_LONG_NOTICE, clock);
             }
             return new LedgerRange(start, end, true, null);
         }
-        PeriodResolver.Period resolved = PeriodResolver.resolve(period);
+        PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         return new LedgerRange(resolved.from(), resolved.to(), false, null);
     }
 
@@ -65,8 +70,8 @@ public record LedgerRange(LocalDate from, LocalDate to, boolean custom, String n
         return new LedgerRange(month.atDay(1), month.atEndOfMonth(), false, null);
     }
 
-    private static LedgerRange currentMonth(String noticeKey) {
-        YearMonth month = YearMonth.now();
+    private static LedgerRange currentMonth(String noticeKey, Clock clock) {
+        YearMonth month = YearMonth.now(clock);
         return new LedgerRange(month.atDay(1), month.atEndOfMonth(), false, noticeKey);
     }
 

@@ -7,6 +7,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.time.Clock;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -19,16 +20,18 @@ public class InsightsController {
 
     private final InsightsService insightsService;
     private final TransactionService transactionService;
+    private final Clock clock;
 
-    public InsightsController(InsightsService insightsService, TransactionService transactionService) {
+    public InsightsController(InsightsService insightsService, TransactionService transactionService, Clock clock) {
         this.insightsService = insightsService;
         this.transactionService = transactionService;
+        this.clock = clock;
     }
 
     @GetMapping("/insights")
     public String insights(@RequestParam(required = false) String period,
                            @RequestParam(required = false) String currency, Model model) {
-        PeriodResolver.Period resolved = PeriodResolver.resolve(period);
+        PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         YearMonth month = YearMonth.from(resolved.from());
         List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
         String selectedCurrency = DashboardController.resolveCurrency(currency, currencies);

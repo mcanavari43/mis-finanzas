@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
@@ -35,16 +36,18 @@ public class DashboardController {
 
     private final TransactionService transactionService;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
-    public DashboardController(TransactionService transactionService, ObjectMapper objectMapper) {
+    public DashboardController(TransactionService transactionService, ObjectMapper objectMapper, Clock clock) {
         this.transactionService = transactionService;
         this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     @GetMapping("/dashboard")
     public String dashboard(@RequestParam(required = false) String period,
                             @RequestParam(required = false) String currency, Model model) {
-        PeriodResolver.Period resolved = PeriodResolver.resolve(period);
+        PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
         String selectedCurrency = resolveCurrency(currency, currencies);
         log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", period, currency,

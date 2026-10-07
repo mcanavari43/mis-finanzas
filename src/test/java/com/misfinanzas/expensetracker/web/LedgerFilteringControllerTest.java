@@ -6,7 +6,9 @@ import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.service.TransactionService.CurrencySummary;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
@@ -35,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@Import(PinnedClockConfig.class)
 class LedgerFilteringControllerTest {
 
     @Autowired
@@ -48,7 +51,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_defaultsToCurrentMonth_queriedInTheDatabase() throws Exception {
-        YearMonth month = YearMonth.now();
+        YearMonth month = PinnedClockConfig.CURRENT_MONTH;
 
         mockMvc.perform(get("/transactions"))
                 .andExpect(status().isOk())
@@ -91,7 +94,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_fallsBackToCurrentMonthWithNotice_whenRangeIsIncomplete() throws Exception {
-        YearMonth month = YearMonth.now();
+        YearMonth month = PinnedClockConfig.CURRENT_MONTH;
 
         mockMvc.perform(get("/transactions").param("from", "2026-02-01"))
                 .andExpect(status().isOk())
@@ -181,6 +184,6 @@ class LedgerFilteringControllerTest {
                 .andExpect(redirectedUrl("/transactions"));
 
         mockMvc.perform(post("/transactions/7/delete").param("period", "//evil.example.com"))
-                .andExpect(redirectedUrl("/transactions?period=" + YearMonth.now()));
+                .andExpect(redirectedUrl("/transactions?period=" + PinnedClockConfig.CURRENT_MONTH));
     }
 }

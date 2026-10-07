@@ -6,7 +6,9 @@ import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
@@ -33,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@Import(PinnedClockConfig.class)
 class TransactionControllerTest {
 
     @Autowired

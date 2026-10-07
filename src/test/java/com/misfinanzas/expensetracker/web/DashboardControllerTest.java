@@ -1,7 +1,9 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
@@ -25,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(DashboardController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@Import(PinnedClockConfig.class)
 class DashboardControllerTest {
 
     @Autowired
@@ -35,7 +38,7 @@ class DashboardControllerTest {
 
     @Test
     void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
-        YearMonth currentMonth = YearMonth.now();
+        YearMonth currentMonth = PinnedClockConfig.CURRENT_MONTH;
         LocalDate from = currentMonth.atDay(1);
         LocalDate to = currentMonth.atEndOfMonth();
         when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR"));

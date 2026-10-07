@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.time.Clock;
 import java.time.YearMonth;
 import java.util.NoSuchElementException;
 
@@ -42,11 +43,13 @@ public class TransactionController {
 
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
+    private final Clock clock;
 
     public TransactionController(TransactionService transactionService,
-                                  TransactionRepository transactionRepository) {
+                                  TransactionRepository transactionRepository, Clock clock) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
+        this.clock = clock;
     }
 
     @GetMapping("/new")
@@ -120,7 +123,7 @@ public class TransactionController {
                        @RequestParam(required = false) String from,
                        @RequestParam(required = false) String to,
                        Model model) {
-        LedgerRange range = LedgerRange.resolve(period, from, to);
+        LedgerRange range = LedgerRange.resolve(period, from, to, clock);
         if (range.noticeKey() != null) {
             log.warn("Rejected ledger range from={} to={}, showing the current month", from, to);
         }
@@ -137,13 +140,13 @@ public class TransactionController {
      * The ledger range to return to after an edit or delete, or {@code null}
      * when none was carried or it was invalid (then the plain ledger is used).
      */
-    private static LedgerRange returnRange(String period, String from, String to) {
+    private LedgerRange returnRange(String period, String from, String to) {
         boolean carried = (period != null && !period.isBlank()) || (from != null && !from.isBlank())
                 || (to != null && !to.isBlank());
         if (!carried) {
             return null;
         }
-        LedgerRange range = LedgerRange.resolve(period, from, to);
+        LedgerRange range = LedgerRange.resolve(period, from, to, clock);
         return range.noticeKey() == null ? range : null;
     }
 
