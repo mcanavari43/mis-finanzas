@@ -3,13 +3,13 @@
 <head>
     <th:block th:replace="~{fragments/layout :: head}"></th:block>
     <title th:text="#{app.title}">Mis Finanzas</title>
-    <!-- Pinned to a specific version instead of the unpinned "latest" tag. No SRI hash
-         is attached: generating one requires fetching the actual file bytes, which was
-         not possible without network access in this environment, and shipping a
-         fabricated hash would break the script entirely (worse than no SRI). Add
-         integrity="sha384-..." + crossorigin="anonymous" once the real hash for
-         chart.js@4.4.7 can be computed (e.g. via `curl | openssl dgst -sha384 -binary | openssl base64`). -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+    <!-- Chart.js 4.4.7, vendored (no CDN: works offline in the PWA and under a self-only CSP).
+         Source: dist/chart.umd.js from https://registry.npmjs.org/chart.js/-/chart.js-4.4.7.tgz,
+         whose sha512 matched the registry's published integrity
+         (sha512-pwkcKfdzTMAU/+jNosKhNL2bHtJc/sSmYgVbuGTEDhzkrhmyihmP7vUc/5ZK9WopidMDHNe3Wm7jOd/WhuHWuw==).
+         File sha384-zYPBGXwO4633CABX/5Spf6emCKUJCfoOkhOMYyxMsatqQZPnDblmmOewfjsIVWCM.
+         Served through the content-hashed /js/** resource chain. -->
+    <script th:src="@{/js/vendor/chart.umd.js}" src="/js/vendor/chart.umd.js" defer></script>
 </head>
 <body>
 <th:block th:replace="~{fragments/layout :: nav('dashboard')}"></th:block>

@@ -1,0 +1,3 @@
+# Vendored third-party files must stay byte-identical to their verified
+# upstream release (their hashes are documented where they are used).
+src/main/resources/static/js/vendor/** -text
