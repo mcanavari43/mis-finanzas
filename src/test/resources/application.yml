@@ -12,7 +12,9 @@ spring:
     password: ""
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      # Same as production: Flyway builds the schema from db/migration on
+      # each fresh in-memory DB, and Hibernate validates the entities against it.
+      ddl-auto: validate
     open-in-view: false
 
 # Blank on purpose: tests must never reach the real Anthropic API. With no
