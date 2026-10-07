@@ -76,3 +76,7 @@ gemini:
   # thinkingConfig.thinkingLevel (MINIMAL is raised to LOW where unsupported, e.g.
   # 3.8/3.7 Flash); Gemini 2.x get an equivalent thinkingBudget.
   thinking-level: ${GEMINI_THINKING_LEVEL:low}
+  # Gemini-only HTTP timeouts (spring.http.client stays the default for Claude);
+  # a short read timeout lets an overloaded model fail fast and fall back.
+  connect-timeout: ${GEMINI_CONNECT_TIMEOUT:5s}
+  read-timeout: ${GEMINI_READ_TIMEOUT:20s}

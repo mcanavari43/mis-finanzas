@@ -7,9 +7,14 @@ import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.convert.DurationStyle;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+
+import java.time.Duration;
 
 /**
  * Selects the single {@link ReceiptExtractor} adapter from
@@ -35,11 +40,28 @@ public class ReceiptExtractorConfig {
             @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries,
             @Value("${gemini.retry-window:25s}") String retryWindow,
             @Value("${gemini.thinking-level:" + GeminiReceiptExtractor.DEFAULT_THINKING_LEVEL + "}")
-            String thinkingLevel) {
+            String thinkingLevel,
+            @Value("${gemini.connect-timeout:5s}") String connectTimeout,
+            @Value("${gemini.read-timeout:20s}") String readTimeout) {
         GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(model,
                 GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
                 DurationStyle.detectAndParse(retryWindow), thinkingLevel);
-        return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, options);
+        // Own timeouts on a copy of the builder: the shared spring.http.client
+        // settings stay the default for the Claude client.
+        RestClient.Builder geminiBuilder = restClientBuilder.clone().requestFactory(
+                geminiRequestFactory(DurationStyle.detectAndParse(connectTimeout),
+                        DurationStyle.detectAndParse(readTimeout)));
+        return new GeminiReceiptExtractor(geminiBuilder, objectMapper, apiKey, options);
+    }
+
+    /**
+     * Request factory with Gemini-specific timeouts. A shorter read timeout
+     * makes an overloaded model fail fast so the fallback chain can move on.
+     */
+    static ClientHttpRequestFactory geminiRequestFactory(Duration connectTimeout, Duration readTimeout) {
+        return ClientHttpRequestFactoryBuilder.detect().build(ClientHttpRequestFactorySettings.defaults()
+                .withConnectTimeout(connectTimeout)
+                .withReadTimeout(readTimeout));
     }
 
     @Bean
