@@ -1,7 +1,9 @@
 package com.misfinanzas.expensetracker.config;
 
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.context.annotation.Bean;
@@ -22,6 +24,12 @@ public class ServiceConfig {
     @Bean
     public CategoryNormalizer categoryNormalizer(CategoryRepository categoryRepository) {
         return new CategoryNormalizer(categoryRepository);
+    }
+
+    @Bean
+    public BudgetService budgetService(CategoryBudgetRepository budgetRepository,
+                                       CategoryRepository categoryRepository) {
+        return new BudgetService(budgetRepository, categoryRepository);
     }
 
     @Bean

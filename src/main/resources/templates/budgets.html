@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: head}"></th:block>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{budgets.heading}">Budgets</h1>
+    <p class="muted" th:text="#{budgets.intro}">Set a monthly limit per category and currency.</p>
+
+    <section class="card empty-state" th:if="${budgets.isEmpty()}">
+        <p th:text="#{budgets.empty}">No budgets yet.</p>
+    </section>
+
+    <ul class="budget-list" th:unless="${budgets.isEmpty()}">
+        <li class="card budget-item" th:each="b : ${budgets}">
+            <div class="budget-main">
+                <span class="pill" th:text="${b.category.displayName}">Ocio</span>
+                <span class="summary-currency" th:text="${b.currency}">EUR</span>
+            </div>
+            <form class="budget-edit" th:action="@{/budgets/{id}(id=${b.id})}" method="post">
+                <label class="visually-hidden" th:for="'limit-' + ${b.id}" th:text="#{budgets.limit}">Monthly limit</label>
+                <input class="input input-amount" type="number" step="0.01" min="0.01" inputmode="decimal"
+                       name="monthlyLimit" th:id="'limit-' + ${b.id}" th:value="${b.monthlyLimit}" required/>
+                <button class="button button-secondary button-small" type="submit" th:text="#{budgets.update}">
+                    Update</button>
+                <span class="fieldError" th:if="${limitError == b.id}" th:text="#{budgets.limitInvalid}">
+                    Invalid limit</span>
+            </form>
+            <form th:action="@{/budgets/{id}/delete(id=${b.id})}" method="post"
+                  th:attr="data-confirm=#{budgets.deleteConfirm}">
+                <button class="button button-danger-ghost button-small" type="submit" th:text="#{budgets.delete}">
+                    Remove</button>
+            </form>
+        </li>
+    </ul>
+
+    <form class="card form" th:action="@{/budgets}" method="post" th:object="${form}" novalidate>
+        <h2 class="card-title" th:text="#{budgets.add}">Add or change a budget</h2>
+        <p class="muted" th:if="${categories.isEmpty()}" th:text="#{budgets.noCategories}">
+            Add an expense first to create categories.</p>
+        <div class="field" th:classappend="${#fields.hasErrors('categoryId')} ? 'has-error'">
+            <label class="field-label" for="categoryId" th:text="#{confirm.category}">Category</label>
+            <select id="categoryId" class="input" th:field="*{categoryId}">
+                <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.displayName}">Ocio</option>
+            </select>
+            <span class="fieldError" th:if="${#fields.hasErrors('categoryId')}" th:errors="*{categoryId}">Error</span>
+        </div>
+        <div class="field-row">
+            <div class="field field-grow" th:classappend="${#fields.hasErrors('monthlyLimit')} ? 'has-error'">
+                <label class="field-label" for="monthlyLimit" th:text="#{budgets.limit}">Monthly limit</label>
+                <input id="monthlyLimit" class="input input-amount" type="number" step="0.01" min="0.01"
+                       inputmode="decimal" th:field="*{monthlyLimit}"/>
+                <span class="fieldError" th:if="${#fields.hasErrors('monthlyLimit')}" th:errors="*{monthlyLimit}">
+                    Error</span>
+            </div>
+            <div class="field field-currency" th:classappend="${#fields.hasErrors('currency')} ? 'has-error'">
+                <label class="field-label" for="currency" th:text="#{confirm.currency}">Currency</label>
+                <input id="currency" class="input" type="text" autocapitalize="characters" autocomplete="off"
+                       spellcheck="false" th:field="*{currency}"/>
+                <span class="fieldError" th:if="${#fields.hasErrors('currency')}" th:errors="*{currency}">Error</span>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:disabled="${categories.isEmpty()}"
+                    th:text="#{budgets.save}">Save</button>
+            <a class="button button-ghost" th:href="@{/insights}" th:text="#{insights.link}">Monthly insights</a>
+        </div>
+    </form>
+</main>
+</body>
+</html>

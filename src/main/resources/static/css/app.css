@@ -1280,3 +1280,192 @@ input[type="month"]:focus {
         grid-column: auto;
     }
 }
+
+/* ---------- Insights and budgets ---------- */
+.insights-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 56px;
+    padding: 0 var(--space-4);
+    color: var(--accent-strong);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.insights-link svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+
+.insight-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.insight-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding-left: var(--space-5);
+}
+
+.insight-rows {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.insight-row {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.insight-row:last-child {
+    border-bottom: 0;
+}
+
+.insight-row-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 36px;
+}
+
+.insight-name {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    font-weight: 600;
+}
+
+.insight-amount {
+    font-weight: 700;
+}
+
+.insight-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.budget-progress-list {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.budget-progress {
+    --state-color: var(--income);
+    --state-bg: var(--income-soft);
+}
+
+.budget-progress.is-warning {
+    --state-color: var(--warning-text);
+    --state-bg: var(--warning-bg);
+}
+
+.budget-progress.is-over {
+    --state-color: var(--expense);
+    --state-bg: var(--expense-soft);
+}
+
+.budget-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-bottom: var(--space-1);
+}
+
+.budget-name {
+    font-weight: 600;
+}
+
+/* Text label next to the color, so the state never relies on color alone. */
+.budget-state {
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--state-bg);
+    color: var(--state-color);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.progress {
+    height: 10px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+}
+
+.progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--state-color);
+}
+
+.budget-figures {
+    margin-top: var(--space-1);
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.budget-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.budget-item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+}
+
+.budget-main {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.budget-edit {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.budget-edit .input {
+    flex: 1;
+    min-width: 0;
+}
+
+.budget-item > form:last-child {
+    grid-row: 1;
+    grid-column: 2;
+}
