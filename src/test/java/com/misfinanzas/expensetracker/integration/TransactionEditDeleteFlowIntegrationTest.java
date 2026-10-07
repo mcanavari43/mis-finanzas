@@ -64,7 +64,7 @@ class TransactionEditDeleteFlowIntegrationTest {
         Transaction expense = transactionRepository.save(new Transaction(TransactionType.EXPENSE,
                 new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", groceries));
 
-        assertThat(transactionService.expenseTotal(FROM, TO)).isEqualByComparingTo("50.00");
+        assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("50.00");
 
         mockMvc.perform(post("/transactions/" + expense.getId())
                         .param("type", "EXPENSE")
@@ -76,8 +76,8 @@ class TransactionEditDeleteFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        assertThat(transactionService.expenseTotal(FROM, TO)).isEqualByComparingTo("80.00");
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO);
+        assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("80.00");
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).categoryName()).isEqualTo("Supermercado");
         assertThat(breakdown.get(0).amount()).isEqualByComparingTo("80.00");
@@ -96,16 +96,16 @@ class TransactionEditDeleteFlowIntegrationTest {
         transactionRepository.save(new Transaction(TransactionType.EXPENSE,
                 new BigDecimal("40.00"), "EUR", LocalDate.of(2026, 6, 6), "Bus pass", transport));
 
-        assertThat(transactionService.expenseTotal(FROM, TO)).isEqualByComparingTo("100.00");
+        assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("100.00");
 
         mockMvc.perform(post("/transactions/" + groceriesExpense.getId() + "/delete"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
         assertThat(transactionRepository.findById(groceriesExpense.getId())).isEmpty();
-        assertThat(transactionService.expenseTotal(FROM, TO)).isEqualByComparingTo("40.00");
+        assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("40.00");
 
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO);
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).categoryName()).isEqualTo("Transporte");
         assertThat(breakdown.get(0).percentage()).isEqualByComparingTo("100.00");
@@ -116,7 +116,7 @@ class TransactionEditDeleteFlowIntegrationTest {
         Transaction income = transactionRepository.save(new Transaction(TransactionType.INCOME,
                 new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null));
 
-        assertThat(transactionService.incomeTotal(FROM, TO)).isEqualByComparingTo("1500.00");
+        assertThat(transactionService.incomeTotal(FROM, TO, "EUR")).isEqualByComparingTo("1500.00");
 
         mockMvc.perform(post("/transactions/" + income.getId())
                         .param("type", "INCOME")
@@ -127,7 +127,7 @@ class TransactionEditDeleteFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        assertThat(transactionService.incomeTotal(FROM, TO)).isEqualByComparingTo("1600.00");
-        assertThat(transactionService.categoryBreakdown(FROM, TO)).isEmpty();
+        assertThat(transactionService.incomeTotal(FROM, TO, "EUR")).isEqualByComparingTo("1600.00");
+        assertThat(transactionService.categoryBreakdown(FROM, TO, "EUR")).isEmpty();
     }
 }

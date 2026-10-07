@@ -18,12 +18,25 @@
 <form th:action="@{/dashboard}" method="get">
     <label for="period" th:text="#{dashboard.period}">Period</label>
     <input id="period" type="month" name="period" th:value="${period}"/>
+    <input type="hidden" name="currency" th:value="${selectedCurrency}"/>
     <button type="submit" th:text="#{dashboard.periodApply}">Apply</button>
 </form>
 
+<nav th:unless="${currencies.isEmpty()}">
+    <span th:text="#{dashboard.currency}">Currency</span>:
+    <th:block th:each="c : ${currencies}">
+        <strong th:if="${c == selectedCurrency}" th:text="${c}">EUR</strong>
+        <a th:unless="${c == selectedCurrency}"
+           th:href="${#strings.isEmpty(period)} ? @{/dashboard(currency=${c})} : @{/dashboard(period=${period},currency=${c})}"
+           th:text="${c}">USD</a>
+    </th:block>
+</nav>
+
 <section>
-    <p><span th:text="#{dashboard.income}">Income</span>: <span th:text="${incomeTotal}">0</span></p>
-    <p><span th:text="#{dashboard.expense}">Expense</span>: <span th:text="${expenseTotal}">0</span></p>
+    <p><span th:text="#{dashboard.income}">Income</span>:
+        <span th:text="${incomeTotal}">0</span> <span th:text="${selectedCurrency}">EUR</span></p>
+    <p><span th:text="#{dashboard.expense}">Expense</span>:
+        <span th:text="${expenseTotal}">0</span> <span th:text="${selectedCurrency}">EUR</span></p>
 </section>
 
 <section>

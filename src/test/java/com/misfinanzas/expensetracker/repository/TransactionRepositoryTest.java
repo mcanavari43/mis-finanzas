@@ -39,9 +39,9 @@ class TransactionRepositoryTest {
                 "EUR", LocalDate.of(2026, 6, 15), "Salary", null));
 
         BigDecimal totalExpenses = transactionRepository.sumAmountByTypeAndPeriod(
-                TransactionType.EXPENSE, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+                TransactionType.EXPENSE, "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
         BigDecimal totalIncome = transactionRepository.sumAmountByTypeAndPeriod(
-                TransactionType.INCOME, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+                TransactionType.INCOME, "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
 
         assertThat(totalExpenses).isEqualByComparingTo("80.00");
         assertThat(totalIncome).isEqualByComparingTo("1500.00");
@@ -50,7 +50,7 @@ class TransactionRepositoryTest {
     @Test
     void sumAmountByTypeAndPeriod_returnsZero_whenNoTransactionsMatch() {
         BigDecimal total = transactionRepository.sumAmountByTypeAndPeriod(
-                TransactionType.EXPENSE, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31));
+                TransactionType.EXPENSE, "EUR", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31));
 
         assertThat(total).isEqualByComparingTo(BigDecimal.ZERO);
     }
@@ -71,7 +71,7 @@ class TransactionRepositoryTest {
                 "EUR", LocalDate.of(2026, 6, 1), "Salary", null));
 
         List<TransactionRepository.CategoryTotal> breakdown = transactionRepository
-                .sumAmountByCategoryAndPeriod(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+                .sumAmountByCategoryAndPeriod("EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
 
         assertThat(breakdown).hasSize(2);
         assertThat(breakdown)
@@ -82,6 +82,46 @@ class TransactionRepositoryTest {
                 .filteredOn(row -> row.getCategoryName().equals("Transporte"))
                 .first()
                 .satisfies(row -> assertThat(row.getTotal()).isEqualByComparingTo("20.00"));
+    }
+
+    @Test
+    void sumQueries_neverMixCurrencies() {
+        Category groceries = categoryRepository.save(new Category("Supermercado", "supermercado"));
+        transactionRepository.save(new Transaction(TransactionType.EXPENSE, new BigDecimal("50.00"),
+                "EUR", LocalDate.of(2026, 6, 10), "Mercadona", groceries));
+        transactionRepository.save(new Transaction(TransactionType.EXPENSE, new BigDecimal("70.00"),
+                "USD", LocalDate.of(2026, 6, 11), "Walmart", groceries));
+        transactionRepository.save(new Transaction(TransactionType.INCOME, new BigDecimal("900.00"),
+                "USD", LocalDate.of(2026, 6, 12), "Freelance", null));
+
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+
+        assertThat(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, "EUR", from, to))
+                .isEqualByComparingTo("50.00");
+        assertThat(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, "USD", from, to))
+                .isEqualByComparingTo("70.00");
+        assertThat(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, "EUR", from, to))
+                .isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(transactionRepository.sumAmountByCategoryAndPeriod("USD", from, to))
+                .singleElement()
+                .satisfies(row -> assertThat(row.getTotal()).isEqualByComparingTo("70.00"));
+    }
+
+    @Test
+    void findCurrenciesByPeriod_returnsDistinctCurrenciesMostUsedFirst() {
+        transactionRepository.save(new Transaction(TransactionType.INCOME, new BigDecimal("1.00"),
+                "EUR", LocalDate.of(2026, 6, 10), "A", null));
+        transactionRepository.save(new Transaction(TransactionType.INCOME, new BigDecimal("1.00"),
+                "USD", LocalDate.of(2026, 6, 11), "B", null));
+        transactionRepository.save(new Transaction(TransactionType.INCOME, new BigDecimal("1.00"),
+                "USD", LocalDate.of(2026, 6, 12), "C", null));
+        // Outside the period — its currency must not be listed.
+        transactionRepository.save(new Transaction(TransactionType.INCOME, new BigDecimal("1.00"),
+                "GBP", LocalDate.of(2026, 5, 31), "D", null));
+
+        assertThat(transactionRepository.findCurrenciesByPeriod(LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30)))
+                .containsExactly("USD", "EUR");
     }
 
     @Test

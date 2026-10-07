@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -37,15 +38,17 @@ class DashboardControllerTest {
         YearMonth currentMonth = YearMonth.now();
         LocalDate from = currentMonth.atDay(1);
         LocalDate to = currentMonth.atEndOfMonth();
-        when(transactionService.incomeTotal(from, to)).thenReturn(new BigDecimal("1500.00"));
-        when(transactionService.expenseTotal(from, to)).thenReturn(new BigDecimal("300.00"));
-        when(transactionService.categoryBreakdown(from, to)).thenReturn(List.of(
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(from, to, "EUR")).thenReturn(new BigDecimal("1500.00"));
+        when(transactionService.expenseTotal(from, to, "EUR")).thenReturn(new BigDecimal("300.00"));
+        when(transactionService.categoryBreakdown(from, to, "EUR")).thenReturn(List.of(
                 new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
                         new BigDecimal("100.00"))));
 
         mockMvc.perform(get("/dashboard"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("dashboard"))
+                .andExpect(model().attribute("selectedCurrency", "EUR"))
                 .andExpect(model().attribute("incomeTotal", new BigDecimal("1500.00")))
                 .andExpect(model().attribute("expenseTotal", new BigDecimal("300.00")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Supermercado")));
@@ -55,9 +58,10 @@ class DashboardControllerTest {
     void dashboard_usesExplicitPeriodParam_whenGiven() throws Exception {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionService.incomeTotal(from, to)).thenReturn(BigDecimal.ZERO);
-        when(transactionService.expenseTotal(from, to)).thenReturn(new BigDecimal("42.00"));
-        when(transactionService.categoryBreakdown(from, to)).thenReturn(List.of());
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(from, to, "EUR")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(from, to, "EUR")).thenReturn(new BigDecimal("42.00"));
+        when(transactionService.categoryBreakdown(from, to, "EUR")).thenReturn(List.of());
 
         mockMvc.perform(get("/dashboard").param("period", "2026-06"))
                 .andExpect(status().isOk())
@@ -65,10 +69,54 @@ class DashboardControllerTest {
     }
 
     @Test
+    void dashboard_scopesTotalsToRequestedCurrency_andLinksOtherCurrenciesPreservingPeriod() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR", "USD"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(new BigDecimal("900.00"));
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06").param("currency", " usd "))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "USD"))
+                .andExpect(model().attribute("currencies", List.of("EUR", "USD")))
+                .andExpect(model().attribute("incomeTotal", new BigDecimal("900.00")))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("70.00")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2026-06&amp;currency=EUR")));
+    }
+
+    @Test
+    void dashboard_defaultsToMostUsedCurrency_whenPeriodHasNoEurRows() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("USD", "GBP"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "USD"))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("70.00")));
+    }
+
+    @Test
+    void resolveCurrency_appliesDefaultsAndIgnoresMalformedParam() {
+        assertThat(DashboardController.resolveCurrency(null, List.of())).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "EUR"))).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "GBP"))).isEqualTo("USD");
+        assertThat(DashboardController.resolveCurrency("eurx", List.of("GBP"))).isEqualTo("GBP");
+        assertThat(DashboardController.resolveCurrency("chf", List.of("EUR"))).isEqualTo("CHF");
+    }
+
+    @Test
     void dashboard_showsNoExpensesMessage_whenBreakdownIsEmpty() throws Exception {
-        when(transactionService.incomeTotal(any(), any())).thenReturn(BigDecimal.ZERO);
-        when(transactionService.expenseTotal(any(), any())).thenReturn(BigDecimal.ZERO);
-        when(transactionService.categoryBreakdown(any(), any())).thenReturn(List.of());
+        when(transactionService.currenciesInPeriod(any(), any())).thenReturn(List.of());
+        when(transactionService.incomeTotal(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.categoryBreakdown(any(), any(), any())).thenReturn(List.of());
 
         mockMvc.perform(get("/dashboard"))
                 .andExpect(status().isOk())

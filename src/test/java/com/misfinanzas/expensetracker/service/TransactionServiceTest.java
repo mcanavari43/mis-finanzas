@@ -138,27 +138,27 @@ class TransactionServiceTest {
     void incomeAndExpenseTotals_delegateToRepositoryPerType() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, from, to))
+        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, "EUR", from, to))
                 .thenReturn(new BigDecimal("1500.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, from, to))
+        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, "EUR", from, to))
                 .thenReturn(new BigDecimal("100.00"));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThat(service.incomeTotal(from, to)).isEqualByComparingTo("1500.00");
-        assertThat(service.expenseTotal(from, to)).isEqualByComparingTo("100.00");
+        assertThat(service.incomeTotal(from, to, "EUR")).isEqualByComparingTo("1500.00");
+        assertThat(service.expenseTotal(from, to, "EUR")).isEqualByComparingTo("100.00");
     }
 
     @Test
     void categoryBreakdown_percentagesSumToWholeOfTotalExpenses() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByCategoryAndPeriod(from, to)).thenReturn(List.of(
+        when(transactionRepository.sumAmountByCategoryAndPeriod("EUR", from, to)).thenReturn(List.of(
                 new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("50.00")),
                 new FakeCategoryTotal(2L, "Transporte", new BigDecimal("30.00")),
                 new FakeCategoryTotal(3L, "Ocio", new BigDecimal("20.00"))));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to);
+        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to, "EUR");
 
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)
@@ -174,13 +174,13 @@ class TransactionServiceTest {
     void categoryBreakdown_nonEvenlyDivisibleSplit_percentagesSumToExactlyOneHundred() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByCategoryAndPeriod(from, to)).thenReturn(List.of(
+        when(transactionRepository.sumAmountByCategoryAndPeriod("EUR", from, to)).thenReturn(List.of(
                 new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("100.00")),
                 new FakeCategoryTotal(2L, "Transporte", new BigDecimal("100.00")),
                 new FakeCategoryTotal(3L, "Ocio", new BigDecimal("100.00"))));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to);
+        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to, "EUR");
 
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)

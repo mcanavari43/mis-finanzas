@@ -60,22 +60,31 @@ public class TransactionService {
         transactionRepository.deleteById(id);
     }
 
-    public BigDecimal incomeTotal(LocalDate from, LocalDate to) {
-        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, from, to);
+    public BigDecimal incomeTotal(LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, currency, from, to);
     }
 
-    public BigDecimal expenseTotal(LocalDate from, LocalDate to) {
-        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, from, to);
+    public BigDecimal expenseTotal(LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, currency, from, to);
     }
 
     /**
-     * Percentage share of total expenses per category for the period
-     * (spec: "Category Percentage Breakdown"). Returns an empty list when
-     * there are no expenses in the period, to avoid dividing by zero.
+     * Currencies present in the period, most used first. The dashboard
+     * aggregates one currency at a time and offers these as the choices.
      */
-    public List<CategoryBreakdown> categoryBreakdown(LocalDate from, LocalDate to) {
+    public List<String> currenciesInPeriod(LocalDate from, LocalDate to) {
+        return transactionRepository.findCurrenciesByPeriod(from, to);
+    }
+
+    /**
+     * Percentage share of total expenses per category for the period, in a
+     * single currency (spec: "Category Percentage Breakdown"). Returns an
+     * empty list when there are no expenses in the period, to avoid dividing
+     * by zero.
+     */
+    public List<CategoryBreakdown> categoryBreakdown(LocalDate from, LocalDate to, String currency) {
         List<TransactionRepository.CategoryTotal> totals =
-                transactionRepository.sumAmountByCategoryAndPeriod(from, to);
+                transactionRepository.sumAmountByCategoryAndPeriod(currency, from, to);
         BigDecimal grandTotal = totals.stream()
                 .map(TransactionRepository.CategoryTotal::getTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

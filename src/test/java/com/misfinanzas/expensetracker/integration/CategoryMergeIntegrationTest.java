@@ -59,7 +59,7 @@ class CategoryMergeIntegrationTest {
         assertThat(categories).hasSize(1);
         assertThat(categories.get(0).getDisplayName()).isEqualTo("Supermercado");
 
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO);
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).categoryName()).isEqualTo("Supermercado");
         assertThat(breakdown.get(0).amount()).isEqualByComparingTo("100.00");
@@ -77,7 +77,7 @@ class CategoryMergeIntegrationTest {
 
         assertThat(categoryRepository.findAll()).hasSize(3);
 
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO);
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
         assertThat(breakdown).hasSize(3);
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)
