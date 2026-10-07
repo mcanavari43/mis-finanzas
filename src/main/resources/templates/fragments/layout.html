@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
-    <!-- Shared <head> content: include with th:replace="~{fragments/layout :: head}". -->
-    <th:block th:fragment="head">
+    <!-- Shared <head> content: include with th:replace="~{fragments/layout :: appHead}". -->
+    <th:block th:fragment="appHead">
         <meta charset="UTF-8"/>
         <!-- Flags JS support before first paint (e.g. hides the upload button that auto-submit replaces). -->
         <script>document.documentElement.classList.add("js");</script>

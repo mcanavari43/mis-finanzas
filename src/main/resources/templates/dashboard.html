@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head>
-    <th:block th:replace="~{fragments/layout :: head}"></th:block>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
     <title th:text="#{app.title}">Mis Finanzas</title>
     <!-- Chart.js 4.4.7, vendored (no CDN: works offline in the PWA and under a self-only CSP).
          Source: dist/chart.umd.js from https://registry.npmjs.org/chart.js/-/chart.js-4.4.7.tgz,

@@ -49,6 +49,17 @@ class PwaAssetsIntegrationTest {
     }
 
     @Test
+    void everyPage_hasExactlyOneHeadAndOneMainNavigation() throws Exception {
+        for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
+                "/transactions/new"}) {
+            String html = mockMvc.perform(get(path)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            org.assertj.core.api.Assertions.assertThat(html.split("<head>", -1)).as(path).hasSize(2);
+            org.assertj.core.api.Assertions.assertThat(html.split("class=\"tabbar\"", -1)).as(path).hasSize(2);
+        }
+    }
+
+    @Test
     void pageHead_linksManifestIconsAndIosWebAppMeta() throws Exception {
         mockMvc.perform(get("/upload"))
                 .andExpect(status().isOk())
