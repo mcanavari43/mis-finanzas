@@ -626,12 +626,6 @@ svg {
     position: relative;
     width: min(260px, 100%);
     margin: 0 auto;
-    aspect-ratio: 1;
-}
-
-.chart-wrap canvas {
-    width: 100% !important;
-    height: 100% !important;
 }
 
 .legend {
