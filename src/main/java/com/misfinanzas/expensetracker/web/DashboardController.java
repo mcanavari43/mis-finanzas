@@ -10,6 +10,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -50,13 +52,20 @@ public class DashboardController {
         List<TransactionService.CategoryBreakdown> breakdown =
                 transactionService.categoryBreakdown(resolved.from(), resolved.to(), selectedCurrency);
 
+        BigDecimal incomeTotal = transactionService.incomeTotal(resolved.from(), resolved.to(), selectedCurrency);
+        BigDecimal expenseTotal = transactionService.expenseTotal(resolved.from(), resolved.to(), selectedCurrency);
+        YearMonth month = YearMonth.from(resolved.from());
+
         model.addAttribute("period", period);
+        model.addAttribute("currentPeriod", month.toString());
+        model.addAttribute("previousPeriod", month.minusMonths(1).toString());
+        model.addAttribute("nextPeriod", month.plusMonths(1).toString());
+        model.addAttribute("periodStart", resolved.from());
         model.addAttribute("currencies", currencies);
         model.addAttribute("selectedCurrency", selectedCurrency);
-        model.addAttribute("incomeTotal",
-                transactionService.incomeTotal(resolved.from(), resolved.to(), selectedCurrency));
-        model.addAttribute("expenseTotal",
-                transactionService.expenseTotal(resolved.from(), resolved.to(), selectedCurrency));
+        model.addAttribute("incomeTotal", incomeTotal);
+        model.addAttribute("expenseTotal", expenseTotal);
+        model.addAttribute("balance", balance(incomeTotal, expenseTotal));
         model.addAttribute("breakdown", breakdown);
         model.addAttribute("breakdownJson", toJson(breakdown));
         return "dashboard";
@@ -81,6 +90,13 @@ public class DashboardController {
             return DEFAULT_CURRENCY;
         }
         return currenciesInPeriod.get(0);
+    }
+
+    /** Income minus expense for the selected currency; a missing total counts as zero. */
+    static BigDecimal balance(BigDecimal incomeTotal, BigDecimal expenseTotal) {
+        BigDecimal income = incomeTotal != null ? incomeTotal : BigDecimal.ZERO;
+        BigDecimal expense = expenseTotal != null ? expenseTotal : BigDecimal.ZERO;
+        return income.subtract(expense);
     }
 
     private String toJson(List<TransactionService.CategoryBreakdown> breakdown) {

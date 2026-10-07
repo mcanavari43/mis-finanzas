@@ -130,4 +130,33 @@ class DashboardControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay gastos en este período.")));
     }
+
+    @Test
+    void dashboard_exposesBalanceAndAdjacentPeriodLinks() throws Exception {
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 1, 31);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("USD"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(new BigDecimal("900.00"));
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("1070.50"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-01").param("currency", "USD"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("balance", new BigDecimal("-170.50")))
+                .andExpect(model().attribute("currentPeriod", "2026-01"))
+                .andExpect(model().attribute("previousPeriod", "2025-12"))
+                .andExpect(model().attribute("nextPeriod", "2026-02"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2025-12&amp;currency=USD")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2026-02&amp;currency=USD")));
+    }
+
+    @Test
+    void balance_subtractsExpenseFromIncome_treatingMissingTotalsAsZero() {
+        assertThat(DashboardController.balance(new BigDecimal("10.00"), new BigDecimal("2.50")))
+                .isEqualByComparingTo("7.50");
+        assertThat(DashboardController.balance(null, new BigDecimal("3.00"))).isEqualByComparingTo("-3.00");
+        assertThat(DashboardController.balance(new BigDecimal("4.00"), null)).isEqualByComparingTo("4.00");
+    }
 }
