@@ -96,3 +96,9 @@ openrouter:
   retry-window: ${OPENROUTER_RETRY_WINDOW:25s}
   connect-timeout: ${OPENROUTER_CONNECT_TIMEOUT:5s}
   read-timeout: ${OPENROUTER_READ_TIMEOUT:20s}
+
+# Category names (matched by normalized key, so case and accents do not
+# matter) the monthly insights may suggest cutting back on. Essentials such
+# as Vivienda, Suministros, Supermercado or Salud are deliberately excluded.
+insights:
+  discretionary-categories: ${INSIGHTS_DISCRETIONARY_CATEGORIES:Restaurantes,Ocio,Ropa,Suscripciones}

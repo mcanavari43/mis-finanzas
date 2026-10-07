@@ -5,9 +5,13 @@ import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
+import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Arrays;
 
 /**
  * Registers the plain (non-annotated) application services as Spring beans.
@@ -30,6 +34,20 @@ public class ServiceConfig {
     public BudgetService budgetService(CategoryBudgetRepository budgetRepository,
                                        CategoryRepository categoryRepository) {
         return new BudgetService(budgetRepository, categoryRepository);
+    }
+
+    /**
+     * {@code insights.discretionary-categories}: category names (matched by
+     * normalized key) that the insights may suggest cutting back on.
+     * Essentials such as Vivienda, Suministros, Supermercado or Salud are
+     * deliberately left out of the default.
+     */
+    @Bean
+    public InsightsService insightsService(TransactionRepository transactionRepository,
+                                           CategoryBudgetRepository budgetRepository,
+                                           @Value("${insights.discretionary-categories:"
+                                                   + "Restaurantes,Ocio,Ropa,Suscripciones}") String discretionary) {
+        return new InsightsService(transactionRepository, budgetRepository, Arrays.asList(discretionary.split(",")));
     }
 
     @Bean

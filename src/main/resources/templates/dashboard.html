@@ -77,6 +77,12 @@
         </article>
     </section>
 
+    <a class="card insights-link" th:unless="${currencies.isEmpty()}"
+       th:href="@{/insights(period=${currentPeriod},currency=${selectedCurrency})}">
+        <span th:text="#{insights.link}">Monthly insights</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+    </a>
+
     <section class="card empty-state" th:if="${currencies.isEmpty()}">
         <h2 th:text="#{dashboard.empty.title}">No transactions in this period</h2>
         <p th:text="#{dashboard.empty.body}">Scan a receipt or add a transaction to get started.</p>

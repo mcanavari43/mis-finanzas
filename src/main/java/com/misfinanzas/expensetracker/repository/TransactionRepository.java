@@ -91,6 +91,79 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<String> findCurrenciesByPeriod(@Param("from") LocalDate from,
                                         @Param("to") LocalDate to);
 
+    /**
+     * Expense totals per category and calendar month for one currency within
+     * a date range. Backs the monthly insights (current month, previous month
+     * and trailing average) without loading individual rows.
+     */
+    @Query("""
+            SELECT t.category.id AS categoryId,
+                   t.category.displayName AS categoryName,
+                   t.category.normalizedKey AS categoryKey,
+                   YEAR(t.date) AS year,
+                   MONTH(t.date) AS month,
+                   COALESCE(SUM(t.amount), 0) AS total
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            GROUP BY t.category.id, t.category.displayName, t.category.normalizedKey, YEAR(t.date), MONTH(t.date)
+            """)
+    List<CategoryMonthTotal> sumExpensesByCategoryAndMonth(@Param("currency") String currency,
+                                                           @Param("from") LocalDate from,
+                                                           @Param("to") LocalDate to);
+
+    /**
+     * Expense totals per (case-insensitive) concept and calendar month for one
+     * currency within a date range. Backs recurring-charge detection; the
+     * result is bounded by distinct concepts times months.
+     */
+    @Query("""
+            SELECT LOWER(TRIM(t.concept)) AS conceptKey,
+                   MIN(t.concept) AS concept,
+                   YEAR(t.date) AS year,
+                   MONTH(t.date) AS month,
+                   COALESCE(SUM(t.amount), 0) AS total
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            GROUP BY LOWER(TRIM(t.concept)), YEAR(t.date), MONTH(t.date)
+            """)
+    List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("currency") String currency,
+                                                         @Param("from") LocalDate from,
+                                                         @Param("to") LocalDate to);
+
+    /** The five largest single expenses in one currency within a date range. */
+    List<Transaction> findTop5ByTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
+            TransactionType type, String currency, LocalDate from, LocalDate to);
+
+    interface CategoryMonthTotal {
+        Long getCategoryId();
+
+        String getCategoryName();
+
+        String getCategoryKey();
+
+        Integer getYear();
+
+        Integer getMonth();
+
+        BigDecimal getTotal();
+    }
+
+    interface ConceptMonthTotal {
+        String getConceptKey();
+
+        String getConcept();
+
+        Integer getYear();
+
+        Integer getMonth();
+
+        BigDecimal getTotal();
+    }
+
     interface CurrencyTypeTotal {
         String getCurrency();
 
