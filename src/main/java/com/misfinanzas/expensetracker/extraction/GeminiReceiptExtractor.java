@@ -6,20 +6,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.net.ConnectException;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -92,11 +86,7 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
     private static final List<String> NO_MINIMAL_PREFIXES = List.of(
             "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-pro", "gemini-3.1-pro");
 
-    static final long FALLBACK_PAUSE_MILLIS = 300;
-    static final long BASE_BACKOFF_MILLIS = 1_000;
-    static final long MAX_JITTER_MILLIS = 250;
-    static final long MAX_RETRY_AFTER_MILLIS = 5_000;
-    private static final Set<Integer> RETRYABLE_STATUSES = Set.of(429, 500, 503, 504);
+    static final long FALLBACK_PAUSE_MILLIS = ModelFallbackExecutor.FALLBACK_PAUSE_MILLIS;
 
     private static final Map<String, Object> RESPONSE_SCHEMA = Map.of(
             "type", "object",
@@ -128,44 +118,20 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
 
         /** Primary first, then fallbacks; blanks and duplicates removed. */
         List<String> chain() {
-            Set<String> ordered = new LinkedHashSet<>();
-            ordered.add(model.trim());
-            if (fallbackModels != null) {
-                fallbackModels.stream().map(String::trim).filter(m -> !m.isEmpty()).forEach(ordered::add);
-            }
-            return List.copyOf(ordered);
+            return ModelFallbackExecutor.chain(model, fallbackModels);
         }
     }
 
     /** Splits a comma-separated model list, dropping blanks. */
     public static List<String> parseModelList(String commaSeparated) {
-        List<String> models = new ArrayList<>();
-        if (commaSeparated != null) {
-            for (String part : commaSeparated.split(",")) {
-                if (!part.isBlank()) {
-                    models.add(part.trim());
-                }
-            }
-        }
-        return models;
-    }
-
-    /** Blocks the calling thread; injectable so tests never actually sleep. */
-    @FunctionalInterface
-    interface Sleeper {
-        void sleep(long millis) throws InterruptedException;
+        return ModelFallbackExecutor.parseModelList(commaSeparated);
     }
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
-    private final List<String> models;
-    private final int maxRetries;
-    private final long retryWindowMillis;
+    private final ModelFallbackExecutor fallback;
     private final String thinkingLevel;
     private final boolean apiKeyConfigured;
-    private final Sleeper sleeper;
-    private final DoubleSupplier jitter;
-    private final LongSupplier clockMillis;
 
     public GeminiReceiptExtractor(RestClient.Builder restClientBuilder,
                                   ObjectMapper objectMapper,
@@ -179,23 +145,19 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
                            ObjectMapper objectMapper,
                            String apiKey,
                            Options options,
-                           Sleeper sleeper,
+                           ModelFallbackExecutor.Sleeper sleeper,
                            DoubleSupplier jitter,
                            LongSupplier clockMillis) {
         this.objectMapper = objectMapper;
-        this.models = options.chain();
-        this.maxRetries = Math.max(0, options.maxRetries());
-        this.retryWindowMillis = options.retryWindow().toMillis();
+        this.fallback = new ModelFallbackExecutor("Gemini", log, options.chain(), options.maxRetries(),
+                options.retryWindow(), sleeper, jitter, clockMillis);
         this.thinkingLevel = options.thinkingLevel();
-        this.sleeper = sleeper;
-        this.jitter = jitter;
-        this.clockMillis = clockMillis;
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
         if (!apiKeyConfigured) {
             log.warn("gemini.api-key (GEMINI_API_KEY) is not set: receipt extraction is disabled and "
                     + "every upload will fall back to manual entry");
         } else {
-            log.info("Gemini receipt extraction model chain: {}", models);
+            log.info("Gemini receipt extraction model chain: {}", fallback.models());
         }
         RestClient.Builder builder = restClientBuilder.baseUrl(DEFAULT_BASE_URL);
         if (apiKeyConfigured) {
@@ -243,99 +205,17 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
         }
     }
 
-    /**
-     * Walks the model chain: a transient failure (HTTP 429/500/503/504 or a
-     * connect/read timeout) moves to the next model after
-     * {@link #FALLBACK_PAUSE_MILLIS}; when the whole chain failed it is
-     * retried up to {@code maxRetries} times after a backoff (or the capped
-     * Retry-After). No attempt starts after the retry window. Any other error,
-     * or the last transient one when nothing is left to try, propagates.
-     */
+    /** Calls generateContent through the model fallback chain (see {@link ModelFallbackExecutor}). */
     private GenerateContentResponse callWithFallback(byte[] image, String mediaType, List<String> knownCategories) {
-        long start = clockMillis.getAsLong();
-        int attempt = 0;
-        for (int pass = 0; ; pass++) {
-            for (int index = 0; index < models.size(); index++) {
-                String current = models.get(index);
-                attempt++;
-                RuntimeException failure;
-                HttpHeaders failureHeaders = null;
-                try {
-                    GenerateContentResponse response = restClient.post()
-                            .uri(GENERATE_CONTENT_PATH, current)
-                            .body(buildRequestBody(current, image, mediaType, knownCategories))
-                            .retrieve()
-                            .body(GenerateContentResponse.class);
-                    log.info("Gemini model {} answered on attempt {}", current, attempt);
-                    return response;
-                } catch (RestClientResponseException e) {
-                    int status = e.getStatusCode().value();
-                    if (!RETRYABLE_STATUSES.contains(status)) {
-                        throw e;
-                    }
-                    log.info("Gemini model {} failed on attempt {} with HTTP {}", current, attempt, status);
-                    failure = e;
-                    failureHeaders = e.getResponseHeaders();
-                } catch (ResourceAccessException e) {
-                    if (!isTimeout(e)) {
-                        throw e;
-                    }
-                    log.info("Gemini model {} timed out on attempt {}", current, attempt);
-                    failure = e;
-                }
-
-                boolean nextModel = index < models.size() - 1;
-                if (!nextModel && pass >= maxRetries) {
-                    throw failure;
-                }
-                long remaining = retryWindowMillis - (clockMillis.getAsLong() - start);
-                if (remaining <= 0) {
-                    log.info("Gemini retry window of {} ms exhausted after {} attempts", retryWindowMillis, attempt);
-                    throw failure;
-                }
-                long delay = Math.min(nextModel ? FALLBACK_PAUSE_MILLIS : retryDelay(pass + 1, failureHeaders),
-                        remaining);
-                if (nextModel) {
-                    log.info("Falling back to Gemini model {} in {} ms", models.get(index + 1), delay);
-                } else {
-                    log.info("Every Gemini model failed, retrying the chain in {} ms", delay);
-                }
-                sleepOrRethrow(delay, failure);
-            }
-        }
+        return fallback.execute(model -> restClient.post()
+                .uri(GENERATE_CONTENT_PATH, model)
+                .body(buildRequestBody(model, image, mediaType, knownCategories))
+                .retrieve()
+                .body(GenerateContentResponse.class));
     }
 
     long retryDelay(int retry, HttpHeaders headers) {
-        String retryAfter = headers != null ? headers.getFirst(HttpHeaders.RETRY_AFTER) : null;
-        if (retryAfter != null) {
-            try {
-                long seconds = Long.parseLong(retryAfter.trim());
-                return Math.min(Math.max(seconds, 0) * 1_000, MAX_RETRY_AFTER_MILLIS);
-            } catch (NumberFormatException ignored) {
-                // HTTP-date form: fall back to exponential backoff.
-            }
-        }
-        long backoff = BASE_BACKOFF_MILLIS << (retry - 1);
-        return backoff + (long) (jitter.getAsDouble() * MAX_JITTER_MILLIS);
-    }
-
-    private void sleepOrRethrow(long delay, RuntimeException cause) {
-        try {
-            sleeper.sleep(delay);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw cause;
-        }
-    }
-
-    private static boolean isTimeout(ResourceAccessException e) {
-        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
-            if (t instanceof SocketTimeoutException || t instanceof ConnectException
-                    || t instanceof HttpTimeoutException) {
-                return true;
-            }
-        }
-        return false;
+        return fallback.retryDelay(retry, headers);
     }
 
     private Map<String, Object> buildRequestBody(String model, byte[] image, String mediaType,
