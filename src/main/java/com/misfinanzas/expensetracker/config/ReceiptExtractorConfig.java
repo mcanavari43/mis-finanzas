@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.extraction.ClaudeReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.OpenAiCompatibleReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.RetryPolicy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.convert.DurationStyle;
@@ -40,17 +41,17 @@ public class ReceiptExtractorConfig {
             @Value("${openrouter.model:" + OpenAiCompatibleReceiptExtractor.DEFAULT_MODEL + "}") String model,
             @Value("${openrouter.fallback-models:" + OpenAiCompatibleReceiptExtractor.DEFAULT_FALLBACK_MODELS + "}")
             String fallbackModels,
-            @Value("${openrouter.max-retries:" + OpenAiCompatibleReceiptExtractor.DEFAULT_MAX_RETRIES + "}")
+            @Value("${openrouter.max-retries:" + RetryPolicy.DEFAULT_MAX_RETRIES + "}")
             int maxRetries,
             @Value("${openrouter.retry-window:25s}") String retryWindow,
             @Value("${openrouter.connect-timeout:5s}") String connectTimeout,
             @Value("${openrouter.read-timeout:20s}") String readTimeout) {
+        Duration connect = DurationStyle.detectAndParse(connectTimeout);
         OpenAiCompatibleReceiptExtractor.Options options = new OpenAiCompatibleReceiptExtractor.Options(baseUrl,
-                model, GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
-                DurationStyle.detectAndParse(retryWindow));
+                model, GeminiReceiptExtractor.parseModelList(fallbackModels),
+                new RetryPolicy(maxRetries, DurationStyle.detectAndParse(retryWindow), connect));
         RestClient.Builder builder = restClientBuilder.clone().requestFactory(
-                timeoutRequestFactory(DurationStyle.detectAndParse(connectTimeout),
-                        DurationStyle.detectAndParse(readTimeout)));
+                timeoutRequestFactory(connect, DurationStyle.detectAndParse(readTimeout)));
         return new OpenAiCompatibleReceiptExtractor(builder, objectMapper, apiKey, options);
     }
 
@@ -63,20 +64,20 @@ public class ReceiptExtractorConfig {
             @Value("${gemini.model:" + GeminiReceiptExtractor.DEFAULT_MODEL + "}") String model,
             @Value("${gemini.fallback-models:" + GeminiReceiptExtractor.DEFAULT_FALLBACK_MODELS + "}")
             String fallbackModels,
-            @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries,
+            @Value("${gemini.max-retries:" + RetryPolicy.DEFAULT_MAX_RETRIES + "}") int maxRetries,
             @Value("${gemini.retry-window:25s}") String retryWindow,
             @Value("${gemini.thinking-level:" + GeminiReceiptExtractor.DEFAULT_THINKING_LEVEL + "}")
             String thinkingLevel,
             @Value("${gemini.connect-timeout:5s}") String connectTimeout,
             @Value("${gemini.read-timeout:20s}") String readTimeout) {
+        Duration connect = DurationStyle.detectAndParse(connectTimeout);
         GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(model,
-                GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
-                DurationStyle.detectAndParse(retryWindow), thinkingLevel);
+                GeminiReceiptExtractor.parseModelList(fallbackModels),
+                new RetryPolicy(maxRetries, DurationStyle.detectAndParse(retryWindow), connect), thinkingLevel);
         // Own timeouts on a copy of the builder: the shared spring.http.client
         // settings stay the default for the Claude client.
         RestClient.Builder geminiBuilder = restClientBuilder.clone().requestFactory(
-                timeoutRequestFactory(DurationStyle.detectAndParse(connectTimeout),
-                        DurationStyle.detectAndParse(readTimeout)));
+                timeoutRequestFactory(connect, DurationStyle.detectAndParse(readTimeout)));
         return new GeminiReceiptExtractor(geminiBuilder, objectMapper, apiKey, options);
     }
 

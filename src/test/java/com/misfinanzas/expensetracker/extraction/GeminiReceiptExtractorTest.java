@@ -39,6 +39,12 @@ class GeminiReceiptExtractorTest {
     private static final String API_KEY = "fake-gemini-key";
     private static final String GENERATE_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+    private static final Duration CONNECT = Duration.ofSeconds(5);
+
+    private static RetryPolicy policy(int maxRetries, int windowSeconds) {
+        return new RetryPolicy(maxRetries, Duration.ofSeconds(windowSeconds), CONNECT);
+    }
+
     private static final String GOOD_PAYLOAD = "{\"merchant\":\"Mercadona\",\"total\":\"42.50\","
             + "\"date\":\"2026-06-10\",\"category\":\"Supermercado\",\"currency\":\"EUR\",\"confidence\":0.92}";
 
@@ -50,7 +56,7 @@ class GeminiReceiptExtractorTest {
     /** Single-model chain retried up to three times: the plain backoff path. */
     private void buildExtractor(String apiKey) {
         buildExtractor(apiKey, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL, List.of(),
-                3, Duration.ofSeconds(60), "low"));
+                policy(3, 60), "low"));
     }
 
     private void buildExtractor(String apiKey, GeminiReceiptExtractor.Options options) {
@@ -307,7 +313,8 @@ class GeminiReceiptExtractorTest {
 
     private void buildChainExtractor(int maxRetries, Duration window) {
         buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL,
-                List.of("gemini-3.5-flash", " gemini-3.7-flash ", "", "gemini-3.8-flash"), maxRetries, window,
+                List.of("gemini-3.5-flash", " gemini-3.7-flash ", "", "gemini-3.8-flash"),
+                new RetryPolicy(maxRetries, window, CONNECT),
                 "low"));
     }
 
@@ -361,9 +368,55 @@ class GeminiReceiptExtractorTest {
     }
 
     @Test
-    void extract_doesNotFallBack_onNonTransientClientError() {
+    void extract_fallsThroughRetiredOrForbiddenModels_withoutRetryingThem() {
         buildChainExtractor(1, Duration.ofSeconds(25));
-        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(ExpectedCount.once(), requestTo(FALLBACK_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        server.expect(ExpectedCount.once(), requestTo(SECOND_FALLBACK_URL))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        // No whole-chain backoff retry: none of these failures is transient.
+        assertThat(sleeps).containsExactly(300L, 300L);
+    }
+
+    @Test
+    void extract_failsFastOnInvalidKey_withoutTryingOtherModels(CapturedOutput output) {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        assertThat(sleeps).isEmpty();
+        assertThat(output).contains("Gemini rejected the API key (HTTP 401): invalid API key")
+                .doesNotContain(API_KEY);
+    }
+
+    @Test
+    void extract_fallsBackToNextModel_whenReplyIsUnusable() {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        server.expect(requestTo(GENERATE_URL))
+                .andRespond(withSuccess("{\"candidates\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(FALLBACK_URL))
+                .andRespond(withSuccess(candidateResponse("not json", "STOP"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(SECOND_FALLBACK_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void extract_startsNoAttemptThatCannotFitInTheRetryWindow() {
+        buildChainExtractor(1, Duration.ofSeconds(25));
+        // A slow 503 taking 20s leaves 5s, less than connect (5s) + minimum read budget (5s).
+        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(request -> {
+            nowMillis += 20_000;
+            return withStatus(HttpStatus.SERVICE_UNAVAILABLE).createResponse(request);
+        });
 
         assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
 
@@ -372,29 +425,30 @@ class GeminiReceiptExtractorTest {
     }
 
     @Test
-    void extract_startsNoNewAttemptOnceRetryWindowElapsed() {
+    void extract_worstCaseStaysWithinWindowPlusReadTimeoutMinusMinimumReadBudget() {
         buildChainExtractor(1, Duration.ofSeconds(25));
-        // Each failing call takes 20s of (fake) wall-clock time, like a slow 503.
-        server.expect(requestTo(GENERATE_URL)).andRespond(request -> {
-            nowMillis += 20_000;
-            return withStatus(HttpStatus.SERVICE_UNAVAILABLE).createResponse(request);
-        });
-        server.expect(requestTo(FALLBACK_URL)).andRespond(request -> {
-            nowMillis += 20_000;
+        long start = nowMillis;
+        int[] calls = {0};
+        // Fast 503s (3s each) until the last attempt that still fits, which hangs for the full 20s read timeout.
+        server.expect(ExpectedCount.manyTimes(), request -> { }).andRespond(request -> {
+            calls[0]++;
+            long remaining = start + 25_000 - nowMillis;
+            nowMillis += remaining < 15_000 ? 20_000 : 3_000;
             return withStatus(HttpStatus.SERVICE_UNAVAILABLE).createResponse(request);
         });
 
         assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
 
-        server.verify();
-        assertThat(sleeps).containsExactly(300L);
+        long bound = 25_000 + 20_000 - RetryPolicy.MIN_READ_BUDGET.toMillis();
+        assertThat(nowMillis - start).isLessThanOrEqualTo(bound);
+        assertThat(calls[0]).isGreaterThan(3); // the whole-chain retry did run
     }
 
     @Test
     void options_chainPutsPrimaryFirstAndDropsBlanksAndDuplicates() {
         GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(" gemini-3.8-flash",
                 GeminiReceiptExtractor.parseModelList("gemini-3.5-flash, ,gemini-3.8-flash,gemini-3.7-flash"),
-                1, Duration.ofSeconds(25), "low");
+                policy(1, 25), "low");
 
         assertThat(options.chain()).containsExactly("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash");
         assertThat(GeminiReceiptExtractor.Options.defaults().chain())
@@ -406,7 +460,7 @@ class GeminiReceiptExtractorTest {
     @Test
     void extract_sendsThinkingLevelPerModel_raisingMinimalWhereUnsupported() {
         buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL,
-                List.of("gemini-3.5-flash"), 0, Duration.ofSeconds(25), "minimal"));
+                List.of("gemini-3.5-flash"), policy(0, 25), "minimal"));
         server.expect(requestTo(GENERATE_URL))
                 .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
                 .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingBudget").doesNotExist())
@@ -422,8 +476,8 @@ class GeminiReceiptExtractorTest {
 
     @Test
     void extract_sendsThinkingBudgetInsteadOfLevel_toGemini2Models() {
-        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options("gemini-2.5-flash", List.of(), 0,
-                Duration.ofSeconds(25), "minimal"));
+        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options("gemini-2.5-flash", List.of(),
+                policy(0, 25), "minimal"));
         server.expect(requestTo(
                         "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
                 .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingBudget").value(0))
@@ -437,7 +491,7 @@ class GeminiReceiptExtractorTest {
     @Test
     void extract_omitsThinkingConfig_whenTurnedOff() {
         buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL, List.of(),
-                0, Duration.ofSeconds(25), "off"));
+                policy(0, 25), "off"));
         server.expect(requestTo(GENERATE_URL))
                 .andExpect(jsonPath("$.generationConfig.thinkingConfig").doesNotExist())
                 .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));

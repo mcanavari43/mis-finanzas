@@ -69,12 +69,15 @@ receipt:
 gemini:
   api-key: ${GEMINI_API_KEY:}
   model: ${GEMINI_MODEL:gemini-3.8-flash}
-  # On HTTP 429/500/503/504 or a timeout the next model of the chain is tried
-  # after ~300ms. Only free-tier (no output charge), vision-capable models.
+  # The next model is tried after ~300ms on HTTP 400/402/403/404, 429, 5xx, a
+  # timeout or an unusable reply; HTTP 401 (invalid key) stops at once. Only
+  # free-tier (no output charge), vision-capable models.
   fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-3.5-flash,gemini-3.7-flash}
-  # Extra passes over the whole chain once every model failed (with backoff).
+  # Extra passes (after a backoff) over the models that failed transiently
+  # (429, 5xx, timeouts) once the whole chain failed.
   max-retries: ${GEMINI_MAX_RETRIES:1}
-  # No new attempt starts after this long, bounding the upload wait.
+  # No attempt starts unless connect-timeout + 5s still fit in this window, so
+  # an upload waits at most retry-window + read-timeout - 5s (40s by default).
   retry-window: ${GEMINI_RETRY_WINDOW:25s}
   # Reasoning effort: minimal | low | medium | high | off. Gemini 3+ models get
   # thinkingConfig.thinkingLevel (MINIMAL is raised to LOW where unsupported, e.g.
@@ -87,12 +90,14 @@ gemini:
 
 # OpenAI-compatible Chat Completions provider (OpenRouter by default). Point
 # base-url at http://localhost:11434/v1 (Ollama) or https://api.mistral.ai/v1
-# (Mistral) to use those instead; the key is sent only as a Bearer header.
+# (Mistral) to use those instead; the key is sent only as a Bearer header, so
+# base-url must be https (plain http is accepted only for localhost).
 # Without OPENROUTER_API_KEY uploads fall back to the manual-entry form.
 openrouter:
   base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
   api-key: ${OPENROUTER_API_KEY:}
-  # Free (":free"), image-capable models; next one tried on 429/5xx/timeout.
+  # Free (":free"), image-capable models. Same fallback, retry and worst-case
+  # rules as gemini above (at most retry-window + read-timeout - 5s).
   model: ${OPENROUTER_MODEL:google/gemma-4-31b-it:free}
   fallback-models: ${OPENROUTER_FALLBACK_MODELS:thinkingmachines/inkling:free,google/gemma-4-26b-a4b-it:free}
   max-retries: ${OPENROUTER_MAX_RETRIES:1}

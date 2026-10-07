@@ -36,6 +36,12 @@ class OpenAiCompatibleReceiptExtractorTest {
     private static final byte[] FAKE_IMAGE = "not-a-real-png".getBytes();
     private static final String API_KEY = "fake-openrouter-key";
     private static final String COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
+    private static final Duration CONNECT = Duration.ofSeconds(5);
+
+    private static RetryPolicy policy(int maxRetries, int windowSeconds) {
+        return new RetryPolicy(maxRetries, Duration.ofSeconds(windowSeconds), CONNECT);
+    }
+
     private static final String GOOD_PAYLOAD = "{\"merchant\":\"Mercadona\",\"total\":\"42.50\","
             + "\"date\":\"2026-06-10\",\"category\":\"Supermercado\",\"currency\":\"EUR\",\"confidence\":0.92}";
 
@@ -182,23 +188,85 @@ class OpenAiCompatibleReceiptExtractorTest {
     }
 
     @Test
-    void extract_returnsUnreadable_whenFinishReasonIsLengthOrContentIsNotJson(CapturedOutput output) {
+    void extract_fallsBackToNextModel_whenReplyIsTruncatedEmptyOrNotJson() {
         buildExtractor(API_KEY);
         server.expect(requestTo(COMPLETIONS_URL))
                 .andRespond(withSuccess(completion(GOOD_PAYLOAD, "length"), MediaType.APPLICATION_JSON));
         server.expect(requestTo(COMPLETIONS_URL))
                 .andRespond(withSuccess(completion("I cannot read this receipt.", "stop"),
                         MediaType.APPLICATION_JSON));
+        server.expect(requestTo(COMPLETIONS_URL))
+                .andRespond(withSuccess(completion(GOOD_PAYLOAD, "stop"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void extract_returnsUnreadableAndLogs_whenEveryModelGivesAnUnusableReply(CapturedOutput output) {
+        buildExtractor(API_KEY, new OpenAiCompatibleReceiptExtractor.Options(
+                OpenAiCompatibleReceiptExtractor.DEFAULT_BASE_URL, "model-a", List.of("model-b"), policy(1, 25)));
+        server.expect(requestTo(COMPLETIONS_URL))
+                .andRespond(withSuccess("{\"choices\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(COMPLETIONS_URL))
+                .andRespond(withSuccess(completion("  ", "stop"), MediaType.APPLICATION_JSON));
 
         assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
-        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        assertThat(sleeps).containsExactly(300L); // unusable replies are not retried after a backoff
         assertThat(output).contains("could not parse OpenAI-compatible response");
+    }
+
+    @Test
+    void extract_errorObjectsInOkReplies_followTheHttpStatusRules(CapturedOutput output) {
+        buildExtractor(API_KEY);
+        server.expect(requestTo(COMPLETIONS_URL))
+                .andRespond(withSuccess("{\"error\":{\"code\":404,\"message\":\"No endpoints found\"}}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(COMPLETIONS_URL))
+                .andRespond(withSuccess("{\"error\":{\"code\":401,\"message\":\"User not found\"}}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify(); // the 401 stopped the chain before the third model
+        assertThat(output).contains("rejected the API key (HTTP 401): invalid API key");
+    }
+
+    @Test
+    void validatedBaseUrl_allowsHttpsAndLoopbackHttpOnly() {
+        assertThat(OpenAiCompatibleReceiptExtractor.validatedBaseUrl("https://api.mistral.ai/v1/"))
+                .isEqualTo("https://api.mistral.ai/v1");
+        assertThat(OpenAiCompatibleReceiptExtractor.validatedBaseUrl("http://localhost:11434/v1"))
+                .isEqualTo("http://localhost:11434/v1");
+        assertThat(OpenAiCompatibleReceiptExtractor.validatedBaseUrl("http://127.0.0.1:11434/v1")).isNotBlank();
+        assertThat(OpenAiCompatibleReceiptExtractor.validatedBaseUrl("http://[::1]:11434/v1")).isNotBlank();
+        assertThat(OpenAiCompatibleReceiptExtractor.validatedBaseUrl(" ")).isEqualTo(
+                OpenAiCompatibleReceiptExtractor.DEFAULT_BASE_URL);
+
+        for (String unsafe : List.of("http://example.com/v1", "http://192.168.1.10:11434/v1", "ftp://host/v1",
+                "localhost:11434", "https:///v1")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> OpenAiCompatibleReceiptExtractor.validatedBaseUrl(unsafe))
+                    .as(unsafe)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("must use https");
+        }
+    }
+
+    @Test
+    void constructor_rejectsPlainHttpRemoteBaseUrl() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> buildExtractor(API_KEY,
+                        new OpenAiCompatibleReceiptExtractor.Options("http://evil.example.com/v1", "m", List.of(),
+                                policy(0, 25))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void extract_usesConfiguredBaseUrl_forOtherOpenAiCompatibleServers() {
         buildExtractor(API_KEY, new OpenAiCompatibleReceiptExtractor.Options("http://localhost:11434/v1/",
-                "llava", List.of(), 0, Duration.ofSeconds(25)));
+                "llava", List.of(), policy(0, 25)));
         server.expect(requestTo("http://localhost:11434/v1/chat/completions"))
                 .andExpect(jsonPath("$.model").value("llava"))
                 .andRespond(withSuccess(completion(GOOD_PAYLOAD, "stop"), MediaType.APPLICATION_JSON));

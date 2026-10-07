@@ -8,8 +8,8 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
-import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -18,13 +18,21 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
- * Shared resilience for the vision adapters: walks a model chain, moving to
- * the next model after a short pause on a transient failure (HTTP
- * 429/500/502/503/504 or a connect/read timeout), retries the whole chain up
- * to {@code maxRetries} times after a backoff (or the capped Retry-After), and
- * starts no new attempt once the retry window elapsed. Any other error, or
- * the last transient one when nothing is left to try, propagates unchanged so
- * the adapter logs its single final warning.
+ * Shared resilience for the vision adapters. Each failure is classified:
+ * <ul>
+ *   <li><b>Invalid key</b> (HTTP 401): fail fast, every model would fail.</li>
+ *   <li><b>Model-specific</b> (HTTP 400/402/403/404, e.g. a retired model ID,
+ *       or an unusable reply, {@link ModelResponseException}): move to the
+ *       next model; that model is not retried.</li>
+ *   <li><b>Transient</b> (HTTP 429 or 5xx, connect/read timeout): move to the
+ *       next model; once the chain is exhausted, retry the models that failed
+ *       transiently up to {@link RetryPolicy#maxRetries()} times after a
+ *       backoff (or the capped Retry-After).</li>
+ *   <li>Anything else: fail fast.</li>
+ * </ul>
+ * No attempt starts unless the retry window still holds the connect timeout
+ * plus {@link RetryPolicy#MIN_READ_BUDGET}; the first attempt always runs.
+ * The last failure propagates so the adapter logs its single final warning.
  *
  * <p>Logs carry only the provider, model, attempt number and HTTP status:
  * never keys, image bytes or response bodies.
@@ -35,7 +43,7 @@ final class ModelFallbackExecutor {
     static final long BASE_BACKOFF_MILLIS = 1_000;
     static final long MAX_JITTER_MILLIS = 250;
     static final long MAX_RETRY_AFTER_MILLIS = 5_000;
-    private static final Set<Integer> RETRYABLE_STATUSES = Set.of(429, 500, 502, 503, 504);
+    private static final Set<Integer> MODEL_SPECIFIC_STATUSES = Set.of(400, 402, 403, 404);
 
     /** Blocks the calling thread; injectable so tests never actually sleep. */
     @FunctionalInterface
@@ -43,16 +51,17 @@ final class ModelFallbackExecutor {
         void sleep(long millis) throws InterruptedException;
     }
 
+    private enum Kind { TRANSIENT, MODEL_SPECIFIC }
+
     private final String provider;
     private final Logger log;
     private final List<String> models;
-    private final int maxRetries;
-    private final long retryWindowMillis;
+    private final RetryPolicy policy;
     private final Sleeper sleeper;
     private final DoubleSupplier jitter;
     private final LongSupplier clockMillis;
 
-    ModelFallbackExecutor(String provider, Logger log, List<String> models, int maxRetries, Duration retryWindow,
+    ModelFallbackExecutor(String provider, Logger log, List<String> models, RetryPolicy policy,
                           Sleeper sleeper, DoubleSupplier jitter, LongSupplier clockMillis) {
         if (models.isEmpty()) {
             throw new IllegalArgumentException("At least one model is required");
@@ -60,8 +69,7 @@ final class ModelFallbackExecutor {
         this.provider = provider;
         this.log = log;
         this.models = List.copyOf(models);
-        this.maxRetries = Math.max(0, maxRetries);
-        this.retryWindowMillis = retryWindow.toMillis();
+        this.policy = policy;
         this.sleeper = sleeper;
         this.jitter = jitter;
         this.clockMillis = clockMillis;
@@ -71,56 +79,97 @@ final class ModelFallbackExecutor {
         return models;
     }
 
-    /** Runs {@code call} with each model in turn until one answers. */
+    /** Runs {@code call} with each model in turn until one returns a usable result. */
     <T> T execute(Function<String, T> call) {
-        long start = clockMillis.getAsLong();
+        long deadline = clockMillis.getAsLong() + policy.retryWindow().toMillis();
+        Set<String> retired = new HashSet<>();
         int attempt = 0;
+        RuntimeException lastFailure = null;
+        HttpHeaders lastHeaders = null;
         for (int pass = 0; ; pass++) {
-            for (int index = 0; index < models.size(); index++) {
-                String current = models.get(index);
+            List<String> passModels = models.stream().filter(m -> !retired.contains(m)).toList();
+            for (int index = 0; index < passModels.size(); index++) {
+                String current = passModels.get(index);
+                if (attempt > 0 && !fitsInWindow(deadline, 0)) {
+                    log.info("{} retry window exhausted after {} attempts", provider, attempt);
+                    throw lastFailure;
+                }
                 attempt++;
                 RuntimeException failure;
-                HttpHeaders failureHeaders = null;
+                Kind kind;
+                HttpHeaders headers = null;
                 try {
                     T result = call.apply(current);
                     log.info("{} model {} answered on attempt {}", provider, current, attempt);
                     return result;
                 } catch (RestClientResponseException e) {
                     int status = e.getStatusCode().value();
-                    if (!RETRYABLE_STATUSES.contains(status)) {
+                    if (status == 401) {
+                        log.warn("{} rejected the API key (HTTP 401): invalid API key, not trying other models",
+                                provider);
+                        throw e;
+                    }
+                    if (status == 429 || e.getStatusCode().is5xxServerError()) {
+                        kind = Kind.TRANSIENT;
+                    } else if (MODEL_SPECIFIC_STATUSES.contains(status)) {
+                        kind = Kind.MODEL_SPECIFIC;
+                    } else {
                         throw e;
                     }
                     log.info("{} model {} failed on attempt {} with HTTP {}", provider, current, attempt, status);
                     failure = e;
-                    failureHeaders = e.getResponseHeaders();
+                    headers = e.getResponseHeaders();
                 } catch (ResourceAccessException e) {
                     if (!isTimeout(e)) {
                         throw e;
                     }
                     log.info("{} model {} timed out on attempt {}", provider, current, attempt);
                     failure = e;
+                    kind = Kind.TRANSIENT;
+                } catch (ModelResponseException e) {
+                    log.info("{} model {} gave an unusable reply on attempt {} ({})", provider, current, attempt,
+                            e.getMessage());
+                    failure = e;
+                    kind = Kind.MODEL_SPECIFIC;
                 }
+                if (kind == Kind.MODEL_SPECIFIC) {
+                    retired.add(current);
+                }
+                lastFailure = failure;
+                lastHeaders = headers;
 
-                boolean nextModel = index < models.size() - 1;
-                if (!nextModel && pass >= maxRetries) {
-                    throw failure;
+                if (index < passModels.size() - 1) {
+                    pause(deadline, FALLBACK_PAUSE_MILLIS, failure, attempt);
+                    log.info("Falling back to {} model {}", provider, passModels.get(index + 1));
                 }
-                long remaining = retryWindowMillis - (clockMillis.getAsLong() - start);
-                if (remaining <= 0) {
-                    log.info("{} retry window of {} ms exhausted after {} attempts", provider, retryWindowMillis,
-                            attempt);
-                    throw failure;
-                }
-                long delay = Math.min(nextModel ? FALLBACK_PAUSE_MILLIS : retryDelay(pass + 1, failureHeaders),
-                        remaining);
-                if (nextModel) {
-                    log.info("Falling back to {} model {} in {} ms", provider, models.get(index + 1), delay);
-                } else {
-                    log.info("Every {} model failed, retrying the chain in {} ms", provider, delay);
-                }
-                sleepOrRethrow(delay, failure);
             }
+            boolean anyLeft = models.stream().anyMatch(m -> !retired.contains(m));
+            if (pass >= policy.maxRetries() || !anyLeft) {
+                throw lastFailure;
+            }
+            long delay = retryDelay(pass + 1, lastHeaders);
+            pause(deadline, delay, lastFailure, attempt);
+            log.info("Every {} model failed, retrying the chain after {} ms", provider, delay);
         }
+    }
+
+    /** Sleeps unless the next attempt would no longer fit in the window, in which case it gives up. */
+    private void pause(long deadline, long delay, RuntimeException failure, int attempt) {
+        if (!fitsInWindow(deadline, delay)) {
+            log.info("{} retry window exhausted after {} attempts", provider, attempt);
+            throw failure;
+        }
+        try {
+            sleeper.sleep(delay);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw failure;
+        }
+    }
+
+    private boolean fitsInWindow(long deadline, long delayMillis) {
+        long startAt = clockMillis.getAsLong() + delayMillis;
+        return deadline - startAt >= policy.attemptBudgetMillis();
     }
 
     long retryDelay(int retry, HttpHeaders headers) {
@@ -135,15 +184,6 @@ final class ModelFallbackExecutor {
         }
         long backoff = BASE_BACKOFF_MILLIS << (retry - 1);
         return backoff + (long) (jitter.getAsDouble() * MAX_JITTER_MILLIS);
-    }
-
-    private void sleepOrRethrow(long delay, RuntimeException cause) {
-        try {
-            sleeper.sleep(delay);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw cause;
-        }
     }
 
     static boolean isTimeout(ResourceAccessException e) {

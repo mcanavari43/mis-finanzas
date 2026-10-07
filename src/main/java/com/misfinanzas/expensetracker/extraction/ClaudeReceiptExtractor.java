@@ -1,59 +1,49 @@
 package com.misfinanzas.expensetracker.extraction;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
-import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Anthropic Claude vision adapter behind {@link ReceiptExtractor}.
  *
  * <p>Sends the receipt photo and a prompt asking Claude to reply with a JSON
- * payload (merchant, total, date, category, currency, confidence).
+ * payload (merchant, total, date, category, currency, confidence). A single
+ * model and a single attempt; guards, logging and the confidence check come
+ * from {@link AbstractReceiptExtractor}.
  *
- * <p>The API key is read from {@code anthropic.api-key} (bound to the
- * {@code ANTHROPIC_API_KEY} environment variable) and is optional: when it is
- * blank the app still starts, a warning is logged, and every extraction
- * returns {@link ExtractionResult#unreadable()} so the user gets the
- * manual-entry form.
+ * <p>The API key ({@code anthropic.api-key} / {@code ANTHROPIC_API_KEY}) is
+ * optional: when it is blank the app still starts, a warning is logged, and
+ * every extraction returns {@link ExtractionResult#unreadable()}.
  *
  * <p>Registered by {@code ReceiptExtractorConfig} when
  * {@code receipt.extractor.provider=claude}.
  */
-public class ClaudeReceiptExtractor implements ReceiptExtractor {
+public class ClaudeReceiptExtractor extends AbstractReceiptExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeReceiptExtractor.class);
+    private static final Labels LABELS = new Labels("Anthropic", "Anthropic API", "Claude", "anthropic.api-key",
+            "ANTHROPIC_API_KEY");
 
     static final String MESSAGES_PATH = "/v1/messages";
     /** Overridable via {@code anthropic.model} / {@code ANTHROPIC_MODEL}. */
     public static final String DEFAULT_MODEL = "claude-sonnet-5-5";
-    static final double READABLE_CONFIDENCE_THRESHOLD = ExtractionPayload.READABLE_CONFIDENCE_THRESHOLD;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
-    private final String model;
-    private final boolean apiKeyConfigured;
 
-    public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder,
-                                   ObjectMapper objectMapper,
-                                   String apiKey,
-                                   String model) {
+    public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder, ObjectMapper objectMapper, String apiKey,
+                                  String model) {
+        super(log, LABELS, apiKey, List.of(model), RetryPolicy.singleAttempt(), Thread::sleep,
+                () -> ThreadLocalRandom.current().nextDouble(), System::currentTimeMillis);
         this.objectMapper = objectMapper;
-        this.model = model;
-        this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
-        if (!apiKeyConfigured) {
-            log.warn("anthropic.api-key (ANTHROPIC_API_KEY) is not set: receipt extraction is disabled and "
-                    + "every upload will fall back to manual entry");
-        }
         this.restClient = restClientBuilder
                 .baseUrl("https://api.anthropic.com")
                 .defaultHeader("x-api-key", apiKey)
@@ -62,69 +52,24 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     }
 
     @Override
-    public ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories) {
-        if (!apiKeyConfigured) {
-            log.warn("Receipt extraction skipped: no Anthropic API key configured (set ANTHROPIC_API_KEY)");
-            return ExtractionResult.unreadable();
-        }
-        if (!ReceiptExtractor.isSupportedMediaType(mediaType)) {
-            log.warn("Receipt extraction skipped: unsupported media type {}", mediaType);
-            return ExtractionResult.unreadable();
-        }
-        try {
-            ClaudeMessageResponse response = restClient.post()
-                    .uri(MESSAGES_PATH)
-                    .body(buildRequestBody(image, ReceiptExtractor.normalizeMediaType(mediaType), knownCategories))
-                    .retrieve()
-                    .body(ClaudeMessageResponse.class);
-
-            ExtractionPayload payload = parsePayload(response);
-            if (!payload.isReadable()) {
-                log.info("Receipt extraction confidence {} below threshold {}, falling back to manual entry",
-                        payload.confidenceOrZero(), READABLE_CONFIDENCE_THRESHOLD);
-                return ExtractionResult.unreadable();
-            }
-            return payload.toReadableResult();
-        } catch (RestClientResponseException e) {
-            // Never propagate any failure; degrade to the same unreadable
-            // fallback path (spec: "Extraction Failure Fallback" is never an
-            // exception). Logs carry only status/exception summaries: never
-            // the API key, the image bytes, or the response body.
-            log.warn("Receipt extraction failed: Anthropic API returned HTTP {}", e.getStatusCode().value());
-            return ExtractionResult.unreadable();
-        } catch (RestClientException e) {
-            log.warn("Receipt extraction failed: could not call Anthropic API ({}: {})",
-                    e.getClass().getSimpleName(), e.getMessage());
-            return ExtractionResult.unreadable();
-        } catch (IllegalStateException | NumberFormatException | DateTimeParseException e) {
-            log.warn("Receipt extraction failed: could not parse Claude response ({}: {})",
-                    e.getClass().getSimpleName(), e.getMessage());
-            return ExtractionResult.unreadable();
-        } catch (RuntimeException e) {
-            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName(), e);
-            return ExtractionResult.unreadable();
-        }
-    }
-
-    private Map<String, Object> buildRequestBody(byte[] image, String mediaType, List<String> knownCategories) {
-        String base64Image = Base64.getEncoder().encodeToString(image);
-
-        return Map.of(
-                "model", model,
-                // Headroom for the model's default adaptive thinking, which counts
-                // against max_tokens on current models.
-                "max_tokens", 4096,
-                "messages", List.of(Map.of(
-                        "role", "user",
-                        "content", List.of(
-                                Map.of("type", "image", "source", Map.of(
-                                        "type", "base64",
-                                        "media_type", mediaType,
-                                        "data", base64Image)),
-                                Map.of("type", "text", "text", ExtractionPayload.prompt(knownCategories))))));
-    }
-
-    private ExtractionPayload parsePayload(ClaudeMessageResponse response) {
+    ExtractionPayload extractWith(String model, byte[] image, String mediaType, List<String> knownCategories) {
+        ClaudeMessageResponse response = restClient.post()
+                .uri(MESSAGES_PATH)
+                .body(Map.of(
+                        "model", model,
+                        // Headroom for the model's default adaptive thinking, which counts
+                        // against max_tokens on current models.
+                        "max_tokens", 4096,
+                        "messages", List.of(Map.of(
+                                "role", "user",
+                                "content", List.of(
+                                        Map.of("type", "image", "source", Map.of(
+                                                "type", "base64",
+                                                "media_type", mediaType,
+                                                "data", Base64.getEncoder().encodeToString(image))),
+                                        Map.of("type", "text", "text", ExtractionPayload.prompt(knownCategories)))))))
+                .retrieve()
+                .body(ClaudeMessageResponse.class);
         // Current models may return thinking blocks before the answer, so
         // read the first "text" block rather than the first block.
         String text = response == null || response.content() == null ? null : response.content().stream()
@@ -133,13 +78,9 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                 .findFirst()
                 .orElse(null);
         if (text == null) {
-            throw new IllegalStateException("No text block in Claude response");
+            throw new ModelResponseException("No text block in Claude response");
         }
-        try {
-            return objectMapper.readValue(text, ExtractionPayload.class);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Malformed extraction payload from Claude", e);
-        }
+        return readPayload(objectMapper, text, "Claude");
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
