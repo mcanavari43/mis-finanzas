@@ -25,8 +25,10 @@ import java.util.Map;
  * payload (merchant, total, date, category, currency, confidence).
  *
  * <p>The API key is read from {@code anthropic.api-key} (bound to the
- * {@code ANTHROPIC_API_KEY} environment variable) with no baked-in default —
- * it must be supplied by the environment.
+ * {@code ANTHROPIC_API_KEY} environment variable) and is optional: when it is
+ * blank the app still starts, a warning is logged, and every extraction
+ * returns {@link ExtractionResult#unreadable()} so the user gets the
+ * manual-entry form.
  */
 @Component
 public class ClaudeReceiptExtractor implements ReceiptExtractor {
@@ -44,7 +46,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
     public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder,
                                    ObjectMapper objectMapper,
-                                   @Value("${anthropic.api-key}") String apiKey,
+                                   @Value("${anthropic.api-key:}") String apiKey,
                                    @Value("${anthropic.model:claude-3-5-sonnet-20241022}") String model) {
         this.objectMapper = objectMapper;
         this.model = model;

@@ -15,9 +15,9 @@ spring:
       ddl-auto: create-drop
     open-in-view: false
 
-# Harmless placeholder: ReceiptExtractor is always @MockBean'd in
-# @SpringBootTest classes, so ClaudeReceiptExtractor's real bean (which
-# requires this property with no default) is never actually instantiated.
-# Kept here as a defensive default in case a future test forgets to mock it.
+# Blank on purpose: tests must never reach the real Anthropic API. With no
+# key, the real ClaudeReceiptExtractor degrades to the manual-entry fallback
+# (NoApiKeyStartupIntegrationTest relies on this); other @SpringBootTest
+# classes @MockBean the ReceiptExtractor.
 anthropic:
-  api-key: test-key-unused-receiptextractor-is-mocked
+  api-key: ""
