@@ -114,16 +114,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                                                            @Param("to") LocalDate to);
 
     /**
-     * Expense totals per (case-insensitive) concept and calendar month for one
-     * currency within a date range. Backs recurring-charge detection; the
-     * result is bounded by distinct concepts times months.
+     * Expense totals and row counts per (case-insensitive) concept and
+     * calendar month for one currency within a date range. Backs
+     * recurring-charge detection; the result is bounded by distinct concepts
+     * times months.
      */
     @Query("""
             SELECT LOWER(TRIM(t.concept)) AS conceptKey,
                    MIN(t.concept) AS concept,
                    YEAR(t.date) AS year,
                    MONTH(t.date) AS month,
-                   COALESCE(SUM(t.amount), 0) AS total
+                   COALESCE(SUM(t.amount), 0) AS total,
+                   COUNT(t) AS count
             FROM Transaction t
             WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
@@ -133,6 +135,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("currency") String currency,
                                                          @Param("from") LocalDate from,
                                                          @Param("to") LocalDate to);
+
+    /** Date of the first expense ever recorded in a currency, or null when there is none. */
+    @Query("""
+            SELECT MIN(t.date)
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+            """)
+    LocalDate findEarliestExpenseDate(@Param("currency") String currency);
 
     /** The five largest single expenses in one currency within a date range. */
     List<Transaction> findTop5ByTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
@@ -162,6 +173,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
         Integer getMonth();
 
         BigDecimal getTotal();
+
+        Long getCount();
     }
 
     interface CurrencyTypeTotal {

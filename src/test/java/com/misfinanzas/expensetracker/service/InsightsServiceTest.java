@@ -196,6 +196,67 @@ class InsightsServiceTest {
     }
 
     @Test
+    void budgetStates_compareExactly_atSubCentBoundaries() {
+        BigDecimal limit = new BigDecimal("100");
+
+        assertThat(BudgetState.of(new BigDecimal("100.00001"), limit)).isEqualTo(BudgetState.OVER);
+        assertThat(BudgetState.of(new BigDecimal("100.0000000"), limit)).isEqualTo(BudgetState.WARNING);
+        assertThat(BudgetState.of(new BigDecimal("79.9999999"), limit)).isEqualTo(BudgetState.OK);
+        assertThat(BudgetState.of(new BigDecimal("80.0000001"), limit)).isEqualTo(BudgetState.WARNING);
+        // 1/3 of a cent over a limit that does not divide evenly.
+        assertThat(BudgetState.of(new BigDecimal("33.334"), new BigDecimal("33.33"))).isEqualTo(BudgetState.OVER);
+    }
+
+    @Test
+    void recurringDetection_ignoresConceptsBoughtSeveralTimesAMonth() {
+        for (int back = 0; back < 4; back++) {
+            YearMonth month = JUNE.minusMonths(back);
+            // Three grocery runs a month with an almost constant monthly total.
+            expense(month, 3, "40.00", "Mercadona", "Supermercado");
+            expense(month, 12, "40.00", "Mercadona", "Supermercado");
+            expense(month, 24, "40.00", "mercadona ", "Supermercado");
+            expense(month, 15, "12.99", "Netflix", "Suscripciones");
+        }
+        // A double charge disqualifies that month only; three single months remain.
+        expense(JUNE.minusMonths(2), 16, "12.99", "Netflix", "Suscripciones");
+
+        MonthlyInsights insights = service.insights(JUNE, "EUR");
+
+        assertThat(insights.recurringCharges()).extracting(InsightsService.RecurringCharge::concept)
+                .containsExactly("Netflix");
+        assertThat(insights.recurringCharges().getFirst().monthsSeen()).isEqualTo(3);
+    }
+
+    @Test
+    void history_startsAtTheFirstExpenseEver_evenBeforeTheTrailingWindow() {
+        expense(JUNE.minusMonths(9), 2, "60.00", "Cines", "Ocio");
+        expense(JUNE, 2, "30.00", "Cines", "Ocio");
+
+        CategoryInsight ocio = find(service.insights(JUNE, "EUR"), "Ocio");
+
+        // Six quiet months of history, not "no history".
+        assertThat(ocio.average()).isEqualByComparingTo("0.00");
+        assertThat(ocio.averageChange()).isEqualByComparingTo("30.00");
+        assertThat(ocio.averageChangePercent()).isNull();
+        assertThat(ocio.previous()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void januaryTrailingWindow_reachesBackIntoThePreviousYear() {
+        YearMonth january = YearMonth.of(2026, 1);
+        expense(YearMonth.of(2025, 7), 2, "60.00", "Cines", "Ocio");
+        expense(YearMonth.of(2025, 12), 2, "60.00", "Cines", "Ocio");
+        expense(january, 2, "30.00", "Cines", "Ocio");
+
+        CategoryInsight ocio = find(service.insights(january, "EUR"), "Ocio");
+
+        assertThat(ocio.previous()).isEqualByComparingTo("60.00");
+        assertThat(ocio.previousChangePercent()).isEqualTo(-50);
+        assertThat(ocio.average()).isEqualByComparingTo("20.00"); // (60 + 60) / 6
+        assertThat(ocio.averageChangePercent()).isEqualTo(50);
+    }
+
+    @Test
     void budgetProgress_reportsSpentLimitPercentAndCappedBar() {
         expense(JUNE, 2, "79.00", "Cines", "Ocio");
         expense(JUNE, 3, "101.00", "VIPS", "Restaurantes");

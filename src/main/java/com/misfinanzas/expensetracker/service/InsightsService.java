@@ -10,7 +10,9 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository.ConceptMo
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -33,13 +35,16 @@ import java.util.stream.Collectors;
  * <p>Rules:
  * <ul>
  *   <li>Trailing average: the six months before the selected one, counting
- *       months without spend as zero but only from the first month that has
- *       any expense in this currency. With no such history, no average or
- *       change is shown (never a division by zero).</li>
- *   <li>Recurring: the same normalized concept in at least
- *       {@link #RECURRING_MIN_MONTHS} of the last {@link #RECURRING_WINDOW_MONTHS}
- *       months, each monthly total within {@link #RECURRING_TOLERANCE} of
- *       their median; the median is the monthly cost.</li>
+ *       months without spend as zero but only from the month of the first
+ *       expense ever recorded in this currency (even before the window).
+ *       With no such history, no average or change is shown (never a
+ *       division by zero).</li>
+ *   <li>Recurring: the same normalized concept charged exactly once a month
+ *       in at least {@link #RECURRING_MIN_MONTHS} of the last
+ *       {@link #RECURRING_WINDOW_MONTHS} months, each charge within
+ *       {@link #RECURRING_TOLERANCE} of their median (the monthly cost).
+ *       Months with several purchases of the concept (e.g. groceries) do not
+ *       count.</li>
  *   <li>Budgets: ok below 80% of the limit, warning from 80% to 100%, over
  *       above 100%.</li>
  *   <li>"Where you could cut back": over-budget categories first, then the
@@ -78,19 +83,19 @@ public class InsightsService {
                 month.minusMonths(TRAILING_MONTHS).atDay(1), month.atEndOfMonth());
 
         Map<Long, CategorySeries> series = new LinkedHashMap<>();
-        YearMonth firstDataMonth = null;
         for (CategoryMonthTotal row : rows) {
             YearMonth rowMonth = YearMonth.of(row.getYear(), row.getMonth());
             series.computeIfAbsent(row.getCategoryId(),
                             id -> new CategorySeries(id, row.getCategoryName(), row.getCategoryKey()))
                     .totals.merge(rowMonth, nonNull(row.getTotal()), BigDecimal::add);
-            if (rowMonth.isBefore(month) && (firstDataMonth == null || rowMonth.isBefore(firstDataMonth))) {
-                firstDataMonth = rowMonth;
-            }
         }
-        int historyMonths = firstDataMonth == null ? 0
-                : (int) Math.min(TRAILING_MONTHS, firstDataMonth.until(month, java.time.temporal.ChronoUnit.MONTHS));
-        boolean previousMonthHasHistory = firstDataMonth != null && !firstDataMonth.isAfter(month.minusMonths(1));
+        // History starts at the currency's first expense ever, even before the
+        // trailing window, so a quiet stretch still counts as months of zero.
+        LocalDate earliest = transactionRepository.findEarliestExpenseDate(currency);
+        YearMonth firstDataMonth = earliest == null ? null : YearMonth.from(earliest);
+        int historyMonths = firstDataMonth == null || !firstDataMonth.isBefore(month) ? 0
+                : (int) Math.min(TRAILING_MONTHS, firstDataMonth.until(month, ChronoUnit.MONTHS));
+        boolean previousMonthHasHistory = historyMonths > 0;
 
         BigDecimal totalSpent = series.values().stream()
                 .map(s -> s.spentIn(month))
@@ -136,24 +141,33 @@ public class InsightsService {
     private List<RecurringCharge> recurringCharges(YearMonth month, String currency) {
         List<ConceptMonthTotal> rows = transactionRepository.sumExpensesByConceptAndMonth(currency,
                 month.minusMonths(RECURRING_WINDOW_MONTHS - 1L).atDay(1), month.atEndOfMonth());
-        Map<String, Map<YearMonth, BigDecimal>> byConcept = new HashMap<>();
+        Map<String, Map<YearMonth, BigDecimal>> totalsByConcept = new HashMap<>();
+        Map<String, Map<YearMonth, Long>> countsByConcept = new HashMap<>();
         Map<String, String> displayName = new HashMap<>();
         Map<String, YearMonth> displayMonth = new HashMap<>();
         for (ConceptMonthTotal row : rows) {
             String key = CategoryNormalizer.normalize(row.getConceptKey());
             YearMonth rowMonth = YearMonth.of(row.getYear(), row.getMonth());
-            byConcept.computeIfAbsent(key, k -> new TreeMap<>()).merge(rowMonth, nonNull(row.getTotal()),
-                    BigDecimal::add);
+            totalsByConcept.computeIfAbsent(key, k -> new TreeMap<>())
+                    .merge(rowMonth, nonNull(row.getTotal()), BigDecimal::add);
+            countsByConcept.computeIfAbsent(key, k -> new TreeMap<>())
+                    .merge(rowMonth, row.getCount() != null ? row.getCount() : 0L, Long::sum);
             if (!displayMonth.containsKey(key) || rowMonth.isAfter(displayMonth.get(key))) {
                 displayMonth.put(key, rowMonth);
                 displayName.put(key, row.getConcept().trim());
             }
         }
         List<RecurringCharge> recurring = new ArrayList<>();
-        byConcept.forEach((key, totals) -> {
-            BigDecimal median = recurringMonthlyCost(totals.values());
+        totalsByConcept.forEach((key, totals) -> {
+            // A subscription is charged once a month; several purchases in a
+            // month (groceries, fuel) disqualify that month.
+            List<BigDecimal> singleCharges = totals.entrySet().stream()
+                    .filter(entry -> countsByConcept.get(key).get(entry.getKey()) == 1L)
+                    .map(Map.Entry::getValue)
+                    .toList();
+            BigDecimal median = recurringMonthlyCost(singleCharges);
             if (median != null) {
-                recurring.add(new RecurringCharge(displayName.get(key), median, totals.size()));
+                recurring.add(new RecurringCharge(displayName.get(key), median, singleCharges.size()));
             }
         });
         recurring.sort(Comparator.comparing(RecurringCharge::monthlyCost).reversed()
@@ -307,11 +321,11 @@ public class InsightsService {
 
         /** OK below 80% of the limit, WARNING from 80% up to 100% inclusive, OVER above 100%. */
         public static BudgetState of(BigDecimal spent, BigDecimal limit) {
-            BigDecimal ratio = spent.divide(limit, 6, RoundingMode.HALF_UP);
-            if (ratio.compareTo(WARNING_RATIO) < 0) {
+            // Exact comparisons: rounding happens only for display.
+            if (spent.compareTo(limit.multiply(WARNING_RATIO)) < 0) {
                 return OK;
             }
-            return ratio.compareTo(BigDecimal.ONE) <= 0 ? WARNING : OVER;
+            return spent.compareTo(limit) <= 0 ? WARNING : OVER;
         }
     }
 
