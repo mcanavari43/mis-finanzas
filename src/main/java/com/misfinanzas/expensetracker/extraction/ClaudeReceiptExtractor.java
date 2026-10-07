@@ -3,12 +3,17 @@ package com.misfinanzas.expensetracker.extraction;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +31,8 @@ import java.util.Map;
 @Component
 public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
+    private static final Logger log = LoggerFactory.getLogger(ClaudeReceiptExtractor.class);
+
     static final String MESSAGES_PATH = "/v1/messages";
     static final double READABLE_CONFIDENCE_THRESHOLD = 0.5;
     private static final String DEFAULT_CURRENCY = "EUR";
@@ -33,6 +40,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String model;
+    private final boolean apiKeyConfigured;
 
     public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder,
                                    ObjectMapper objectMapper,
@@ -40,6 +48,11 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                                    @Value("${anthropic.model:claude-3-5-sonnet-20241022}") String model) {
         this.objectMapper = objectMapper;
         this.model = model;
+        this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
+        if (!apiKeyConfigured) {
+            log.warn("anthropic.api-key (ANTHROPIC_API_KEY) is not set: receipt extraction is disabled and "
+                    + "every upload will fall back to manual entry");
+        }
         this.restClient = restClientBuilder
                 .baseUrl("https://api.anthropic.com")
                 .defaultHeader("x-api-key", apiKey)
@@ -49,7 +62,12 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
     @Override
     public ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories) {
+        if (!apiKeyConfigured) {
+            log.warn("Receipt extraction skipped: no Anthropic API key configured (set ANTHROPIC_API_KEY)");
+            return ExtractionResult.unreadable();
+        }
         if (!ReceiptExtractor.isSupportedMediaType(mediaType)) {
+            log.warn("Receipt extraction skipped: unsupported media type {}", mediaType);
             return ExtractionResult.unreadable();
         }
         try {
@@ -63,6 +81,8 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
             double confidence = payload.confidence() != null ? payload.confidence() : 0.0;
 
             if (confidence < READABLE_CONFIDENCE_THRESHOLD) {
+                log.info("Receipt extraction confidence {} below threshold {}, falling back to manual entry",
+                        confidence, READABLE_CONFIDENCE_THRESHOLD);
                 return ExtractionResult.unreadable();
             }
 
@@ -74,11 +94,23 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                     payload.currency() != null ? payload.currency() : DEFAULT_CURRENCY,
                     confidence,
                     true);
-        } catch (Exception e) {
-            // Network error, non-2xx response, malformed JSON, unparsable
-            // total/date, etc. — never propagate; degrade to the same
-            // unreadable/low-confidence fallback path (spec: "Extraction
-            // Failure Fallback" is never an exception).
+        } catch (RestClientResponseException e) {
+            // Never propagate any failure; degrade to the same unreadable
+            // fallback path (spec: "Extraction Failure Fallback" is never an
+            // exception). Logs carry only status/exception summaries: never
+            // the API key, the image bytes, or the response body.
+            log.warn("Receipt extraction failed: Anthropic API returned HTTP {}", e.getStatusCode().value());
+            return ExtractionResult.unreadable();
+        } catch (RestClientException e) {
+            log.warn("Receipt extraction failed: could not call Anthropic API ({}: {})",
+                    e.getClass().getSimpleName(), e.getMessage());
+            return ExtractionResult.unreadable();
+        } catch (IllegalStateException | NumberFormatException | DateTimeParseException e) {
+            log.warn("Receipt extraction failed: could not parse Claude response ({}: {})",
+                    e.getClass().getSimpleName(), e.getMessage());
+            return ExtractionResult.unreadable();
+        } catch (RuntimeException e) {
+            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName(), e);
             return ExtractionResult.unreadable();
         }
     }
@@ -111,9 +143,12 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     }
 
     private ExtractionPayload parsePayload(ClaudeMessageResponse response) {
+        if (response == null || response.content() == null || response.content().isEmpty()
+                || response.content().get(0).text() == null) {
+            throw new IllegalStateException("Empty response content from Claude");
+        }
         try {
-            String text = response.content().get(0).text();
-            return objectMapper.readValue(text, ExtractionPayload.class);
+            return objectMapper.readValue(response.content().get(0).text(), ExtractionPayload.class);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Malformed extraction payload from Claude", e);
         }

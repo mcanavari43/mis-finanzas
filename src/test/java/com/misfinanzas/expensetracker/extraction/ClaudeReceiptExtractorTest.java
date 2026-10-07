@@ -2,6 +2,9 @@ package com.misfinanzas.expensetracker.extraction;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -22,6 +25,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
  * the {@link RestClient.Builder} passed into the adapter, so the HTTP layer
  * is fully intercepted and Anthropic is never actually reached.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ClaudeReceiptExtractorTest {
 
     private static final byte[] FAKE_IMAGE = "not-a-real-jpeg".getBytes();
@@ -31,9 +35,13 @@ class ClaudeReceiptExtractorTest {
     private ClaudeReceiptExtractor extractor;
 
     private void buildExtractor() {
+        buildExtractor("fake-api-key");
+    }
+
+    private void buildExtractor(String apiKey) {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        extractor = new ClaudeReceiptExtractor(builder, new ObjectMapper(), "fake-api-key",
+        extractor = new ClaudeReceiptExtractor(builder, new ObjectMapper(), apiKey,
                 "claude-3-5-sonnet-20241022");
     }
 
@@ -143,5 +151,42 @@ class ClaudeReceiptExtractorTest {
 
         server.verify();
         assertThat(result.readable()).isFalse();
+    }
+
+    @Test
+    void extract_logsHttpStatusWithoutSecrets_whenApiReturnsError(CapturedOutput output) {
+        buildExtractor();
+
+        server.expect(requestTo(MESSAGES_URL)).andRespond(withServerError());
+
+        extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        assertThat(output).contains("Receipt extraction failed: Anthropic API returned HTTP 500");
+        assertThat(output).doesNotContain("fake-api-key");
+    }
+
+    @Test
+    void extract_logsParseFailure_whenPayloadIsNotJson(CapturedOutput output) {
+        buildExtractor();
+
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withSuccess(claudeMessageResponse("sorry, I cannot read this"),
+                        MediaType.APPLICATION_JSON));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        assertThat(result.readable()).isFalse();
+        assertThat(output).contains("could not parse Claude response");
+    }
+
+    @Test
+    void extract_returnsUnreadableWithoutCallingApi_andLogsClearly_whenApiKeyIsBlank(CapturedOutput output) {
+        buildExtractor("  ");
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isFalse();
+        assertThat(output).contains("no Anthropic API key configured");
     }
 }
