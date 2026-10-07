@@ -70,8 +70,8 @@ class InsightsPageIntegrationTest {
                         containsString("Supermercado: 113% de su presupuesto de 400,00 EUR"),
                         containsString("Superado"),
                         containsString("Cerca del límite"),
-                        containsString("style=\"width:100%\""),
-                        containsString("style=\"width:90%\""))));
+                        containsString("data-percent=\"100\""),
+                        containsString("data-percent=\"90\""))));
 
         mockMvc.perform(get("/dashboard").param("period", "2026-06"))
                 .andExpect(content().string(containsString("href=\"/insights?period=2026-06&amp;currency=EUR\"")));

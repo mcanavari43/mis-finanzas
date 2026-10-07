@@ -72,7 +72,7 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString(
                                 "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""),
                         org.hamcrest.Matchers.containsString("Saca o elige una foto del recibo y se lee automáticamente."),
-                        org.hamcrest.Matchers.containsString("document.documentElement.classList.add(\"js\")"))));
+                        org.hamcrest.Matchers.containsString("<script src=\"/js/early.js\"></script>"))));
     }
 
     @Test

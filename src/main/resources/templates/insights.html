@@ -62,7 +62,7 @@
                 <div class="progress" role="progressbar" aria-valuemin="0" th:aria-valuemax="100"
                      th:aria-valuenow="${b.barPercent()}"
                      th:aria-label="#{budgets.progressLabel(${b.categoryName()}, ${b.percent()})}">
-                    <span class="progress-fill" th:style="'width:' + ${b.barPercent()} + '%'"></span>
+                    <span class="progress-fill" th:data-percent="${b.barPercent()}"></span>
                 </div>
                 <p class="budget-figures amount">
                     <span th:text="${#numbers.formatDecimal(b.spent(), 1, 'DEFAULT', 2, 'DEFAULT')}">0,00</span>

@@ -60,6 +60,19 @@ class PwaAssetsIntegrationTest {
     }
 
     @Test
+    void everyPage_worksUnderASelfOnlyCsp_withoutInlineScriptsOrStyles() throws Exception {
+        for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
+                "/transactions/new"}) {
+            String html = mockMvc.perform(get(path)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            org.assertj.core.api.Assertions.assertThat(html).as(path)
+                    .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>")
+                    .doesNotContain(" style=\"")
+                    .doesNotContainPattern("\\son[a-z]+=\"");
+        }
+    }
+
+    @Test
     void pageHead_linksManifestIconsAndIosWebAppMeta() throws Exception {
         mockMvc.perform(get("/upload"))
                 .andExpect(status().isOk())

@@ -126,7 +126,13 @@
 
     function initCategoryChart() {
         var canvas = document.getElementById('categoryChart');
-        var data = window.categoryBreakdown;
+        var data = null;
+        try {
+            // JSON in an HTML-escaped data attribute: no inline script, so a strict CSP holds.
+            data = canvas ? JSON.parse(canvas.getAttribute('data-breakdown') || '[]') : null;
+        } catch (e) {
+            data = null;
+        }
         if (!canvas || !window.Chart || !Array.isArray(data) || data.length === 0) {
             return;
         }
@@ -175,5 +181,16 @@
         }
     }
 
+    // Budget progress bars: widths set through the CSSOM, which a CSP without
+    // 'unsafe-inline' styles allows (inline style attributes it would block).
+    function initProgressBars() {
+        var bars = document.querySelectorAll('.progress-fill[data-percent]');
+        for (var i = 0; i < bars.length; i++) {
+            var percent = Math.max(0, Math.min(100, parseInt(bars[i].getAttribute('data-percent'), 10) || 0));
+            bars[i].style.width = percent + '%';
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', initCategoryChart);
+    document.addEventListener('DOMContentLoaded', initProgressBars);
 })();

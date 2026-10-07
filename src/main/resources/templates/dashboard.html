@@ -99,7 +99,8 @@
         <div class="breakdown-body" th:unless="${breakdown.isEmpty()}">
             <div class="chart-wrap">
                 <canvas id="categoryChart" width="300" height="300" role="img"
-                        th:aria-label="#{dashboard.categoryBreakdown}"></canvas>
+                        th:aria-label="#{dashboard.categoryBreakdown}"
+                        th:data-breakdown="${breakdownJson}"></canvas>
             </div>
             <ul class="legend">
                 <li th:each="item : ${breakdown}">
@@ -108,11 +109,6 @@
                     <span class="legend-value amount" th:text="${item.percentage()} + '%'">0%</span>
                 </li>
             </ul>
-            <script th:inline="javascript">
-                /*<![CDATA[*/
-                window.categoryBreakdown = JSON.parse(/*[[${breakdownJson}]]*/ '[]');
-                /*]]>*/
-            </script>
         </div>
     </section>
 </main>
