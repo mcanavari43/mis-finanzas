@@ -101,7 +101,7 @@ public class TransactionController {
 
     @GetMapping
     public String list(Model model) {
-        model.addAttribute("transactions", transactionRepository.findAll());
+        model.addAttribute("transactions", transactionRepository.findAllByOrderByDateDescIdDesc());
         return "ledger";
     }
 

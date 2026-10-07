@@ -125,6 +125,22 @@ class TransactionRepositoryTest {
     }
 
     @Test
+    void findAllByOrderByDateDescIdDesc_ordersByDateThenIdDescending() {
+        Transaction older = transactionRepository.save(new Transaction(TransactionType.INCOME,
+                new BigDecimal("1.00"), "EUR", LocalDate.of(2026, 6, 1), "Older", null));
+        Transaction sameDayFirst = transactionRepository.save(new Transaction(TransactionType.INCOME,
+                new BigDecimal("1.00"), "EUR", LocalDate.of(2026, 6, 10), "Same day first", null));
+        Transaction sameDaySecond = transactionRepository.save(new Transaction(TransactionType.INCOME,
+                new BigDecimal("1.00"), "EUR", LocalDate.of(2026, 6, 10), "Same day second", null));
+        Transaction newest = transactionRepository.save(new Transaction(TransactionType.INCOME,
+                new BigDecimal("1.00"), "EUR", LocalDate.of(2026, 6, 20), "Newest", null));
+
+        assertThat(transactionRepository.findAllByOrderByDateDescIdDesc())
+                .extracting(Transaction::getId)
+                .containsExactly(newest.getId(), sameDaySecond.getId(), sameDayFirst.getId(), older.getId());
+    }
+
+    @Test
     void findByNormalizedKey_returnsExistingCategory() {
         categoryRepository.save(new Category("Supermercado", "supermercado"));
 

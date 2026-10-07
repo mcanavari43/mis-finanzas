@@ -13,6 +13,12 @@ import java.util.List;
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
     /**
+     * All transactions for the ledger, newest first; same-day rows are
+     * ordered by id so the most recently entered one comes first.
+     */
+    List<Transaction> findAllByOrderByDateDescIdDesc();
+
+    /**
      * Total amount for a given type (EXPENSE or INCOME) and currency within a
      * date range, inclusive on both ends. Backs the dashboard's period
      * income/expense totals. Scoped to a single currency because amounts are

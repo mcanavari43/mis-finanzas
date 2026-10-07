@@ -211,7 +211,7 @@ class TransactionControllerTest {
 
     @Test
     void list_rendersEmptyStateMessage_whenNoTransactions() throws Exception {
-        when(transactionRepository.findAll()).thenReturn(List.of());
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of());
 
         mockMvc.perform(get("/transactions"))
                 .andExpect(status().isOk())
@@ -223,7 +223,7 @@ class TransactionControllerTest {
     void list_rendersLedgerView_withAllTransactions() throws Exception {
         Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"), "EUR",
                 LocalDate.of(2026, 6, 10), "Mercadona", new Category("Supermercado", "supermercado"));
-        when(transactionRepository.findAll()).thenReturn(List.of(transaction));
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of(transaction));
 
         mockMvc.perform(get("/transactions"))
                 .andExpect(status().isOk())
