@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.extraction.ClaudeReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.DisabledReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.OpenAiCompatibleReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
@@ -13,6 +14,7 @@ import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -22,7 +24,8 @@ import java.time.Duration;
  * Selects the single {@link ReceiptExtractor} adapter from
  * {@code receipt.extractor.provider} ({@code RECEIPT_EXTRACTOR_PROVIDER}):
  * {@code openrouter} (default, also when the property is absent; any
- * OpenAI-compatible API), {@code gemini} or {@code claude}. Every adapter
+ * OpenAI-compatible API), {@code gemini}, {@code claude} or {@code disabled}.
+ * The {@code demo} profile always uses the disabled extractor. Every adapter
  * tolerates a blank API key, so the app boots
  * with no keys at all and uploads fall back to manual entry.
  */
@@ -31,7 +34,22 @@ public class ReceiptExtractorConfig {
 
     static final String PROVIDER_PROPERTY = "receipt.extractor.provider";
 
+    /** The public demo never reads receipts, whatever keys or provider the environment sets. */
     @Bean
+    @Profile("demo")
+    public ReceiptExtractor demoReceiptExtractor() {
+        return new DisabledReceiptExtractor("demo profile");
+    }
+
+    @Bean
+    @Profile("!demo")
+    @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "disabled")
+    public ReceiptExtractor disabledReceiptExtractor() {
+        return new DisabledReceiptExtractor(PROVIDER_PROPERTY + "=disabled");
+    }
+
+    @Bean
+    @Profile("!demo")
     @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "openrouter", matchIfMissing = true)
     public ReceiptExtractor openAiCompatibleReceiptExtractor(
             RestClient.Builder restClientBuilder,
@@ -56,6 +74,7 @@ public class ReceiptExtractorConfig {
     }
 
     @Bean
+    @Profile("!demo")
     @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "gemini")
     public ReceiptExtractor geminiReceiptExtractor(
             RestClient.Builder restClientBuilder,
@@ -92,6 +111,7 @@ public class ReceiptExtractorConfig {
     }
 
     @Bean
+    @Profile("!demo")
     @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "claude")
     public ReceiptExtractor claudeReceiptExtractor(
             RestClient.Builder restClientBuilder,

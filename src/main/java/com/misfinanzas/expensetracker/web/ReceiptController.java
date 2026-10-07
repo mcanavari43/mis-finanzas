@@ -52,6 +52,10 @@ public class ReceiptController {
 
     @PostMapping("/upload")
     public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
+        if (receiptExtractor.isDisabled()) {
+            // Scanning is off (e.g. the public demo): go straight to manual entry.
+            return "redirect:/transactions/new?type=EXPENSE";
+        }
         if (!isSupportedImage(photo)) {
             log.warn("Rejected receipt upload: contentType={} empty={}", LogSanitizer.clean(photo.getContentType()),
                     photo.isEmpty());

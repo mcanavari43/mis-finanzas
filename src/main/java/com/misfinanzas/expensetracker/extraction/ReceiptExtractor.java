@@ -51,4 +51,13 @@ public interface ReceiptExtractor {
      *         extraction confidence was too low
      */
     ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories);
+
+    /**
+     * True when receipts are never read (e.g. in the public demo); the UI then
+     * offers manual entry instead of receipt scanning. Phrased negatively so
+     * the default, and test doubles, mean "enabled".
+     */
+    default boolean isDisabled() {
+        return false;
+    }
 }

@@ -29,6 +29,11 @@
      dashboard | ledger | upload | expense | income | none. -->
 <th:block th:fragment="nav(active)">
     <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
+    <div class="demo-banner" role="note" th:if="${demoMode}">
+        <span th:text="#{demo.banner}">Demo with fictitious data. Everything resets every night.</span>
+        <a th:unless="${#strings.isEmpty(repoUrl)}" th:href="${repoUrl}" rel="noopener noreferrer"
+           th:text="#{demo.repoLink}">Source code</a>
+    </div>
     <header class="topbar">
         <a class="brand" th:href="@{/dashboard}">
             <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
@@ -54,18 +59,34 @@
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4V6Zm0 5h16v2H4v-2Zm0 5h10v2H4v-2Z"/></svg>
             <span th:text="#{nav.ledger}">Ledger</span>
         </a>
-        <a class="tab tab-primary" th:href="@{/upload}" th:classappend="${active == 'upload'} ? 'is-active'"
+        <a class="tab tab-primary" th:if="${scanEnabled}" th:href="@{/upload}"
+           th:classappend="${active == 'upload'} ? 'is-active'"
            th:attr="aria-current=${active == 'upload'} ? 'page' : null">
             <span class="tab-primary-badge" aria-hidden="true">
                 <svg class="tab-icon" viewBox="0 0 24 24"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
             </span>
             <span th:text="#{nav.scan}">Scan</span>
         </a>
-        <a class="tab" th:href="@{/transactions/new(type='EXPENSE')}"
+        <!-- Without receipt scanning (e.g. the public demo) the main action is manual entry. -->
+        <a class="tab tab-primary" th:unless="${scanEnabled}" th:href="@{/transactions/new(type='EXPENSE')}"
+           th:classappend="${active == 'expense' or active == 'upload'} ? 'is-active'"
+           th:attr="aria-current=${active == 'expense'} ? 'page' : null">
+            <span class="tab-primary-badge" aria-hidden="true">
+                <svg class="tab-icon" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
+            </span>
+            <span th:text="#{nav.add}">Add</span>
+        </a>
+        <a class="tab" th:if="${scanEnabled}" th:href="@{/transactions/new(type='EXPENSE')}"
            th:classappend="${active == 'expense'} ? 'is-active'"
            th:attr="aria-current=${active == 'expense'} ? 'page' : null">
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11H7v-2h10v2Z"/></svg>
             <span th:text="#{nav.newExpense}">New expense</span>
+        </a>
+        <a class="tab" th:unless="${scanEnabled}" th:href="@{/insights}"
+           th:classappend="${active == 'insights'} ? 'is-active'"
+           th:attr="aria-current=${active == 'insights'} ? 'page' : null">
+            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14v2H5v-2Zm1-8h3v6H6v-6Zm5-4h3v10h-3V7Zm5 2h3v8h-3V9Z"/></svg>
+            <span th:text="#{nav.insights}">Insights</span>
         </a>
         <a class="tab" th:href="@{/transactions/new(type='INCOME')}"
            th:classappend="${active == 'income'} ? 'is-active'"

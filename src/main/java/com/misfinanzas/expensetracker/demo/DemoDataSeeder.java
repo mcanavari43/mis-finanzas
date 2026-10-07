@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.BudgetService;
@@ -60,17 +61,20 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final TransactionRepository transactionRepository;
     private final BudgetService budgetService;
     private final CategoryRepository categoryRepository;
+    private final CategoryBudgetRepository budgetRepository;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private int variantUses;
 
     public DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
-                   BudgetService budgetService, CategoryRepository categoryRepository,
-                   PlatformTransactionManager transactionManager, Clock clock) {
+                          BudgetService budgetService, CategoryRepository categoryRepository,
+                          CategoryBudgetRepository budgetRepository, PlatformTransactionManager transactionManager,
+                          Clock clock) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
         this.budgetService = budgetService;
         this.categoryRepository = categoryRepository;
+        this.budgetRepository = budgetRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -86,6 +90,24 @@ public class DemoDataSeeder implements ApplicationRunner {
         }
         // Independent check, so demo databases seeded before budgets existed get them too.
         transactionTemplate.executeWithoutResult(status -> seedBudgets());
+    }
+
+    /**
+     * Wipes budgets, transactions and categories and seeds a fresh year ending
+     * today (per the injected clock), all in one transaction so visitors never
+     * see a half-empty demo. Used by the nightly {@link DemoResetJob}.
+     */
+    public int reseed() {
+        Integer created = transactionTemplate.execute(status -> {
+            budgetRepository.deleteAllInBatch();
+            transactionRepository.deleteAllInBatch();
+            categoryRepository.deleteAllInBatch();
+            int rows = seed();
+            seedBudgets();
+            return rows;
+        });
+        log.info("Demo data reset: {} fictitious transactions over the last {} months", created, MONTHS);
+        return created == null ? 0 : created;
     }
 
     private void seedBudgets() {

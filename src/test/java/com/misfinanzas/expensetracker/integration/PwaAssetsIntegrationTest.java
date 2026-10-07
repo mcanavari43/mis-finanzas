@@ -68,7 +68,8 @@ class PwaAssetsIntegrationTest {
             org.assertj.core.api.Assertions.assertThat(html).as(path)
                     .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>")
                     .doesNotContain(" style=\"")
-                    .doesNotContainPattern("\\son[a-z]+=\"");
+                    .doesNotContainPattern("\\son[a-z]+=\"")
+                    .doesNotContain("demo-banner");
         }
     }
 

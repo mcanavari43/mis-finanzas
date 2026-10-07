@@ -1,0 +1,173 @@
+package com.misfinanzas.expensetracker.demo;
+
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.extraction.DisabledReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.BudgetService;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The public demo: extraction is off whatever the environment says, every
+ * page shows the "nothing is kept" banner, the nightly reset restores a fresh
+ * year, and it works behind a TLS-terminating proxy.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:DemoProfileIntegrationTest;DB_CLOSE_DELAY=-1",
+        // Keys and a provider are present on purpose: the demo must ignore them.
+        "receipt.extractor.provider=gemini", "gemini.api-key=present-but-ignored",
+        "openrouter.api-key=present-but-ignored",
+        "app.repo-url=https://github.com/example/mis-finanzas",
+        "management.endpoints.web.exposure.include=health",
+        "management.endpoint.health.show-details=never",
+        "management.endpoint.health.show-components=never"})
+@ActiveProfiles("demo")
+@Import(PinnedClockConfig.class)
+@AutoConfigureMockMvc
+@DirtiesContext
+class DemoProfileIntegrationTest {
+
+    private static final String DEMO_HOST = "demo.finanzas.omnigestion.app";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ReceiptExtractor receiptExtractor;
+
+    @Autowired
+    private DemoResetJob resetJob;
+
+    @Autowired
+    private TransactionService transactionService;
+
+    @Autowired
+    private TransactionRepository transactionRepository;
+
+    @Autowired
+    private CategoryRepository categoryRepository;
+
+    @Autowired
+    private CategoryBudgetRepository budgetRepository;
+
+    @Autowired
+    private BudgetService budgetService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Test
+    void extractionIsDisabled_andTheUiOffersManualEntry() throws Exception {
+        assertThat(receiptExtractor).isInstanceOf(DisabledReceiptExtractor.class);
+        assertThat(receiptExtractor.isDisabled()).isTrue();
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("class=\"demo-banner\""),
+                        containsString("NO se guarda"),
+                        containsString("href=\"https://github.com/example/mis-finanzas\""),
+                        containsString("Añadir"),
+                        not(containsString("href=\"/upload\"")))));
+
+        mockMvc.perform(get("/upload"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("la lectura automática de recibos está desactivada"),
+                        not(containsString("data-loading-form")))));
+
+        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", "x".getBytes());
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(redirectedUrl("/transactions/new?type=EXPENSE"));
+    }
+
+    @Test
+    void nightlyReset_discardsVisitorDataAndRestoresTheSeed() {
+        long seeded = transactionRepository.count();
+        transactionService.save(TransactionType.EXPENSE, new com.misfinanzas.expensetracker.service.TransactionCommand(
+                new BigDecimal("9999.00"), "EUR", PinnedClockConfig.TODAY, "Visitor test", "Visitor category"));
+        assertThat(transactionRepository.count()).isEqualTo(seeded + 1);
+
+        resetJob.resetDemoData();
+
+        assertThat(transactionRepository.count()).isEqualTo(seeded);
+        assertThat(transactionRepository.findAll()).extracting(Transaction::getConcept).doesNotContain("Visitor test");
+        assertThat(categoryRepository.findByNormalizedKey("visitor category")).isEmpty();
+        assertThat(budgetRepository.findAll()).hasSize(DemoDataSeeder.BUDGETS.size());
+    }
+
+    @Test
+    void reseed_alwaysCoversTheTwelveMonthsEndingOnTheClocksToday() {
+        LocalDate later = LocalDate.of(2027, 3, 15);
+        DemoDataSeeder seederLater = new DemoDataSeeder(transactionService, transactionRepository, budgetService,
+                categoryRepository, budgetRepository, transactionManager, PinnedClockConfig.clockAt(later));
+
+        seederLater.reseed();
+
+        Set<YearMonth> months = transactionRepository.findAll().stream()
+                .map(tx -> YearMonth.from(tx.getDate())).collect(Collectors.toSet());
+        assertThat(months).hasSize(DemoDataSeeder.MONTHS)
+                .contains(YearMonth.of(2027, 3), YearMonth.of(2026, 4))
+                .doesNotContain(YearMonth.of(2026, 3));
+        assertThat(transactionRepository.findAll()).allMatch(tx -> !tx.getDate().isAfter(later));
+
+        resetJob.resetDemoData(); // back to the pinned clock for the other tests
+    }
+
+    @Test
+    void writesPassTheSameOriginCheckBehindTheTlsTerminatingProxy() throws Exception {
+        mockMvc.perform(post("/budgets/999999/delete")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", DEMO_HOST)
+                        .header("X-Forwarded-Port", "443")
+                        .header("Origin", "https://" + DEMO_HOST))
+                .andExpect(status().isNotFound()); // past the filter: the budget simply does not exist
+
+        mockMvc.perform(post("/budgets/999999/delete")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", DEMO_HOST)
+                        .header("X-Forwarded-Port", "443")
+                        .header("Origin", "https://evil.example.com"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void healthIsTheOnlyExposedEndpoint_withoutDetails() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"status\":\"UP\"}", true));
+        mockMvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/actuator/beans")).andExpect(status().isNotFound());
+    }
+}

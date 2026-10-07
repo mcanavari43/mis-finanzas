@@ -139,7 +139,8 @@ class ReceiptControllerTest {
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
-        org.mockito.Mockito.verifyNoInteractions(receiptExtractor);
+        // No extraction attempt (only the cheap isDisabled() availability check).
+        verify(receiptExtractor, never()).extract(any(), any(), any());
     }
 
     @Test
@@ -181,7 +182,8 @@ class ReceiptControllerTest {
 
         org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
         org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
-        org.mockito.Mockito.verifyNoInteractions(receiptExtractor);
+        // No extraction attempt (only the cheap isDisabled() availability check).
+        verify(receiptExtractor, never()).extract(any(), any(), any());
     }
 
     @Test

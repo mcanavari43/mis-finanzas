@@ -50,6 +50,9 @@ server:
   # machine's Tailscale IP (preferred) or to 0.0.0.0 for every interface.
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
+  # Behind a reverse proxy (the public demo) set FORWARD_HEADERS_STRATEGY=framework
+  # so X-Forwarded-Proto/Host/Port drive redirects and the same-origin check.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
 
 # Optional: when ANTHROPIC_API_KEY is unset, receipt extraction is disabled
 # (logged at startup) and every upload falls back to the manual-entry form.
@@ -110,3 +113,19 @@ openrouter:
 # as Vivienda, Suministros, Supermercado or Salud are deliberately excluded.
 insights:
   discretionary-categories: ${INSIGHTS_DISCRETIONARY_CATEGORIES:Restaurantes,Ocio,Ropa,Suscripciones}
+
+# Optional public repository link shown in the demo banner (https only).
+app:
+  repo-url: ${APP_REPO_URL:}
+
+# Only the health endpoint is exposed (used by the container HEALTHCHECK);
+# it reports UP/DOWN without details.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
