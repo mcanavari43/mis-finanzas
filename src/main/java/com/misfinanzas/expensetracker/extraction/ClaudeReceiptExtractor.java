@@ -48,11 +48,14 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     }
 
     @Override
-    public ExtractionResult extract(byte[] image, List<String> knownCategories) {
+    public ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories) {
+        if (!ReceiptExtractor.isSupportedMediaType(mediaType)) {
+            return ExtractionResult.unreadable();
+        }
         try {
             ClaudeMessageResponse response = restClient.post()
                     .uri(MESSAGES_PATH)
-                    .body(buildRequestBody(image, knownCategories))
+                    .body(buildRequestBody(image, ReceiptExtractor.normalizeMediaType(mediaType), knownCategories))
                     .retrieve()
                     .body(ClaudeMessageResponse.class);
 
@@ -80,7 +83,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
         }
     }
 
-    private Map<String, Object> buildRequestBody(byte[] image, List<String> knownCategories) {
+    private Map<String, Object> buildRequestBody(byte[] image, String mediaType, List<String> knownCategories) {
         String base64Image = Base64.getEncoder().encodeToString(image);
         String prompt = buildPrompt(knownCategories);
 
@@ -92,7 +95,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                         "content", List.of(
                                 Map.of("type", "image", "source", Map.of(
                                         "type", "base64",
-                                        "media_type", "image/jpeg",
+                                        "media_type", mediaType,
                                         "data", base64Image)),
                                 Map.of("type", "text", "text", prompt)))));
     }

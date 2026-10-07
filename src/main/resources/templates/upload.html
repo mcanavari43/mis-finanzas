@@ -9,12 +9,12 @@
 <h1 th:text="#{upload.heading}">Upload receipt</h1>
 
 <p th:if="${uploadError != null and uploadError}" th:text="#{upload.invalidPhoto}">
-    The file must be an image.
+    The file must be a JPEG, PNG, GIF or WebP image.
 </p>
 
 <form action="/upload" method="post" enctype="multipart/form-data">
     <label for="photo" th:text="#{upload.selectPhoto}">Receipt photo</label>
-    <input id="photo" type="file" name="photo" accept="image/*" required/>
+    <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp" required/>
     <button type="submit" th:text="#{upload.submit}">Extract</button>
 </form>
 </body>

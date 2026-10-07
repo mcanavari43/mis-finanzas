@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -52,7 +53,7 @@ class ClaudeReceiptExtractorTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(claudeMessageResponse(innerJson), MediaType.APPLICATION_JSON));
 
-        ExtractionResult result = extractor.extract(FAKE_IMAGE, List.of("Supermercado"));
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of("Supermercado"));
 
         assertThat(result.readable()).isTrue();
         assertThat(result.merchant()).isEqualTo("Mercadona");
@@ -73,7 +74,7 @@ class ClaudeReceiptExtractorTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(claudeMessageResponse(innerJson), MediaType.APPLICATION_JSON));
 
-        ExtractionResult result = extractor.extract(FAKE_IMAGE, List.of());
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
 
         assertThat(result.readable()).isFalse();
         assertThat(result.merchant()).isNull();
@@ -92,7 +93,7 @@ class ClaudeReceiptExtractorTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServerError());
 
-        ExtractionResult result = extractor.extract(FAKE_IMAGE, List.of());
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
 
         assertThat(result.readable()).isFalse();
         assertThat(result.merchant()).isNull();
@@ -109,9 +110,38 @@ class ClaudeReceiptExtractorTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withSuccess(claudeMessageResponse(innerJson), MediaType.APPLICATION_JSON));
 
-        ExtractionResult result = extractor.extract(FAKE_IMAGE, List.of());
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
 
         assertThat(result.readable()).isTrue();
         assertThat(result.currency()).isEqualTo("EUR");
+    }
+
+    @Test
+    void extract_sendsUploadContentTypeAsImageMediaType() {
+        buildExtractor();
+        String innerJson = "{\"merchant\":\"Mercadona\",\"total\":\"1.00\",\"date\":\"2026-06-10\","
+                + "\"category\":\"Supermercado\",\"currency\":\"EUR\",\"confidence\":0.9}";
+
+        server.expect(requestTo(MESSAGES_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.messages[0].content[0].type").value("image"))
+                .andExpect(jsonPath("$.messages[0].content[0].source.type").value("base64"))
+                .andExpect(jsonPath("$.messages[0].content[0].source.media_type").value("image/png"))
+                .andRespond(withSuccess(claudeMessageResponse(innerJson), MediaType.APPLICATION_JSON));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/PNG; charset=binary", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isTrue();
+    }
+
+    @Test
+    void extract_returnsUnreadableWithoutCallingApi_whenMediaTypeIsUnsupported() {
+        buildExtractor();
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/heic", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isFalse();
     }
 }

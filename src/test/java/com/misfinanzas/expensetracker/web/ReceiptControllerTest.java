@@ -64,7 +64,7 @@ class ReceiptControllerTest {
         when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
         ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),
                 LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true);
-        when(receiptExtractor.extract(any(), eq(List.of("Supermercado")))).thenReturn(result);
+        when(receiptExtractor.extract(any(), eq("image/jpeg"), eq(List.of("Supermercado")))).thenReturn(result);
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
 
         mockMvc.perform(multipart("/upload").file(photo))
@@ -77,7 +77,7 @@ class ReceiptControllerTest {
     @Test
     void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
         when(categoryRepository.findAll()).thenReturn(List.of());
-        when(receiptExtractor.extract(any(), any())).thenReturn(ExtractionResult.unreadable());
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
 
         mockMvc.perform(multipart("/upload").file(photo))
@@ -110,7 +110,32 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
-                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen.")));
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenImageFormatIsNotSupportedByExtractor() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.heic", "image/heic", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+        org.mockito.Mockito.verifyNoInteractions(receiptExtractor);
+    }
+
+    @Test
+    void postUpload_passesActualContentTypeToExtractor() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(receiptExtractor).extract(any(), eq("image/png"), eq(List.of()));
     }
 
     @Test
@@ -121,7 +146,7 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
-                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen.")));
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
     }
 
     @Test

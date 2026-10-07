@@ -52,7 +52,7 @@ public class ReceiptController {
 
     @PostMapping("/upload")
     public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
-        if (!isImage(photo)) {
+        if (!isSupportedImage(photo)) {
             log.warn("Rejected receipt upload: contentType={} empty={}", photo.getContentType(), photo.isEmpty());
             model.addAttribute("uploadError", true);
             return "upload";
@@ -69,7 +69,7 @@ public class ReceiptController {
         List<String> knownCategories = categoryRepository.findAll().stream()
                 .map(Category::getDisplayName)
                 .toList();
-        ExtractionResult result = receiptExtractor.extract(bytes, knownCategories);
+        ExtractionResult result = receiptExtractor.extract(bytes, photo.getContentType(), knownCategories);
 
         model.addAttribute("form", toForm(result));
         model.addAttribute("formAction", "/confirm");
@@ -77,8 +77,13 @@ public class ReceiptController {
         return "confirm";
     }
 
-    private boolean isImage(MultipartFile photo) {
-        return !photo.isEmpty() && photo.getContentType() != null && photo.getContentType().startsWith("image/");
+    /**
+     * Only the formats the extractor can actually send are accepted, so an
+     * unsupported image (e.g. HEIC, BMP) is rejected up front instead of
+     * silently failing extraction.
+     */
+    private boolean isSupportedImage(MultipartFile photo) {
+        return !photo.isEmpty() && ReceiptExtractor.isSupportedMediaType(photo.getContentType());
     }
 
     private String renderUnreadableFallback(Model model) {

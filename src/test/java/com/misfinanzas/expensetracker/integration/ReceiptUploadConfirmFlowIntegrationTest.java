@@ -59,7 +59,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
 
     @Test
     void successfulExtraction_prefillsConfirmScreen_andPersistsOnlyAfterConfirm() throws Exception {
-        when(receiptExtractor.extract(any(), any())).thenReturn(new ExtractionResult(
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(new ExtractionResult(
                 "Mercadona", new BigDecimal("42.50"), LocalDate.of(2026, 6, 10),
                 "Supermercado", "EUR", 0.92, true));
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
@@ -97,7 +97,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
 
     @Test
     void unreadableExtraction_rendersEmptyConfirmScreen_andUserCanStillSaveManually() throws Exception {
-        when(receiptExtractor.extract(any(), any())).thenReturn(ExtractionResult.unreadable());
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
 
         MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
