@@ -36,6 +36,8 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     private static final Logger log = LoggerFactory.getLogger(ClaudeReceiptExtractor.class);
 
     static final String MESSAGES_PATH = "/v1/messages";
+    /** Overridable via {@code anthropic.model} / {@code ANTHROPIC_MODEL}. */
+    static final String DEFAULT_MODEL = "claude-sonnet-5-5";
     static final double READABLE_CONFIDENCE_THRESHOLD = 0.5;
     private static final String DEFAULT_CURRENCY = "EUR";
 
@@ -47,7 +49,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder,
                                    ObjectMapper objectMapper,
                                    @Value("${anthropic.api-key:}") String apiKey,
-                                   @Value("${anthropic.model:claude-3-5-sonnet-20241022}") String model) {
+                                   @Value("${anthropic.model:" + DEFAULT_MODEL + "}") String model) {
         this.objectMapper = objectMapper;
         this.model = model;
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
@@ -123,7 +125,9 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
         return Map.of(
                 "model", model,
-                "max_tokens", 1024,
+                // Headroom for the model's default adaptive thinking, which counts
+                // against max_tokens on current models.
+                "max_tokens", 4096,
                 "messages", List.of(Map.of(
                         "role", "user",
                         "content", List.of(
@@ -145,12 +149,18 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
     }
 
     private ExtractionPayload parsePayload(ClaudeMessageResponse response) {
-        if (response == null || response.content() == null || response.content().isEmpty()
-                || response.content().get(0).text() == null) {
-            throw new IllegalStateException("Empty response content from Claude");
+        // Current models may return thinking blocks before the answer, so
+        // read the first "text" block rather than the first block.
+        String text = response == null || response.content() == null ? null : response.content().stream()
+                .filter(block -> "text".equals(block.type()) && block.text() != null)
+                .map(ClaudeMessageResponse.ContentBlock::text)
+                .findFirst()
+                .orElse(null);
+        if (text == null) {
+            throw new IllegalStateException("No text block in Claude response");
         }
         try {
-            return objectMapper.readValue(response.content().get(0).text(), ExtractionPayload.class);
+            return objectMapper.readValue(text, ExtractionPayload.class);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Malformed extraction payload from Claude", e);
         }

@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -42,7 +43,7 @@ class ClaudeReceiptExtractorTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         extractor = new ClaudeReceiptExtractor(builder, new ObjectMapper(), apiKey,
-                "claude-3-5-sonnet-20241022");
+                ClaudeReceiptExtractor.DEFAULT_MODEL);
     }
 
     private String claudeMessageResponse(String innerJsonPayload) {
@@ -188,5 +189,38 @@ class ClaudeReceiptExtractorTest {
         server.verify();
         assertThat(result.readable()).isFalse();
         assertThat(output).contains("no Anthropic API key configured");
+    }
+
+    @Test
+    void extract_sendsMessagesApiHeadersAndDefaultModel() {
+        buildExtractor();
+        String innerJson = "{\"merchant\":\"Mercadona\",\"total\":\"1.00\",\"date\":\"2026-06-10\","
+                + "\"category\":\"Supermercado\",\"currency\":\"EUR\",\"confidence\":0.9}";
+
+        server.expect(requestTo(MESSAGES_URL))
+                .andExpect(header("anthropic-version", "2023-06-01"))
+                .andExpect(header("x-api-key", "fake-api-key"))
+                .andExpect(jsonPath("$.model").value("claude-sonnet-5-5"))
+                .andRespond(withSuccess(claudeMessageResponse(innerJson), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void extract_readsFirstTextBlock_whenResponseStartsWithThinkingBlock() {
+        buildExtractor();
+        String innerJson = "{\"merchant\":\"Mercadona\",\"total\":\"3.20\",\"date\":\"2026-06-10\","
+                + "\"category\":\"Supermercado\",\"currency\":\"EUR\",\"confidence\":0.9}";
+        String body = "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},"
+                + "{\"type\":\"text\",\"text\":\"" + innerJson.replace("\"", "\\\"") + "\"}]}";
+
+        server.expect(requestTo(MESSAGES_URL))
+                .andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        assertThat(result.readable()).isTrue();
+        assertThat(result.total()).isEqualByComparingTo("3.20");
     }
 }
