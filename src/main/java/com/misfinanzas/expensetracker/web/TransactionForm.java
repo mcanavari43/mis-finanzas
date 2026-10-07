@@ -4,10 +4,12 @@ import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Locale;
 
 /**
  * Form-backing bean shared by the receipt-confirm, manual-entry, and edit
@@ -19,6 +21,11 @@ import java.time.LocalDate;
  * {@code type}. Category is only required for EXPENSE, which plain Bean
  * Validation cannot express conditionally on another field's value, so the
  * controllers check it manually after these annotations pass.
+ *
+ * <p>{@code currency} is trimmed and upper-cased on binding, then must be
+ * exactly three letters (ISO 4217 shape) so it fits the 3-char column
+ * instead of failing at the database with a 500. Its localized message is
+ * resolved from the {@code Pattern.currency} key.
  */
 public class TransactionForm {
 
@@ -28,7 +35,8 @@ public class TransactionForm {
     @Positive
     private BigDecimal amount;
 
-    @NotBlank
+    @NotNull
+    @Pattern(regexp = "[A-Z]{3}")
     private String currency = "EUR";
 
     @NotNull
@@ -71,7 +79,7 @@ public class TransactionForm {
     }
 
     public void setCurrency(String currency) {
-        this.currency = currency;
+        this.currency = currency == null ? null : currency.trim().toUpperCase(Locale.ROOT);
     }
 
     public LocalDate getDate() {

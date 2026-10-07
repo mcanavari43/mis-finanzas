@@ -67,6 +67,36 @@ class TransactionControllerTest {
     }
 
     @Test
+    void create_rejectsCurrencyLongerThanThreeLetters_withLocalizedMessage() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", "EURO")
+                        .param("date", "2026-06-01")
+                        .param("concept", "Salary"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "La moneda debe ser un código de 3 letras (p. ej., EUR).")));
+
+        verify(transactionService, org.mockito.Mockito.never()).save(any(), any());
+    }
+
+    @Test
+    void create_normalizesLowercaseCurrency() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", " usd ")
+                        .param("date", "2026-06-01")
+                        .param("concept", "Salary"))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).save(eq(TransactionType.INCOME), eq(new TransactionCommand(
+                new BigDecimal("1500.00"), "USD", LocalDate.of(2026, 6, 1), "Salary", null)));
+    }
+
+    @Test
     void editForm_prefillsFormFromExistingTransaction() throws Exception {
         Category category = new Category("Farmacia", "farmacia");
         Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
