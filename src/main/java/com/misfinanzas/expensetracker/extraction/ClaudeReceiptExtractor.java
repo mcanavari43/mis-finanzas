@@ -5,14 +5,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
@@ -29,17 +25,18 @@ import java.util.Map;
  * blank the app still starts, a warning is logged, and every extraction
  * returns {@link ExtractionResult#unreadable()} so the user gets the
  * manual-entry form.
+ *
+ * <p>Registered by {@code ReceiptExtractorConfig} when
+ * {@code receipt.extractor.provider=claude}.
  */
-@Component
 public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeReceiptExtractor.class);
 
     static final String MESSAGES_PATH = "/v1/messages";
     /** Overridable via {@code anthropic.model} / {@code ANTHROPIC_MODEL}. */
-    static final String DEFAULT_MODEL = "claude-sonnet-5-5";
-    static final double READABLE_CONFIDENCE_THRESHOLD = 0.5;
-    private static final String DEFAULT_CURRENCY = "EUR";
+    public static final String DEFAULT_MODEL = "claude-sonnet-5-5";
+    static final double READABLE_CONFIDENCE_THRESHOLD = ExtractionPayload.READABLE_CONFIDENCE_THRESHOLD;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -48,8 +45,8 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
     public ClaudeReceiptExtractor(RestClient.Builder restClientBuilder,
                                    ObjectMapper objectMapper,
-                                   @Value("${anthropic.api-key:}") String apiKey,
-                                   @Value("${anthropic.model:" + DEFAULT_MODEL + "}") String model) {
+                                   String apiKey,
+                                   String model) {
         this.objectMapper = objectMapper;
         this.model = model;
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
@@ -82,22 +79,12 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                     .body(ClaudeMessageResponse.class);
 
             ExtractionPayload payload = parsePayload(response);
-            double confidence = payload.confidence() != null ? payload.confidence() : 0.0;
-
-            if (confidence < READABLE_CONFIDENCE_THRESHOLD) {
+            if (!payload.isReadable()) {
                 log.info("Receipt extraction confidence {} below threshold {}, falling back to manual entry",
-                        confidence, READABLE_CONFIDENCE_THRESHOLD);
+                        payload.confidenceOrZero(), READABLE_CONFIDENCE_THRESHOLD);
                 return ExtractionResult.unreadable();
             }
-
-            return new ExtractionResult(
-                    payload.merchant(),
-                    parseTotal(payload.total()),
-                    parseDate(payload.date()),
-                    payload.category(),
-                    payload.currency() != null ? payload.currency() : DEFAULT_CURRENCY,
-                    confidence,
-                    true);
+            return payload.toReadableResult();
         } catch (RestClientResponseException e) {
             // Never propagate any failure; degrade to the same unreadable
             // fallback path (spec: "Extraction Failure Fallback" is never an
@@ -121,7 +108,6 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
 
     private Map<String, Object> buildRequestBody(byte[] image, String mediaType, List<String> knownCategories) {
         String base64Image = Base64.getEncoder().encodeToString(image);
-        String prompt = buildPrompt(knownCategories);
 
         return Map.of(
                 "model", model,
@@ -135,17 +121,7 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
                                         "type", "base64",
                                         "media_type", mediaType,
                                         "data", base64Image)),
-                                Map.of("type", "text", "text", prompt)))));
-    }
-
-    private String buildPrompt(List<String> knownCategories) {
-        return "You are extracting structured data from a receipt photo. Reply with ONLY a JSON "
-                + "object (no prose, no markdown fences) with exactly these fields: "
-                + "\"merchant\" (string), \"total\" (decimal string), \"date\" (ISO yyyy-MM-dd string), "
-                + "\"category\" (string - prefer reusing one of the known categories below when it fits), "
-                + "\"currency\" (ISO 4217 code, default \"EUR\" if not visible), "
-                + "\"confidence\" (number 0.0-1.0, how confident you are the photo was readable). "
-                + "Known categories: " + knownCategories;
+                                Map.of("type", "text", "text", ExtractionPayload.prompt(knownCategories))))));
     }
 
     private ExtractionPayload parsePayload(ClaudeMessageResponse response) {
@@ -166,29 +142,11 @@ public class ClaudeReceiptExtractor implements ReceiptExtractor {
         }
     }
 
-    private BigDecimal parseTotal(String total) {
-        return total != null ? new BigDecimal(total) : null;
-    }
-
-    private LocalDate parseDate(String date) {
-        return date != null ? LocalDate.parse(date) : null;
-    }
-
     @JsonIgnoreProperties(ignoreUnknown = true)
     record ClaudeMessageResponse(List<ContentBlock> content) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
         record ContentBlock(String type, String text) {
         }
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record ExtractionPayload(
-            String merchant,
-            String total,
-            String date,
-            String category,
-            String currency,
-            Double confidence) {
     }
 }

@@ -19,13 +19,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 /**
- * Boots the full context with a blank {@code anthropic.api-key} and the real
- * {@code ClaudeReceiptExtractor} (not mocked): the app must start, uploads
+ * Boots the full context with blank API keys and the real default
+ * {@code GeminiReceiptExtractor} (not mocked): the app must start, uploads
  * must fall back to the manual-entry form without any network call, and
  * manual entry, ledger and dashboard must keep working.
  */
 @SpringBootTest(properties = {
         "anthropic.api-key=",
+        "gemini.api-key=",
         "spring.datasource.url=jdbc:h2:mem:NoApiKeyStartupIntegrationTest;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc
 @Transactional

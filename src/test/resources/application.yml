@@ -17,9 +17,11 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
-# Blank on purpose: tests must never reach the real Anthropic API. With no
-# key, the real ClaudeReceiptExtractor degrades to the manual-entry fallback
-# (NoApiKeyStartupIntegrationTest relies on this); other @SpringBootTest
-# classes @MockBean the ReceiptExtractor.
+# Blank on purpose: tests must never reach a real vision API. With no key,
+# the real extractor (Gemini by default) degrades to the manual-entry
+# fallback (NoApiKeyStartupIntegrationTest relies on this); other
+# @SpringBootTest classes @MockBean the ReceiptExtractor.
 anthropic:
+  api-key: ""
+gemini:
   api-key: ""

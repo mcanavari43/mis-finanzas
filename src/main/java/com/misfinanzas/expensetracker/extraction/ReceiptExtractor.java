@@ -8,9 +8,9 @@ import java.util.Set;
  * Port for receipt-photo-to-expense-fields vision extraction.
  *
  * <p>Domain, service, and web layers depend only on this interface and on
- * {@link ExtractionResult} — never on a concrete vision provider. The v1
- * concrete adapter is {@link ClaudeReceiptExtractor}; swapping providers
- * later means adding a new adapter behind this port, with zero ripple.
+ * {@link ExtractionResult} — never on a concrete vision provider. The
+ * adapters are {@link GeminiReceiptExtractor} (default) and
+ * {@link ClaudeReceiptExtractor}, selected by {@code receipt.extractor.provider}.
  */
 public interface ReceiptExtractor {
 

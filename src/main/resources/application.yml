@@ -32,3 +32,15 @@ server:
 anthropic:
   api-key: ${ANTHROPIC_API_KEY:}
   model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
+
+# Receipt vision provider: gemini (default) | claude.
+receipt:
+  extractor:
+    provider: ${RECEIPT_EXTRACTOR_PROVIDER:gemini}
+
+# Optional: when GEMINI_API_KEY is unset, receipt extraction is disabled
+# (logged at startup) and every upload falls back to the manual-entry form.
+# The key is sent only in the x-goog-api-key header, never in the URL.
+gemini:
+  api-key: ${GEMINI_API_KEY:}
+  model: ${GEMINI_MODEL:gemini-3.8-flash}
