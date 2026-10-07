@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
@@ -27,5 +28,16 @@ class WebConfigTest {
         LocaleChangeInterceptor interceptor = webConfig.localeChangeInterceptor();
 
         assertThat(interceptor.getParamName()).isEqualTo("lang");
+    }
+
+    @Test
+    void webManifestMimeMapping_registersManifestMediaTypeAndKeepsDefaults() {
+        TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();
+
+        webConfig.webManifestMimeMapping().customize(factory);
+
+        assertThat(factory.getMimeMappings().get("webmanifest")).isEqualTo("application/manifest+json");
+        assertThat(factory.getMimeMappings().get("css")).isEqualTo("text/css");
+        assertThat(factory.getMimeMappings().get("png")).isEqualTo("image/png");
     }
 }

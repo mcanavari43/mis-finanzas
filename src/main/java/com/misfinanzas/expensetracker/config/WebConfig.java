@@ -1,5 +1,8 @@
 package com.misfinanzas.expensetracker.config;
 
+import org.springframework.boot.web.server.MimeMappings;
+import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.boot.web.servlet.server.ConfigurableServletWebServerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.LocaleResolver;
@@ -30,6 +33,19 @@ public class WebConfig implements WebMvcConfigurer {
         LocaleChangeInterceptor interceptor = new LocaleChangeInterceptor();
         interceptor.setParamName("lang");
         return interceptor;
+    }
+
+    /**
+     * Serves {@code /manifest.webmanifest} with its registered media type;
+     * the embedded server's defaults would send application/octet-stream.
+     */
+    @Bean
+    public WebServerFactoryCustomizer<ConfigurableServletWebServerFactory> webManifestMimeMapping() {
+        return factory -> {
+            MimeMappings manifest = new MimeMappings();
+            manifest.add("webmanifest", "application/manifest+json");
+            factory.addMimeMappings(manifest);
+        };
     }
 
     @Override
