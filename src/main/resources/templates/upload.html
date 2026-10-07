@@ -1,21 +1,34 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head>
-    <meta charset="UTF-8"/>
+    <th:block th:replace="~{fragments/layout :: head}"></th:block>
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<div th:replace="~{fragments/layout :: nav}"></div>
-<h1 th:text="#{upload.heading}">Upload receipt</h1>
+<th:block th:replace="~{fragments/layout :: nav('upload')}"></th:block>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{upload.heading}">Upload receipt</h1>
 
-<p th:if="${uploadError != null and uploadError}" th:text="#{upload.invalidPhoto}">
-    The file must be a JPEG, PNG, GIF or WebP image.
-</p>
+    <p class="notice notice-error" role="alert"
+       th:if="${uploadError != null and uploadError}" th:text="#{upload.invalidPhoto}">
+        The file must be a JPEG, PNG, GIF or WebP image.
+    </p>
 
-<form action="/upload" method="post" enctype="multipart/form-data">
-    <label for="photo" th:text="#{upload.selectPhoto}">Receipt photo</label>
-    <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/gif,image/webp" required/>
-    <button type="submit" th:text="#{upload.submit}">Extract</button>
-</form>
+    <form class="card form" action="/upload" method="post" enctype="multipart/form-data">
+        <label class="dropzone" for="photo">
+            <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
+            <span class="dropzone-title" th:text="#{upload.selectPhoto}">Receipt photo</span>
+            <span class="dropzone-hint" th:text="#{upload.hint}">Take a sharp photo of the whole receipt.</span>
+            <span class="dropzone-file" data-file-name aria-live="polite"></span>
+        </label>
+        <input id="photo" class="file-input" type="file" name="photo"
+               accept="image/jpeg,image/png,image/gif,image/webp" capture="environment" required/>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{upload.submit}">Extract</button>
+            <a class="button button-ghost" th:href="@{/transactions/new(type='EXPENSE')}"
+               th:text="#{upload.manualEntry}">Enter manually</a>
+        </div>
+    </form>
+</main>
 </body>
 </html>

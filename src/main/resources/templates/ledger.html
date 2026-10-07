@@ -1,44 +1,57 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head>
-    <meta charset="UTF-8"/>
+    <th:block th:replace="~{fragments/layout :: head}"></th:block>
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<div th:replace="~{fragments/layout :: nav}"></div>
-<h1 th:text="#{ledger.heading}">Ledger</h1>
+<th:block th:replace="~{fragments/layout :: nav('ledger')}"></th:block>
+<main id="main" class="page">
+    <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
 
-<p th:if="${transactions.isEmpty()}" th:text="#{ledger.empty}">No transactions yet.</p>
+    <section class="card empty-state" th:if="${transactions.isEmpty()}">
+        <p th:text="#{ledger.empty}">No transactions yet.</p>
+        <div class="actions">
+            <a class="button button-primary" th:href="@{/upload}" th:text="#{nav.upload}">Upload receipt</a>
+            <a class="button button-secondary" th:href="@{/transactions/new(type='EXPENSE')}"
+               th:text="#{nav.newExpense}">New expense</a>
+        </div>
+    </section>
 
-<table th:unless="${transactions.isEmpty()}">
-    <thead>
-    <tr>
-        <th th:text="#{ledger.date}">Date</th>
-        <th th:text="#{ledger.type}">Type</th>
-        <th th:text="#{ledger.concept}">Concept</th>
-        <th th:text="#{ledger.category}">Category</th>
-        <th th:text="#{ledger.amount}">Amount</th>
-        <th th:text="#{ledger.currency}">Currency</th>
-        <th th:text="#{ledger.actions}">Actions</th>
-    </tr>
-    </thead>
-    <tbody>
-    <tr th:each="tx : ${transactions}">
-        <td th:text="${tx.date}">2026-06-10</td>
-        <td th:text="${tx.type}">EXPENSE</td>
-        <td th:text="${tx.concept}">Mercadona</td>
-        <td th:text="${tx.category != null ? tx.category.displayName : ''}">Supermercado</td>
-        <td th:text="${tx.amount}">0.00</td>
-        <td th:text="${tx.currency}">EUR</td>
-        <td>
-            <a th:href="@{/transactions/{id}/edit(id=${tx.id})}" th:text="#{ledger.edit}">Edit</a>
-            <form th:action="@{/transactions/{id}/delete(id=${tx.id})}" method="post"
-                  style="display:inline">
-                <button type="submit" th:text="#{ledger.delete}">Delete</button>
-            </form>
-        </td>
-    </tr>
-    </tbody>
-</table>
+    <ol class="ledger" th:unless="${transactions.isEmpty()}">
+        <th:block th:each="tx, it : ${transactions}">
+            <li class="ledger-date"
+                th:if="${it.first or transactions[it.index - 1].date != tx.date}">
+                <time th:datetime="${tx.date}" th:text="${#temporals.format(tx.date, 'EEEE d MMMM yyyy')}">2026-06-10</time>
+            </li>
+            <li class="ledger-item card"
+                th:classappend="${tx.type.name() == 'INCOME'} ? 'is-income' : 'is-expense'">
+                <div class="ledger-main">
+                    <p class="ledger-concept" th:text="${tx.concept}">Mercadona</p>
+                    <p class="ledger-meta">
+                        <span class="pill" th:if="${tx.category != null}"
+                              th:text="${tx.category.displayName}">Supermercado</span>
+                        <span class="type-label"
+                              th:text="${tx.type.name() == 'INCOME'} ? #{confirm.type.income} : #{confirm.type.expense}">Expense</span>
+                    </p>
+                </div>
+                <p class="ledger-amount amount"
+                   th:classappend="${tx.type.name() == 'INCOME'} ? 'amount-income' : 'amount-expense'">
+                    <span th:text="(${tx.type.name() == 'INCOME'} ? '+' : '−') + ${#numbers.formatDecimal(tx.amount, 1, 'DEFAULT', 2, 'DEFAULT')}">−0.00</span>
+                    <span class="currency" th:text="${tx.currency}">EUR</span>
+                </p>
+                <div class="ledger-actions">
+                    <a class="button button-ghost button-small" th:href="@{/transactions/{id}/edit(id=${tx.id})}"
+                       th:text="#{ledger.edit}">Edit</a>
+                    <form th:action="@{/transactions/{id}/delete(id=${tx.id})}" method="post"
+                          th:attr="data-confirm=#{ledger.deleteConfirm}">
+                        <button class="button button-danger-ghost button-small" type="submit"
+                                th:text="#{ledger.delete}">Delete</button>
+                    </form>
+                </div>
+            </li>
+        </th:block>
+    </ol>
+</main>
 </body>
 </html>

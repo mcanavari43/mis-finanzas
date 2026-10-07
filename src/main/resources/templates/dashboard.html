@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head>
-    <meta charset="UTF-8"/>
+    <th:block th:replace="~{fragments/layout :: head}"></th:block>
     <title th:text="#{app.title}">Mis Finanzas</title>
     <!-- Pinned to a specific version instead of the unpinned "latest" tag. No SRI hash
          is attached: generating one requires fetching the actual file bytes, which was
@@ -9,62 +9,106 @@
          fabricated hash would break the script entirely (worse than no SRI). Add
          integrity="sha384-..." + crossorigin="anonymous" once the real hash for
          chart.js@4.4.7 can be computed (e.g. via `curl | openssl dgst -sha384 -binary | openssl base64`). -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
-<div th:replace="~{fragments/layout :: nav}"></div>
-<h1 th:text="#{dashboard.heading}">Dashboard</h1>
+<th:block th:replace="~{fragments/layout :: nav('dashboard')}"></th:block>
+<main id="main" class="page">
+    <h1 class="visually-hidden" th:text="#{dashboard.heading}">Dashboard</h1>
 
-<form th:action="@{/dashboard}" method="get">
-    <label for="period" th:text="#{dashboard.period}">Period</label>
-    <input id="period" type="month" name="period" th:value="${period}"/>
-    <input type="hidden" name="currency" th:value="${selectedCurrency}"/>
-    <button type="submit" th:text="#{dashboard.periodApply}">Apply</button>
-</form>
-
-<nav th:unless="${currencies.isEmpty()}">
-    <span th:text="#{dashboard.currency}">Currency</span>:
-    <th:block th:each="c : ${currencies}">
-        <strong th:if="${c == selectedCurrency}" th:text="${c}">EUR</strong>
-        <a th:unless="${c == selectedCurrency}"
-           th:href="${#strings.isEmpty(period)} ? @{/dashboard(currency=${c})} : @{/dashboard(period=${period},currency=${c})}"
-           th:text="${c}">USD</a>
-    </th:block>
-</nav>
-
-<section>
-    <p><span th:text="#{dashboard.income}">Income</span>:
-        <span th:text="${incomeTotal}">0</span> <span th:text="${selectedCurrency}">EUR</span></p>
-    <p><span th:text="#{dashboard.expense}">Expense</span>:
-        <span th:text="${expenseTotal}">0</span> <span th:text="${selectedCurrency}">EUR</span></p>
-</section>
-
-<section>
-    <h2 th:text="#{dashboard.categoryBreakdown}">Category breakdown</h2>
-    <p th:if="${breakdown.isEmpty()}" th:text="#{dashboard.noExpenses}">No expenses</p>
-    <div th:unless="${breakdown.isEmpty()}">
-        <canvas id="categoryChart" width="300" height="300"></canvas>
-        <ul>
-            <li th:each="item : ${breakdown}">
-                <span th:text="${item.categoryName()}">Category</span>:
-                <span th:text="${item.percentage()} + '%'">0%</span>
-            </li>
-        </ul>
-        <script th:inline="javascript">
-            /*<![CDATA[*/
-            const categoryBreakdown = /*[[${breakdownJson}]]*/ [];
-            new Chart(document.getElementById('categoryChart'), {
-                type: 'doughnut',
-                data: {
-                    labels: categoryBreakdown.map(function (entry) { return entry.categoryName; }),
-                    datasets: [{
-                        data: categoryBreakdown.map(function (entry) { return entry.percentage; })
-                    }]
-                }
-            });
-            /*]]>*/
-        </script>
+    <div class="period-bar">
+        <a class="icon-button"
+           th:href="@{/dashboard(period=${previousPeriod},currency=${selectedCurrency})}"
+           th:aria-label="#{dashboard.previousMonth}" th:title="#{dashboard.previousMonth}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+        </a>
+        <details class="period-picker">
+            <summary>
+                <span class="period-label" th:text="${#temporals.format(periodStart, 'MMMM yyyy')}">June 2026</span>
+                <span class="visually-hidden" th:text="#{dashboard.changePeriod}">Change period</span>
+            </summary>
+            <form class="period-form" th:action="@{/dashboard}" method="get">
+                <label for="period" th:text="#{dashboard.period}">Period</label>
+                <div class="inline-field">
+                    <input id="period" type="month" name="period" th:value="${currentPeriod}"/>
+                    <input type="hidden" name="currency" th:value="${selectedCurrency}"/>
+                    <button class="button button-secondary" type="submit" th:text="#{dashboard.periodApply}">Apply</button>
+                </div>
+            </form>
+        </details>
+        <a class="icon-button"
+           th:href="@{/dashboard(period=${nextPeriod},currency=${selectedCurrency})}"
+           th:aria-label="#{dashboard.nextMonth}" th:title="#{dashboard.nextMonth}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+        </a>
     </div>
-</section>
+
+    <nav class="chips" th:unless="${currencies.isEmpty()}" th:aria-label="#{dashboard.currency}">
+        <th:block th:each="c : ${currencies}">
+            <span class="chip is-active" th:if="${c == selectedCurrency}" aria-current="true" th:text="${c}">EUR</span>
+            <a class="chip" th:unless="${c == selectedCurrency}"
+               th:href="${#strings.isEmpty(period)} ? @{/dashboard(currency=${c})} : @{/dashboard(period=${period},currency=${c})}"
+               th:text="${c}">USD</a>
+        </th:block>
+    </nav>
+
+    <section class="summary" th:aria-label="#{dashboard.heading}">
+        <article class="card stat stat-balance">
+            <h2 class="stat-label" th:text="#{dashboard.balance}">Balance</h2>
+            <p class="stat-value amount"
+               th:classappend="${balance.signum() < 0} ? 'is-negative' : ''">
+                <span th:text="${#numbers.formatDecimal(balance, 1, 'DEFAULT', 2, 'DEFAULT')}">0.00</span>
+                <span class="currency" th:text="${selectedCurrency}">EUR</span>
+            </p>
+        </article>
+        <article class="card stat stat-income">
+            <h2 class="stat-label" th:text="#{dashboard.income}">Income</h2>
+            <p class="stat-value amount amount-income">
+                <span th:text="${#numbers.formatDecimal(incomeTotal, 1, 'DEFAULT', 2, 'DEFAULT')}">0.00</span>
+                <span class="currency" th:text="${selectedCurrency}">EUR</span>
+            </p>
+        </article>
+        <article class="card stat stat-expense">
+            <h2 class="stat-label" th:text="#{dashboard.expense}">Expense</h2>
+            <p class="stat-value amount amount-expense">
+                <span th:text="${#numbers.formatDecimal(expenseTotal, 1, 'DEFAULT', 2, 'DEFAULT')}">0.00</span>
+                <span class="currency" th:text="${selectedCurrency}">EUR</span>
+            </p>
+        </article>
+    </section>
+
+    <section class="card empty-state" th:if="${currencies.isEmpty()}">
+        <h2 th:text="#{dashboard.empty.title}">No transactions in this period</h2>
+        <p th:text="#{dashboard.empty.body}">Scan a receipt or add a transaction to get started.</p>
+        <div class="actions">
+            <a class="button button-primary" th:href="@{/upload}" th:text="#{nav.upload}">Upload receipt</a>
+            <a class="button button-secondary" th:href="@{/transactions/new(type='INCOME')}"
+               th:text="#{nav.newIncome}">New income</a>
+        </div>
+    </section>
+
+    <section class="card breakdown">
+        <h2 class="card-title" th:text="#{dashboard.categoryBreakdown}">Category breakdown</h2>
+        <p class="muted" th:if="${breakdown.isEmpty()}" th:text="#{dashboard.noExpenses}">No expenses</p>
+        <div class="breakdown-body" th:unless="${breakdown.isEmpty()}">
+            <div class="chart-wrap">
+                <canvas id="categoryChart" width="300" height="300" role="img"
+                        th:aria-label="#{dashboard.categoryBreakdown}"></canvas>
+            </div>
+            <ul class="legend">
+                <li th:each="item : ${breakdown}">
+                    <span class="swatch" aria-hidden="true"></span>
+                    <span class="legend-name" th:text="${item.categoryName()}">Category</span>
+                    <span class="legend-value amount" th:text="${item.percentage()} + '%'">0%</span>
+                </li>
+            </ul>
+            <script th:inline="javascript">
+                /*<![CDATA[*/
+                window.categoryBreakdown = JSON.parse(/*[[${breakdownJson}]]*/ '[]');
+                /*]]>*/
+            </script>
+        </div>
+    </section>
+</main>
 </body>
 </html>
