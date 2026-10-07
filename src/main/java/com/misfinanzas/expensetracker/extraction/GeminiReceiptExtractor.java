@@ -5,14 +5,22 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.DoubleSupplier;
 
 /**
  * Google Gemini vision adapter behind {@link ReceiptExtractor}, calling the
@@ -56,17 +64,50 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
                     "confidence", Map.of("type", "number", "minimum", 0, "maximum", 1)),
             "required", List.of("confidence"));
 
+    /** Overridable via {@code gemini.max-retries} / {@code GEMINI_MAX_RETRIES}. */
+    public static final int DEFAULT_MAX_RETRIES = 3;
+    static final long BASE_BACKOFF_MILLIS = 1_000;
+    static final long MAX_JITTER_MILLIS = 250;
+    static final long MAX_RETRY_AFTER_MILLIS = 5_000;
+    /** Upper bound on the summed retry waits, so an upload request never hangs for long. */
+    static final long MAX_TOTAL_WAIT_MILLIS = 12_000;
+    private static final Set<Integer> RETRYABLE_STATUSES = Set.of(429, 500, 503, 504);
+
+    /** Blocks the calling thread; injectable so tests never actually sleep. */
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
+
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String model;
     private final boolean apiKeyConfigured;
+    private final int maxRetries;
+    private final Sleeper sleeper;
+    private final DoubleSupplier jitter;
 
     public GeminiReceiptExtractor(RestClient.Builder restClientBuilder,
                                   ObjectMapper objectMapper,
                                   String apiKey,
-                                  String model) {
+                                  String model,
+                                  int maxRetries) {
+        this(restClientBuilder, objectMapper, apiKey, model, maxRetries, Thread::sleep,
+                () -> ThreadLocalRandom.current().nextDouble());
+    }
+
+    GeminiReceiptExtractor(RestClient.Builder restClientBuilder,
+                           ObjectMapper objectMapper,
+                           String apiKey,
+                           String model,
+                           int maxRetries,
+                           Sleeper sleeper,
+                           DoubleSupplier jitter) {
         this.objectMapper = objectMapper;
         this.model = model;
+        this.maxRetries = Math.max(0, maxRetries);
+        this.sleeper = sleeper;
+        this.jitter = jitter;
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
         if (!apiKeyConfigured) {
             log.warn("gemini.api-key (GEMINI_API_KEY) is not set: receipt extraction is disabled and "
@@ -90,11 +131,8 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
             return ExtractionResult.unreadable();
         }
         try {
-            GenerateContentResponse response = restClient.post()
-                    .uri(GENERATE_CONTENT_PATH, model)
-                    .body(buildRequestBody(image, ReceiptExtractor.normalizeMediaType(mediaType), knownCategories))
-                    .retrieve()
-                    .body(GenerateContentResponse.class);
+            GenerateContentResponse response = callWithRetry(
+                    buildRequestBody(image, ReceiptExtractor.normalizeMediaType(mediaType), knownCategories));
 
             ExtractionPayload payload = parsePayload(response);
             if (!payload.isReadable()) {
@@ -119,6 +157,82 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
             log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName(), e);
             return ExtractionResult.unreadable();
         }
+    }
+
+    /**
+     * Calls generateContent, retrying transient failures (HTTP 429/500/503/504
+     * and connect/read timeouts) with exponential backoff (~1s, 2s, 4s plus
+     * jitter) or the server's Retry-After (capped). Other errors, or the last
+     * failure once retries or the wait budget run out, propagate unchanged.
+     */
+    private GenerateContentResponse callWithRetry(Map<String, Object> body) {
+        long totalWaited = 0;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return restClient.post()
+                        .uri(GENERATE_CONTENT_PATH, model)
+                        .body(body)
+                        .retrieve()
+                        .body(GenerateContentResponse.class);
+            } catch (RestClientResponseException e) {
+                int status = e.getStatusCode().value();
+                if (!RETRYABLE_STATUSES.contains(status) || attempt > maxRetries) {
+                    throw e;
+                }
+                long delay = Math.min(retryDelay(attempt, e.getResponseHeaders()),
+                        MAX_TOTAL_WAIT_MILLIS - totalWaited);
+                if (delay <= 0) {
+                    throw e;
+                }
+                log.info("Gemini API returned HTTP {} on attempt {}, retrying in {} ms", status, attempt, delay);
+                totalWaited += sleepOrRethrow(delay, e);
+            } catch (ResourceAccessException e) {
+                if (!isTimeout(e) || attempt > maxRetries) {
+                    throw e;
+                }
+                long delay = Math.min(retryDelay(attempt, null), MAX_TOTAL_WAIT_MILLIS - totalWaited);
+                if (delay <= 0) {
+                    throw e;
+                }
+                log.info("Gemini API call timed out on attempt {} ({}), retrying in {} ms",
+                        attempt, e.getClass().getSimpleName(), delay);
+                totalWaited += sleepOrRethrow(delay, e);
+            }
+        }
+    }
+
+    long retryDelay(int attempt, HttpHeaders headers) {
+        String retryAfter = headers != null ? headers.getFirst(HttpHeaders.RETRY_AFTER) : null;
+        if (retryAfter != null) {
+            try {
+                long seconds = Long.parseLong(retryAfter.trim());
+                return Math.min(Math.max(seconds, 0) * 1_000, MAX_RETRY_AFTER_MILLIS);
+            } catch (NumberFormatException ignored) {
+                // HTTP-date form: fall back to exponential backoff.
+            }
+        }
+        long backoff = BASE_BACKOFF_MILLIS << (attempt - 1);
+        return backoff + (long) (jitter.getAsDouble() * MAX_JITTER_MILLIS);
+    }
+
+    private long sleepOrRethrow(long delay, RuntimeException cause) {
+        try {
+            sleeper.sleep(delay);
+            return delay;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw cause;
+        }
+    }
+
+    private static boolean isTimeout(ResourceAccessException e) {
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
+            if (t instanceof SocketTimeoutException || t instanceof ConnectException
+                    || t instanceof HttpTimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Map<String, Object> buildRequestBody(byte[] image, String mediaType, List<String> knownCategories) {

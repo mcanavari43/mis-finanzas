@@ -48,3 +48,5 @@ receipt:
 gemini:
   api-key: ${GEMINI_API_KEY:}
   model: ${GEMINI_MODEL:gemini-3.8-flash}
+  # Retries on HTTP 429/500/503/504 and timeouts (exponential backoff, ~12s total cap).
+  max-retries: ${GEMINI_MAX_RETRIES:3}

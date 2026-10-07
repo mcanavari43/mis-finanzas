@@ -8,10 +8,13 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
@@ -40,12 +43,15 @@ class GeminiReceiptExtractorTest {
 
     private MockRestServiceServer server;
     private GeminiReceiptExtractor extractor;
+    private final List<Long> sleeps = new ArrayList<>();
 
     private void buildExtractor(String apiKey) {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
+        // Recording sleeper and zero jitter: retries are observable and never actually wait.
         extractor = new GeminiReceiptExtractor(builder, new ObjectMapper(), apiKey,
-                GeminiReceiptExtractor.DEFAULT_MODEL);
+                GeminiReceiptExtractor.DEFAULT_MODEL, GeminiReceiptExtractor.DEFAULT_MAX_RETRIES,
+                sleeps::add, () -> 0.0);
     }
 
     private static String candidateResponse(String text, String finishReason) {
@@ -165,7 +171,7 @@ class GeminiReceiptExtractorTest {
     @Test
     void extract_logsHttpStatusWithoutSecrets_whenApiReturnsError(CapturedOutput output) {
         buildExtractor(API_KEY);
-        server.expect(requestTo(GENERATE_URL)).andRespond(withServerError());
+        server.expect(ExpectedCount.times(4), requestTo(GENERATE_URL)).andRespond(withServerError());
 
         assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
         assertThat(output).contains("Receipt extraction failed: Gemini API returned HTTP 500");
@@ -199,5 +205,104 @@ class GeminiReceiptExtractorTest {
         server.verify();
         assertThat(result.readable()).isFalse();
         assertThat(output).contains("no Gemini API key configured");
+    }
+
+    @Test
+    void extract_retriesTransient503_thenSucceeds(CapturedOutput output) {
+        buildExtractor(API_KEY);
+        server.expect(requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo(GENERATE_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isTrue();
+        assertThat(sleeps).containsExactly(1_000L);
+        assertThat(output).contains("Gemini API returned HTTP 503 on attempt 1, retrying");
+        assertThat(output).doesNotContain(API_KEY);
+    }
+
+    @Test
+    void extract_fallsBackToUnreadable_afterFourAttemptsOf503(CapturedOutput output) {
+        buildExtractor(API_KEY);
+        server.expect(ExpectedCount.times(4), requestTo(GENERATE_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        ExtractionResult result = extractor.extract(FAKE_IMAGE, "image/jpeg", List.of());
+
+        server.verify();
+        assertThat(result.readable()).isFalse();
+        assertThat(sleeps).containsExactly(1_000L, 2_000L, 4_000L);
+        assertThat(output).contains("Receipt extraction failed: Gemini API returned HTTP 503");
+    }
+
+    @Test
+    void extract_doesNotRetryClientErrors() {
+        buildExtractor(API_KEY);
+        server.expect(ExpectedCount.once(), requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        server.verify();
+        assertThat(sleeps).isEmpty();
+    }
+
+    @Test
+    void extract_honorsRetryAfterHeader_cappedAtFiveSeconds() {
+        buildExtractor(API_KEY);
+        HttpHeaders shortWait = new HttpHeaders();
+        shortWait.add(HttpHeaders.RETRY_AFTER, "2");
+        HttpHeaders longWait = new HttpHeaders();
+        longWait.add(HttpHeaders.RETRY_AFTER, "60");
+        server.expect(requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(shortWait));
+        server.expect(requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(longWait));
+        server.expect(requestTo(GENERATE_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+
+        server.verify();
+        assertThat(sleeps).containsExactly(2_000L, 5_000L);
+    }
+
+    @Test
+    void extract_keepsTotalRetryWaitWithinBudget() {
+        buildExtractor(API_KEY);
+        HttpHeaders longWait = new HttpHeaders();
+        longWait.add(HttpHeaders.RETRY_AFTER, "60");
+        server.expect(ExpectedCount.times(4), requestTo(GENERATE_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).headers(longWait));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+
+        assertThat(sleeps).containsExactly(5_000L, 5_000L, 2_000L);
+        assertThat(sleeps.stream().mapToLong(Long::longValue).sum())
+                .isLessThanOrEqualTo(GeminiReceiptExtractor.MAX_TOTAL_WAIT_MILLIS);
+    }
+
+    @Test
+    void retryDelay_addsBoundedJitterToExponentialBackoff() {
+        RestClient.Builder builder = RestClient.builder();
+        GeminiReceiptExtractor withJitter = new GeminiReceiptExtractor(builder, new ObjectMapper(), API_KEY,
+                GeminiReceiptExtractor.DEFAULT_MODEL, 3, millis -> { }, () -> 0.999);
+
+        assertThat(withJitter.retryDelay(1, null)).isBetween(1_000L, 1_250L);
+        assertThat(withJitter.retryDelay(3, null)).isBetween(4_000L, 4_250L);
+    }
+
+    @Test
+    void extract_retriesReadTimeout_thenSucceeds() {
+        buildExtractor(API_KEY);
+        server.expect(requestTo(GENERATE_URL)).andRespond(request -> {
+            throw new java.net.SocketTimeoutException("Read timed out");
+        });
+        server.expect(requestTo(GENERATE_URL))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+
+        server.verify();
+        assertThat(sleeps).containsExactly(1_000L);
     }
 }

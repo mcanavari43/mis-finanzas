@@ -28,8 +28,9 @@ public class ReceiptExtractorConfig {
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,
             @Value("${gemini.api-key:}") String apiKey,
-            @Value("${gemini.model:" + GeminiReceiptExtractor.DEFAULT_MODEL + "}") String model) {
-        return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, model);
+            @Value("${gemini.model:" + GeminiReceiptExtractor.DEFAULT_MODEL + "}") String model,
+            @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries) {
+        return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, model, maxRetries);
     }
 
     @Bean
