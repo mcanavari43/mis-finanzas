@@ -97,6 +97,23 @@ class TransactionControllerTest {
     }
 
     @Test
+    void create_rendersConflictErrorPage_whenDatabaseRejectsTheWrite() throws Exception {
+        when(transactionService.save(any(), any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("value too long"));
+
+        mockMvc.perform(post("/transactions")
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-01")
+                        .param("concept", "Salary"))
+                .andExpect(status().isConflict())
+                .andExpect(view().name("error"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "No se pudieron guardar los datos")));
+    }
+
+    @Test
     void editForm_prefillsFormFromExistingTransaction() throws Exception {
         Category category = new Category("Farmacia", "farmacia");
         Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",

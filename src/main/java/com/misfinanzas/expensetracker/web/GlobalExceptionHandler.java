@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -19,6 +20,9 @@ import java.util.NoSuchElementException;
  * {@link IllegalArgumentException} comes from the service layer's category
  * guard (e.g. saving an expense with no category, bypassing the form's own
  * validation).
+ * {@link DataIntegrityViolationException} comes from a write the database
+ * rejects (constraint or column-size violation) that slipped past form
+ * validation; it maps to 409 with a generic message rather than a 500.
  */
 @ControllerAdvice
 public class GlobalExceptionHandler {
@@ -38,6 +42,15 @@ public class GlobalExceptionHandler {
     public String handleBadRequest(IllegalArgumentException ex, Model model) {
         log.warn("Bad request: {}", ex.getMessage());
         model.addAttribute("errorMessageKey", "error.badRequest");
+        return "error";
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public String handleDataIntegrityViolation(DataIntegrityViolationException ex, Model model) {
+        // Most specific cause only: the full message can echo submitted values.
+        log.warn("Rejected write due to data integrity violation: {}", ex.getMostSpecificCause().getClass().getName());
+        model.addAttribute("errorMessageKey", "error.dataIntegrity");
         return "error";
     }
 }
