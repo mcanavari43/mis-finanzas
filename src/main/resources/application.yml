@@ -72,3 +72,7 @@ gemini:
   max-retries: ${GEMINI_MAX_RETRIES:1}
   # No new attempt starts after this long, bounding the upload wait.
   retry-window: ${GEMINI_RETRY_WINDOW:25s}
+  # Reasoning effort: minimal | low | medium | high | off. Gemini 3+ models get
+  # thinkingConfig.thinkingLevel (MINIMAL is raised to LOW where unsupported, e.g.
+  # 3.8/3.7 Flash); Gemini 2.x get an equivalent thinkingBudget.
+  thinking-level: ${GEMINI_THINKING_LEVEL:low}

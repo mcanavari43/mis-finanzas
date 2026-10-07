@@ -50,7 +50,7 @@ class GeminiReceiptExtractorTest {
     /** Single-model chain retried up to three times: the plain backoff path. */
     private void buildExtractor(String apiKey) {
         buildExtractor(apiKey, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL, List.of(),
-                3, Duration.ofSeconds(60)));
+                3, Duration.ofSeconds(60), "low"));
     }
 
     private void buildExtractor(String apiKey, GeminiReceiptExtractor.Options options) {
@@ -307,7 +307,8 @@ class GeminiReceiptExtractorTest {
 
     private void buildChainExtractor(int maxRetries, Duration window) {
         buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL,
-                List.of("gemini-3.5-flash", " gemini-3.7-flash ", "", "gemini-3.8-flash"), maxRetries, window));
+                List.of("gemini-3.5-flash", " gemini-3.7-flash ", "", "gemini-3.8-flash"), maxRetries, window,
+                "low"));
     }
 
     @Test
@@ -393,10 +394,74 @@ class GeminiReceiptExtractorTest {
     void options_chainPutsPrimaryFirstAndDropsBlanksAndDuplicates() {
         GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(" gemini-3.8-flash",
                 GeminiReceiptExtractor.parseModelList("gemini-3.5-flash, ,gemini-3.8-flash,gemini-3.7-flash"),
-                1, Duration.ofSeconds(25));
+                1, Duration.ofSeconds(25), "low");
 
         assertThat(options.chain()).containsExactly("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash");
         assertThat(GeminiReceiptExtractor.Options.defaults().chain())
                 .containsExactly("gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.7-flash");
+    }
+
+    // ---------- Thinking control ----------
+
+    @Test
+    void extract_sendsThinkingLevelPerModel_raisingMinimalWhereUnsupported() {
+        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL,
+                List.of("gemini-3.5-flash"), 0, Duration.ofSeconds(25), "minimal"));
+        server.expect(requestTo(GENERATE_URL))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingBudget").doesNotExist())
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo(FALLBACK_URL))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("MINIMAL"))
+                .andExpect(jsonPath("$.generationConfig.responseMimeType").value("application/json"))
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void extract_sendsThinkingBudgetInsteadOfLevel_toGemini2Models() {
+        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options("gemini-2.5-flash", List.of(), 0,
+                Duration.ofSeconds(25), "minimal"));
+        server.expect(requestTo(
+                        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingBudget").value(0))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").doesNotExist())
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void extract_omitsThinkingConfig_whenTurnedOff() {
+        buildExtractor(API_KEY, new GeminiReceiptExtractor.Options(GeminiReceiptExtractor.DEFAULT_MODEL, List.of(),
+                0, Duration.ofSeconds(25), "off"));
+        server.expect(requestTo(GENERATE_URL))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig").doesNotExist())
+                .andRespond(withSuccess(candidateResponse(GOOD_PAYLOAD, "STOP"), MediaType.APPLICATION_JSON));
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isTrue();
+        server.verify();
+    }
+
+    @Test
+    void thinkingConfig_mapsLevelsPerModelFamily() {
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.8-flash", "low"))
+                .isEqualTo(java.util.Map.of("thinkingLevel", "LOW"));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.7-flash", "MINIMAL"))
+                .isEqualTo(java.util.Map.of("thinkingLevel", "LOW"));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.6-flash", "minimal"))
+                .isEqualTo(java.util.Map.of("thinkingLevel", "MINIMAL"));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.5-flash", " high "))
+                .isEqualTo(java.util.Map.of("thinkingLevel", "HIGH"));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-2.5-pro", "minimal"))
+                .isEqualTo(java.util.Map.of("thinkingBudget", 128));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-2.5-flash", "medium"))
+                .isEqualTo(java.util.Map.of("thinkingBudget", 8192));
+        assertThat(GeminiReceiptExtractor.thinkingConfig("learnlm-1.5-pro", "low")).isNull();
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.8-flash", "")).isNull();
+        assertThat(GeminiReceiptExtractor.thinkingConfig("gemini-3.8-flash", "extreme")).isNull();
     }
 }

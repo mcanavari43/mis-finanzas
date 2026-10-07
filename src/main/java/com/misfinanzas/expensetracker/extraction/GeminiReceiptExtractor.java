@@ -18,7 +18,11 @@ import java.time.Duration;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -70,8 +74,23 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
     public static final int DEFAULT_MAX_RETRIES = 1;
     /** No new attempt starts after this long; {@code gemini.retry-window}. */
     public static final Duration DEFAULT_RETRY_WINDOW = Duration.ofSeconds(25);
+    /**
+     * Receipt extraction is mostly perception plus schema-constrained JSON, so
+     * little reasoning is needed; LOW is also the lowest level gemini-3.8/3.7
+     * Flash accept. Overridable via {@code gemini.thinking-level}.
+     */
+    public static final String DEFAULT_THINKING_LEVEL = "low";
     static final double READABLE_CONFIDENCE_THRESHOLD = ExtractionPayload.READABLE_CONFIDENCE_THRESHOLD;
     private static final String FINISH_REASON_STOP = "STOP";
+
+    private static final Pattern MODEL_VERSION = Pattern.compile("^gemini-(\\d+)(?:\\.(\\d+))?-.*");
+    private static final Set<String> THINKING_LEVELS = Set.of("minimal", "low", "medium", "high");
+    /**
+     * Gemini 3+ models whose thinkingLevel does not accept MINIMAL (per the
+     * thinking guide's supported-levels table); MINIMAL is raised to LOW.
+     */
+    private static final List<String> NO_MINIMAL_PREFIXES = List.of(
+            "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-pro", "gemini-3.1-pro");
 
     static final long FALLBACK_PAUSE_MILLIS = 300;
     static final long BASE_BACKOFF_MILLIS = 1_000;
@@ -97,12 +116,14 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
      * @param fallbackModels models tried in order after the primary fails transiently
      * @param maxRetries extra passes over the whole chain once every model failed
      * @param retryWindow no new attempt starts once this much time has elapsed
+     * @param thinkingLevel minimal, low, medium or high; blank or "off" omits the thinking config
      */
-    public record Options(String model, List<String> fallbackModels, int maxRetries, Duration retryWindow) {
+    public record Options(String model, List<String> fallbackModels, int maxRetries, Duration retryWindow,
+                          String thinkingLevel) {
 
         public static Options defaults() {
             return new Options(DEFAULT_MODEL, parseModelList(DEFAULT_FALLBACK_MODELS), DEFAULT_MAX_RETRIES,
-                    DEFAULT_RETRY_WINDOW);
+                    DEFAULT_RETRY_WINDOW, DEFAULT_THINKING_LEVEL);
         }
 
         /** Primary first, then fallbacks; blanks and duplicates removed. */
@@ -140,6 +161,7 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
     private final List<String> models;
     private final int maxRetries;
     private final long retryWindowMillis;
+    private final String thinkingLevel;
     private final boolean apiKeyConfigured;
     private final Sleeper sleeper;
     private final DoubleSupplier jitter;
@@ -164,6 +186,7 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
         this.models = options.chain();
         this.maxRetries = Math.max(0, options.maxRetries());
         this.retryWindowMillis = options.retryWindow().toMillis();
+        this.thinkingLevel = options.thinkingLevel();
         this.sleeper = sleeper;
         this.jitter = jitter;
         this.clockMillis = clockMillis;
@@ -326,9 +349,54 @@ public class GeminiReceiptExtractor implements ReceiptExtractor {
                                         "mime_type", mediaType,
                                         "data", base64Image)),
                                 Map.of("text", ExtractionPayload.prompt(knownCategories))))),
-                "generationConfig", Map.of(
-                        "responseMimeType", "application/json",
-                        "responseJsonSchema", RESPONSE_SCHEMA));
+                "generationConfig", generationConfig(model));
+    }
+
+    /**
+     * The thinking control each model family accepts: Gemini 3+ takes
+     * {@code thinkingLevel} (sending it to earlier models is an error), Gemini
+     * 2.x takes an integer {@code thinkingBudget}. Unknown families, or a
+     * blank/"off"/unknown level, get no thinking config (model default).
+     */
+    static Map<String, Object> thinkingConfig(String model, String level) {
+        String normalized = level == null ? "" : level.trim().toLowerCase(Locale.ROOT);
+        if (!THINKING_LEVELS.contains(normalized)) {
+            return null;
+        }
+        Matcher version = MODEL_VERSION.matcher(model);
+        if (!version.matches()) {
+            return null;
+        }
+        int major = Integer.parseInt(version.group(1));
+        if (major >= 3) {
+            if ("minimal".equals(normalized) && NO_MINIMAL_PREFIXES.stream().anyMatch(model::startsWith)) {
+                normalized = "low";
+            }
+            return Map.of("thinkingLevel", normalized.toUpperCase(Locale.ROOT));
+        }
+        if (major == 2) {
+            boolean pro = model.contains("-pro");
+            int budget = switch (normalized) {
+                // Pro cannot turn thinking off; its smallest budget is 128.
+                case "minimal" -> pro ? 128 : 0;
+                case "low" -> 1024;
+                case "medium" -> 8192;
+                default -> 24576;
+            };
+            return Map.of("thinkingBudget", budget);
+        }
+        return null;
+    }
+
+    private Map<String, Object> generationConfig(String model) {
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("responseMimeType", "application/json");
+        config.put("responseJsonSchema", RESPONSE_SCHEMA);
+        Map<String, Object> thinking = thinkingConfig(model, thinkingLevel);
+        if (thinking != null) {
+            config.put("thinkingConfig", thinking);
+        }
+        return config;
     }
 
     private ExtractionPayload parsePayload(GenerateContentResponse response) {

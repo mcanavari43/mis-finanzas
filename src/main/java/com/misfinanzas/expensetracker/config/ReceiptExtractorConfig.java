@@ -33,10 +33,12 @@ public class ReceiptExtractorConfig {
             @Value("${gemini.fallback-models:" + GeminiReceiptExtractor.DEFAULT_FALLBACK_MODELS + "}")
             String fallbackModels,
             @Value("${gemini.max-retries:" + GeminiReceiptExtractor.DEFAULT_MAX_RETRIES + "}") int maxRetries,
-            @Value("${gemini.retry-window:25s}") String retryWindow) {
+            @Value("${gemini.retry-window:25s}") String retryWindow,
+            @Value("${gemini.thinking-level:" + GeminiReceiptExtractor.DEFAULT_THINKING_LEVEL + "}")
+            String thinkingLevel) {
         GeminiReceiptExtractor.Options options = new GeminiReceiptExtractor.Options(model,
                 GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
-                DurationStyle.detectAndParse(retryWindow));
+                DurationStyle.detectAndParse(retryWindow), thinkingLevel);
         return new GeminiReceiptExtractor(restClientBuilder, objectMapper, apiKey, options);
     }
 
