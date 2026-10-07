@@ -60,6 +60,6 @@ class PwaAssetsIntegrationTest {
                         containsString("name=\"apple-mobile-web-app-status-bar-style\""),
                         containsString("name=\"apple-mobile-web-app-title\""),
                         containsString("name=\"theme-color\""),
-                        containsString("capture=\"environment\""))));
+                        containsString("accept=\"image/jpeg,image/png,image/gif,image/webp\""))));
     }
 }

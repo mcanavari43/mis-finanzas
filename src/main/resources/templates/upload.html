@@ -22,7 +22,7 @@
             <span class="dropzone-file" data-file-name aria-live="polite"></span>
         </label>
         <input id="photo" class="file-input" type="file" name="photo"
-               accept="image/jpeg,image/png,image/gif,image/webp" capture="environment" required/>
+               accept="image/jpeg,image/png,image/gif,image/webp" required/>
         <div class="form-actions">
             <button class="button button-primary" type="submit" th:text="#{upload.submit}">Extract</button>
             <a class="button button-ghost" th:href="@{/transactions/new(type='EXPENSE')}"
