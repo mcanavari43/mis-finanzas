@@ -71,7 +71,7 @@ public class TransactionController {
             return "confirm";
         }
         transactionService.save(form.getType(), toCommand(form));
-        log.info("Transaction saved: type={} concept={}", form.getType(), form.getConcept());
+        log.info("Transaction saved: type={} concept={}", form.getType(), LogSanitizer.clean(form.getConcept()));
         return "redirect:" + LedgerRange.ofMonth(YearMonth.from(form.getDate())).toUri();
     }
 
@@ -125,7 +125,8 @@ public class TransactionController {
                        Model model) {
         LedgerRange range = LedgerRange.resolve(period, from, to, clock);
         if (range.noticeKey() != null) {
-            log.warn("Rejected ledger range from={} to={}, showing the current month", from, to);
+            log.warn("Rejected ledger range from={} to={}, showing the current month", LogSanitizer.clean(from),
+                    LogSanitizer.clean(to));
         }
         model.addAttribute("range", range);
         model.addAttribute("rangeNotice", range.noticeKey());

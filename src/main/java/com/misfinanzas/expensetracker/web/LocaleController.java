@@ -71,7 +71,7 @@ public class LocaleController {
         }
         String target = toSameOriginPath(referer, request);
         if (target == null) {
-            log.warn("Rejected unsafe locale-switch redirect target: {}", referer);
+            log.warn("Rejected unsafe locale-switch redirect target: {}", LogSanitizer.clean(referer));
             return DEFAULT_REDIRECT;
         }
         return target;

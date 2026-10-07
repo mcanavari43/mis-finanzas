@@ -50,7 +50,8 @@ public class DashboardController {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
         String selectedCurrency = resolveCurrency(currency, currencies);
-        log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", period, currency,
+        log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", LogSanitizer.clean(period),
+                LogSanitizer.clean(currency),
                 resolved.from(), resolved.to(), selectedCurrency);
         List<TransactionService.CategoryBreakdown> breakdown =
                 transactionService.categoryBreakdown(resolved.from(), resolved.to(), selectedCurrency);

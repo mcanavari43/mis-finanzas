@@ -35,7 +35,7 @@ public class SameOriginWriteFilter extends OncePerRequestFilter {
             if (!OriginValidator.isSameOrigin(origin, request.getScheme(), request.getServerName(),
                     request.getServerPort())) {
                 log.warn("Rejected cross-origin {} request to {} from Origin={}", request.getMethod(),
-                        request.getRequestURI(), origin);
+                        LogSanitizer.clean(request.getRequestURI()), LogSanitizer.clean(origin));
                 response.sendError(HttpServletResponse.SC_FORBIDDEN, "Cross-origin request rejected");
                 return;
             }

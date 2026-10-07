@@ -53,7 +53,8 @@ public class ReceiptController {
     @PostMapping("/upload")
     public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
         if (!isSupportedImage(photo)) {
-            log.warn("Rejected receipt upload: contentType={} empty={}", photo.getContentType(), photo.isEmpty());
+            log.warn("Rejected receipt upload: contentType={} empty={}", LogSanitizer.clean(photo.getContentType()),
+                    photo.isEmpty());
             model.addAttribute("uploadError", true);
             return "upload";
         }
@@ -103,7 +104,7 @@ public class ReceiptController {
             return "confirm";
         }
         transactionService.save(TransactionType.EXPENSE, toCommand(form));
-        log.info("Receipt confirmed and saved as expense: concept={}", form.getConcept());
+        log.info("Receipt confirmed and saved as expense: concept={}", LogSanitizer.clean(form.getConcept()));
         return "redirect:/dashboard";
     }
 
