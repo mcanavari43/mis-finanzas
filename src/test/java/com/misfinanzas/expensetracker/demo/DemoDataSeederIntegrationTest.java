@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import org.junit.jupiter.api.Test;
@@ -38,8 +39,11 @@ class DemoDataSeederIntegrationTest {
     @Autowired
     private CategoryRepository categoryRepository;
 
+    @Autowired
+    private CategoryBudgetRepository budgetRepository;
+
     @Test
-    void seedsTwelveMonths_isIdempotent_andMergesCategoryVariants() {
+    void seedsTwelveMonthsAndBudgets_isIdempotent_andMergesCategoryVariants() {
         List<Transaction> seeded = transactionRepository.findAll();
 
         Set<YearMonth> months = seeded.stream().map(tx -> YearMonth.from(tx.getDate())).collect(Collectors.toSet());
@@ -56,8 +60,14 @@ class DemoDataSeederIntegrationTest {
 
         assertThat(seeder.variantUses()).as("rows saved under a spelling variant").isPositive();
 
+        assertThat(budgetRepository.findAll()).hasSize(3);
+
         seeder.run(new DefaultApplicationArguments());
         assertThat(transactionRepository.count()).isEqualTo(seeded.size());
+        assertThat(budgetRepository.findAll()).hasSize(3)
+                .allSatisfy(b -> assertThat(b.getCurrency()).isEqualTo("EUR"))
+                .extracting(b -> b.getCategory().getNormalizedKey())
+                .containsExactlyInAnyOrderElementsOf(DemoDataSeeder.BUDGETS.keySet());
 
         Map<String, String> categoriesByKey = categoryRepository.findAll().stream()
                 .collect(Collectors.toMap(Category::getNormalizedKey, Category::getDisplayName));

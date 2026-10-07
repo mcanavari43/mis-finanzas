@@ -1,7 +1,9 @@
 package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.slf4j.Logger;
@@ -49,22 +51,35 @@ public class DemoDataSeeder implements ApplicationRunner {
     private static final String EUR = "EUR";
     private static final String USD = "USD";
 
+    /** Demo EUR monthly budgets by category normalized key. */
+    static final Map<String, BigDecimal> BUDGETS = Map.of(
+            "restaurantes", new BigDecimal("200.00"),
+            "ocio", new BigDecimal("150.00"),
+            "supermercado", new BigDecimal("400.00"));
+
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
+    private final BudgetService budgetService;
+    private final CategoryRepository categoryRepository;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private int variantUses;
 
     @Autowired
     public DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
+                          BudgetService budgetService, CategoryRepository categoryRepository,
                           PlatformTransactionManager transactionManager) {
-        this(transactionService, transactionRepository, transactionManager, Clock.systemDefaultZone());
+        this(transactionService, transactionRepository, budgetService, categoryRepository, transactionManager,
+                Clock.systemDefaultZone());
     }
 
     DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
+                   BudgetService budgetService, CategoryRepository categoryRepository,
                    PlatformTransactionManager transactionManager, Clock clock) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
+        this.budgetService = budgetService;
+        this.categoryRepository = categoryRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -74,10 +89,21 @@ public class DemoDataSeeder implements ApplicationRunner {
         long existing = transactionRepository.count();
         if (existing > 0) {
             log.info("Demo data seeding skipped: database already has {} transactions", existing);
+        } else {
+            Integer created = transactionTemplate.execute(status -> seed());
+            log.info("Demo data seeded: {} fictitious transactions over the last {} months", created, MONTHS);
+        }
+        // Independent check, so demo databases seeded before budgets existed get them too.
+        transactionTemplate.executeWithoutResult(status -> seedBudgets());
+    }
+
+    private void seedBudgets() {
+        if (!budgetService.findAll().isEmpty()) {
             return;
         }
-        Integer created = transactionTemplate.execute(status -> seed());
-        log.info("Demo data seeded: {} fictitious transactions over the last {} months", created, MONTHS);
+        BUDGETS.forEach((key, limit) -> categoryRepository.findByNormalizedKey(key)
+                .ifPresent(category -> budgetService.save(category.getId(), EUR, limit)));
+        log.info("Demo budgets seeded for {}", BUDGETS.keySet());
     }
 
     private int seed() {
