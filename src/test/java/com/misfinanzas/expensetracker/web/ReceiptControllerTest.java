@@ -60,6 +60,20 @@ class ReceiptControllerTest {
     }
 
     @Test
+    void getUpload_rendersAccessibleLoadingOverlayWithLocalizedMessages() throws Exception {
+        mockMvc.perform(get("/upload"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("data-loading-form aria-busy=\"false\""),
+                        org.hamcrest.Matchers.containsString("data-loading-button"),
+                        org.hamcrest.Matchers.containsString("data-loading-overlay hidden"),
+                        org.hamcrest.Matchers.containsString("role=\"status\" aria-live=\"polite\""),
+                        org.hamcrest.Matchers.containsString("data-message=\"Leyendo tu recibo…\""),
+                        org.hamcrest.Matchers.containsString(
+                                "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""))));
+    }
+
+    @Test
     void postUpload_prefillsConfirmForm_whenExtractionSucceeds() throws Exception {
         when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
         ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),

@@ -25,6 +25,65 @@
         }
     });
 
+    // Loading state for the receipt upload: extraction can take 5-15s, so
+    // block double submits and show a progress overlay that announces itself.
+    var SLOW_MESSAGE_DELAY_MS = 5000;
+    var slowMessageTimer = null;
+
+    function setLoading(form, loading) {
+        var button = form.querySelector('[data-loading-button]');
+        var overlay = form.querySelector('[data-loading-overlay]');
+        var message = form.querySelector('[data-loading-message]');
+        form.setAttribute('aria-busy', loading ? 'true' : 'false');
+        if (button) {
+            button.disabled = loading;
+            button.classList.toggle('is-loading', loading);
+        }
+        if (overlay) {
+            overlay.hidden = !loading;
+        }
+        window.clearTimeout(slowMessageTimer);
+        slowMessageTimer = null;
+        if (!message) {
+            return;
+        }
+        if (!loading) {
+            message.textContent = '';
+            return;
+        }
+        // Set the text after unhiding so the live region announces it.
+        message.textContent = message.getAttribute('data-message') || '';
+        slowMessageTimer = window.setTimeout(function () {
+            message.textContent = message.getAttribute('data-slow-message') || message.textContent;
+        }, SLOW_MESSAGE_DELAY_MS);
+    }
+
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (event.defaultPrevented || !form.hasAttribute || !form.hasAttribute('data-loading-form')) {
+            return;
+        }
+        // "submit" only fires after native validation passed; still require a file.
+        var file = form.querySelector('input[type="file"]');
+        if (file && (!file.files || file.files.length === 0)) {
+            return;
+        }
+        if (form.getAttribute('aria-busy') === 'true') {
+            event.preventDefault();
+            return;
+        }
+        setLoading(form, true);
+    });
+
+    // Back/forward cache (iPhone Safari) restores the page as it was left:
+    // reset any upload form so the overlay is not stuck.
+    window.addEventListener('pageshow', function () {
+        var forms = document.querySelectorAll('[data-loading-form]');
+        for (var i = 0; i < forms.length; i++) {
+            setLoading(forms[i], false);
+        }
+    });
+
     // Doughnut chart for the dashboard category breakdown. Colors come from
     // the CSS custom properties so the chart follows light/dark mode.
     function cssVar(name) {

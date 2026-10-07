@@ -14,7 +14,8 @@
         The file must be a JPEG, PNG, GIF or WebP image.
     </p>
 
-    <form class="card form" action="/upload" method="post" enctype="multipart/form-data">
+    <form class="card form form-loadable" action="/upload" method="post" enctype="multipart/form-data"
+          data-loading-form aria-busy="false">
         <label class="dropzone" for="photo">
             <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
             <span class="dropzone-title" th:text="#{upload.selectPhoto}">Receipt photo</span>
@@ -24,9 +25,18 @@
         <input id="photo" class="file-input" type="file" name="photo"
                accept="image/jpeg,image/png,image/gif,image/webp" required/>
         <div class="form-actions">
-            <button class="button button-primary" type="submit" th:text="#{upload.submit}">Extract</button>
+            <button class="button button-primary" type="submit" data-loading-button>
+                <span class="spinner spinner-inline" aria-hidden="true"></span>
+                <span th:text="#{upload.submit}">Extract</span>
+            </button>
             <a class="button button-ghost" th:href="@{/transactions/new(type='EXPENSE')}"
                th:text="#{upload.manualEntry}">Enter manually</a>
+        </div>
+        <!-- Shown by app.js while the receipt is being extracted (can take 5-15s with retries). -->
+        <div class="loading-overlay" data-loading-overlay hidden>
+            <span class="spinner spinner-large" aria-hidden="true"></span>
+            <p class="loading-message" role="status" aria-live="polite" data-loading-message
+               th:data-message="#{upload.loading}" th:data-slow-message="#{upload.loadingSlow}"></p>
         </div>
     </form>
 </main>
