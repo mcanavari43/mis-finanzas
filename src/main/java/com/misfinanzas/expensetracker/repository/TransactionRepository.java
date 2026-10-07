@@ -19,6 +19,26 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     List<Transaction> findAllByOrderByDateDescIdDesc();
 
     /**
+     * Ledger rows within a date range (inclusive), newest first; same-day
+     * rows ordered by id so the most recently entered one comes first.
+     */
+    List<Transaction> findByDateBetweenOrderByDateDescIdDesc(LocalDate from, LocalDate to);
+
+    /**
+     * Per currency and type totals and row counts within a date range. Backs
+     * the ledger summary strip; amounts are never summed across currencies.
+     */
+    @Query("""
+            SELECT t.currency AS currency, t.type AS type,
+                   COALESCE(SUM(t.amount), 0) AS total, COUNT(t) AS count
+            FROM Transaction t
+            WHERE t.date BETWEEN :from AND :to
+            GROUP BY t.currency, t.type
+            """)
+    List<CurrencyTypeTotal> sumByCurrencyAndTypeInPeriod(@Param("from") LocalDate from,
+                                                         @Param("to") LocalDate to);
+
+    /**
      * Total amount for a given type (EXPENSE or INCOME) and currency within a
      * date range, inclusive on both ends. Backs the dashboard's period
      * income/expense totals. Scoped to a single currency because amounts are
@@ -70,6 +90,16 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             """)
     List<String> findCurrenciesByPeriod(@Param("from") LocalDate from,
                                         @Param("to") LocalDate to);
+
+    interface CurrencyTypeTotal {
+        String getCurrency();
+
+        TransactionType getType();
+
+        BigDecimal getTotal();
+
+        Long getCount();
+    }
 
     interface CategoryTotal {
         Long getCategoryId();

@@ -60,7 +60,7 @@ class TransactionControllerTest {
                         .param("date", "2026-06-01")
                         .param("concept", "Salary"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/transactions"));
+                .andExpect(redirectedUrl("/transactions?period=2026-06"));
 
         verify(transactionService).save(eq(TransactionType.INCOME), eq(new TransactionCommand(
                 new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null)));
@@ -228,19 +228,19 @@ class TransactionControllerTest {
 
     @Test
     void list_rendersEmptyStateMessage_whenNoTransactions() throws Exception {
-        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of());
+        when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of());
 
         mockMvc.perform(get("/transactions"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("ledger"))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Todavía no hay movimientos.")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay movimientos en este período.")));
     }
 
     @Test
     void list_rendersLedgerView_withAllTransactions() throws Exception {
         Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"), "EUR",
                 LocalDate.of(2026, 6, 10), "Mercadona", new Category("Supermercado", "supermercado"));
-        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of(transaction));
+        when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of(transaction));
 
         mockMvc.perform(get("/transactions"))
                 .andExpect(status().isOk())

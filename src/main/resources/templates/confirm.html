@@ -68,9 +68,19 @@
             <span id="category-error" class="fieldError" th:if="${#fields.hasErrors('category')}"
                   th:errors="*{category}">Category error</span>
         </div>
+        <!-- Ledger range to return to after saving (re-validated server side). -->
+        <th:block th:if="${returnRange != null}">
+            <th:block th:if="${returnRange.custom()}">
+                <input type="hidden" name="from" th:value="${returnRange.from()}"/>
+                <input type="hidden" name="to" th:value="${returnRange.to()}"/>
+            </th:block>
+            <input type="hidden" name="period" th:unless="${returnRange.custom()}"
+                   th:value="${returnRange.month()}"/>
+        </th:block>
         <div class="form-actions">
             <button class="button button-primary" type="submit" th:text="#{confirm.submit}">Save</button>
-            <a class="button button-ghost" th:href="@{/transactions}" th:text="#{common.cancel}">Cancel</a>
+            <a class="button button-ghost" th:href="@{${cancelUrl != null ? cancelUrl : '/transactions'}}"
+               th:text="#{common.cancel}">Cancel</a>
         </div>
     </form>
 </main>

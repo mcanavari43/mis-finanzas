@@ -11,7 +11,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.IntStream;
 
@@ -58,6 +60,37 @@ public class TransactionService {
         transactionRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
         transactionRepository.deleteById(id);
+    }
+
+    /** Ledger rows within a date range, newest first (filtered and sorted by the database). */
+    public List<Transaction> transactionsInPeriod(LocalDate from, LocalDate to) {
+        return transactionRepository.findByDateBetweenOrderByDateDescIdDesc(from, to);
+    }
+
+    /**
+     * Income, expense and row count per currency for a date range, one entry
+     * per currency present (never mixed), most used first and ties broken
+     * alphabetically, like the dashboard's currency selector.
+     */
+    public List<CurrencySummary> ledgerSummary(LocalDate from, LocalDate to) {
+        Map<String, CurrencySummary> byCurrency = new LinkedHashMap<>();
+        List<TransactionRepository.CurrencyTypeTotal> rows =
+                transactionRepository.sumByCurrencyAndTypeInPeriod(from, to);
+        for (TransactionRepository.CurrencyTypeTotal row : rows) {
+            CurrencySummary current = byCurrency.getOrDefault(row.getCurrency(),
+                    new CurrencySummary(row.getCurrency(), BigDecimal.ZERO, BigDecimal.ZERO, 0));
+            BigDecimal total = row.getTotal() != null ? row.getTotal() : BigDecimal.ZERO;
+            long count = row.getCount() != null ? row.getCount() : 0;
+            byCurrency.put(row.getCurrency(), row.getType() == TransactionType.INCOME
+                    ? new CurrencySummary(current.currency(), current.income().add(total), current.expense(),
+                    current.count() + count)
+                    : new CurrencySummary(current.currency(), current.income(), current.expense().add(total),
+                    current.count() + count));
+        }
+        return byCurrency.values().stream()
+                .sorted(Comparator.comparingLong(CurrencySummary::count).reversed()
+                        .thenComparing(CurrencySummary::currency))
+                .toList();
     }
 
     public BigDecimal incomeTotal(LocalDate from, LocalDate to, String currency) {
@@ -142,6 +175,10 @@ public class TransactionService {
     }
 
     public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage) {
+    }
+
+    /** One currency's figures for the ledger summary strip. */
+    public record CurrencySummary(String currency, BigDecimal income, BigDecimal expense, long count) {
     }
 
     private Category resolveCategory(TransactionType type, String categoryName) {

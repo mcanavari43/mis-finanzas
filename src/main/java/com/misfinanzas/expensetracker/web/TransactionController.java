@@ -18,21 +18,27 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.time.YearMonth;
 import java.util.NoSuchElementException;
 
 /**
  * Manual income/expense entry, edit, delete, and the ledger list (spec:
- * "Manual income entry", "Transaction Edit and Delete"). Reads (list,
- * edit-form prefill) go straight through {@link TransactionRepository}
- * since {@link TransactionService}'s public API is write-focused
- * (save/edit/delete); writes always go through the service so category
- * normalization stays centralized.
+ * "Manual income entry", "Transaction Edit and Delete"). The edit-form
+ * prefill reads straight through {@link TransactionRepository}; writes and
+ * the ledger's range queries go through {@link TransactionService}.
+ *
+ * <p>The ledger shows one range at a time (see {@link LedgerRange}): the
+ * current month by default, a {@code period} month, or a custom
+ * {@code from}/{@code to} range. Edit and delete carry that range so the
+ * user returns to the same view; a new transaction redirects to its own
+ * month so the saved row is visible.
  */
 @Controller
 @RequestMapping("/transactions")
 public class TransactionController {
 
     private static final Logger log = LoggerFactory.getLogger(TransactionController.class);
+    private static final String LEDGER = "/transactions";
 
     private final TransactionService transactionService;
     private final TransactionRepository transactionRepository;
@@ -63,46 +69,93 @@ public class TransactionController {
         }
         transactionService.save(form.getType(), toCommand(form));
         log.info("Transaction saved: type={} concept={}", form.getType(), form.getConcept());
-        return "redirect:/transactions";
+        return "redirect:" + LedgerRange.ofMonth(YearMonth.from(form.getDate())).toUri();
     }
 
     @GetMapping("/{id}/edit")
-    public String editForm(@PathVariable Long id, Model model) {
+    public String editForm(@PathVariable Long id,
+                           @RequestParam(required = false) String period,
+                           @RequestParam(required = false) String from,
+                           @RequestParam(required = false) String to,
+                           Model model) {
         Transaction transaction = transactionRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
         model.addAttribute("form", TransactionForm.fromTransaction(transaction));
-        model.addAttribute("formAction", "/transactions/" + id);
-        model.addAttribute("editing", true);
+        addEditAttributes(model, id, returnRange(period, from, to));
         return "confirm";
     }
 
     @PostMapping("/{id}")
     public String update(@PathVariable Long id, @Valid @ModelAttribute("form") TransactionForm form,
-                          BindingResult bindingResult, Model model) {
+                          BindingResult bindingResult,
+                          @RequestParam(required = false) String period,
+                          @RequestParam(required = false) String from,
+                          @RequestParam(required = false) String to,
+                          Model model) {
+        LedgerRange returnRange = returnRange(period, from, to);
         FormValidation.requireCategoryForExpense(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected transaction update (id={}) due to validation errors: {}", id,
                     bindingResult.getFieldErrors());
-            model.addAttribute("formAction", "/transactions/" + id);
-            model.addAttribute("editing", true);
+            addEditAttributes(model, id, returnRange);
             return "confirm";
         }
         transactionService.edit(id, toCommand(form));
         log.info("Transaction edited: id={}", id);
-        return "redirect:/transactions";
+        return "redirect:" + ledgerUri(returnRange);
     }
 
     @PostMapping("/{id}/delete")
-    public String delete(@PathVariable Long id) {
+    public String delete(@PathVariable Long id,
+                         @RequestParam(required = false) String period,
+                         @RequestParam(required = false) String from,
+                         @RequestParam(required = false) String to) {
         transactionService.delete(id);
         log.info("Transaction deleted: id={}", id);
-        return "redirect:/transactions";
+        return "redirect:" + ledgerUri(returnRange(period, from, to));
     }
 
     @GetMapping
-    public String list(Model model) {
-        model.addAttribute("transactions", transactionRepository.findAllByOrderByDateDescIdDesc());
+    public String list(@RequestParam(required = false) String period,
+                       @RequestParam(required = false) String from,
+                       @RequestParam(required = false) String to,
+                       Model model) {
+        LedgerRange range = LedgerRange.resolve(period, from, to);
+        if (range.noticeKey() != null) {
+            log.warn("Rejected ledger range from={} to={}, showing the current month", from, to);
+        }
+        model.addAttribute("range", range);
+        model.addAttribute("rangeNotice", range.noticeKey());
+        model.addAttribute("previousPeriod", range.previousMonth().toString());
+        model.addAttribute("nextPeriod", range.nextMonth().toString());
+        model.addAttribute("transactions", transactionService.transactionsInPeriod(range.from(), range.to()));
+        model.addAttribute("summaries", transactionService.ledgerSummary(range.from(), range.to()));
         return "ledger";
+    }
+
+    /**
+     * The ledger range to return to after an edit or delete, or {@code null}
+     * when none was carried or it was invalid (then the plain ledger is used).
+     */
+    private static LedgerRange returnRange(String period, String from, String to) {
+        boolean carried = (period != null && !period.isBlank()) || (from != null && !from.isBlank())
+                || (to != null && !to.isBlank());
+        if (!carried) {
+            return null;
+        }
+        LedgerRange range = LedgerRange.resolve(period, from, to);
+        return range.noticeKey() == null ? range : null;
+    }
+
+    private static String ledgerUri(LedgerRange range) {
+        return range != null ? range.toUri() : LEDGER;
+    }
+
+    private static void addEditAttributes(Model model, Long id, LedgerRange returnRange) {
+        model.addAttribute("formAction", "/transactions/" + id);
+        model.addAttribute("editing", true);
+        model.addAttribute("returnRange", returnRange);
+        model.addAttribute("cancelUrl", ledgerUri(returnRange));
     }
 
     private TransactionCommand toCommand(TransactionForm form) {

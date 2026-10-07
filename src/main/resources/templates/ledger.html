@@ -9,8 +9,68 @@
 <main id="main" class="page">
     <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
 
+    <p class="notice notice-warning" role="status" th:if="${rangeNotice != null}" th:text="#{${rangeNotice}}">
+        Invalid range.
+    </p>
+
+    <!-- Month navigation, same markup and styles as the dashboard. -->
+    <div class="period-bar" th:unless="${range.custom()}">
+        <a class="icon-button" th:href="@{/transactions(period=${previousPeriod})}"
+           th:aria-label="#{dashboard.previousMonth}" th:title="#{dashboard.previousMonth}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+        </a>
+        <span class="period-label period-picker" th:text="${#temporals.format(range.from(), 'MMMM yyyy')}">June 2026</span>
+        <a class="icon-button" th:href="@{/transactions(period=${nextPeriod})}"
+           th:aria-label="#{dashboard.nextMonth}" th:title="#{dashboard.nextMonth}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+        </a>
+    </div>
+    <div class="period-bar range-bar" th:if="${range.custom()}">
+        <span class="period-label range-label"
+              th:text="#{ledger.range.label(${#temporals.format(range.from(), 'd MMM yyyy')}, ${#temporals.format(range.to(), 'd MMM yyyy')})}">
+            1 Jun 2026 - 30 Jun 2026</span>
+        <a class="button button-ghost button-small" th:href="@{/transactions}" th:text="#{ledger.range.clear}">
+            Current month</a>
+    </div>
+
+    <details class="range-picker" th:open="${range.custom()}">
+        <summary th:text="#{ledger.range.custom}">Custom range</summary>
+        <form class="range-form" th:action="@{/transactions}" method="get">
+            <div class="field">
+                <label class="field-label" for="range-from" th:text="#{ledger.range.from}">From</label>
+                <input id="range-from" class="input" type="date" name="from" required
+                       th:value="${range.from()}"/>
+            </div>
+            <div class="field">
+                <label class="field-label" for="range-to" th:text="#{ledger.range.to}">To</label>
+                <input id="range-to" class="input" type="date" name="to" required th:value="${range.to()}"/>
+            </div>
+            <button class="button button-secondary" type="submit" th:text="#{dashboard.periodApply}">Apply</button>
+        </form>
+    </details>
+
+    <section class="ledger-summary" th:unless="${summaries.isEmpty()}" th:aria-label="#{ledger.summary}">
+        <div class="card summary-row" th:each="s : ${summaries}">
+            <span class="summary-currency" th:text="${s.currency()}">EUR</span>
+            <span class="summary-item">
+                <span class="summary-label" th:text="#{dashboard.income}">Income</span>
+                <span class="amount amount-income"
+                      th:text="${#numbers.formatDecimal(s.income(), 1, 'DEFAULT', 2, 'DEFAULT')}">0,00</span>
+            </span>
+            <span class="summary-item">
+                <span class="summary-label" th:text="#{dashboard.expense}">Expense</span>
+                <span class="amount amount-expense"
+                      th:text="${#numbers.formatDecimal(s.expense(), 1, 'DEFAULT', 2, 'DEFAULT')}">0,00</span>
+            </span>
+            <span class="summary-item">
+                <span class="summary-label" th:text="#{ledger.count}">Transactions</span>
+                <span class="amount" th:text="${s.count()}">0</span>
+            </span>
+        </div>
+    </section>
+
     <section class="card empty-state" th:if="${transactions.isEmpty()}">
-        <p th:text="#{ledger.empty}">No transactions yet.</p>
+        <p th:text="#{ledger.empty}">No transactions in this period.</p>
         <div class="actions">
             <a class="button button-primary" th:href="@{/upload}" th:text="#{nav.upload}">Upload receipt</a>
             <a class="button button-secondary" th:href="@{/transactions/new(type='EXPENSE')}"
@@ -41,10 +101,18 @@
                     <span class="currency" th:text="${tx.currency}">EUR</span>
                 </p>
                 <div class="ledger-actions">
-                    <a class="button button-ghost button-small" th:href="@{/transactions/{id}/edit(id=${tx.id})}"
+                    <a class="button button-ghost button-small"
+                       th:href="${range.custom()}
+                            ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})}
+                            : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})}"
                        th:text="#{ledger.edit}">Edit</a>
                     <form th:action="@{/transactions/{id}/delete(id=${tx.id})}" method="post"
                           th:attr="data-confirm=#{ledger.deleteConfirm}">
+                        <th:block th:if="${range.custom()}">
+                            <input type="hidden" name="from" th:value="${range.from()}"/>
+                            <input type="hidden" name="to" th:value="${range.to()}"/>
+                        </th:block>
+                        <input type="hidden" name="period" th:unless="${range.custom()}" th:value="${range.month()}"/>
                         <button class="button button-danger-ghost button-small" type="submit"
                                 th:text="#{ledger.delete}">Delete</button>
                     </form>

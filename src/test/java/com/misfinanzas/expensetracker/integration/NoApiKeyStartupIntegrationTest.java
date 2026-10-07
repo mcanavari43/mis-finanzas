@@ -59,7 +59,7 @@ class NoApiKeyStartupIntegrationTest {
                         .param("concept", "Bakery")
                         .param("category", "Food"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/transactions"));
+                .andExpect(redirectedUrl("/transactions?period=2026-06"));
 
         assertThat(transactionRepository.findAll()).hasSize(1);
         mockMvc.perform(get("/transactions")).andExpect(status().isOk());
