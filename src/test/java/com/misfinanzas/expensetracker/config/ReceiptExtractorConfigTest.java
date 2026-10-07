@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.extraction.ClaudeReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.OpenAiCompatibleReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -24,14 +25,26 @@ class ReceiptExtractorConfigTest {
             .withUserConfiguration(ReceiptExtractorConfig.class)
             .withBean(RestClient.Builder.class, RestClient::builder)
             .withBean(ObjectMapper.class, ObjectMapper::new)
-            .withPropertyValues("gemini.api-key=", "anthropic.api-key=");
+            .withPropertyValues("gemini.api-key=", "anthropic.api-key=", "openrouter.api-key=");
 
     @Test
-    void geminiIsTheDefaultProvider_whenPropertyIsAbsent() {
+    void openRouterIsTheDefaultProvider_whenPropertyIsAbsent() {
         contextRunner.run(context -> {
             assertThat(context).hasSingleBean(ReceiptExtractor.class);
-            assertThat(context.getBean(ReceiptExtractor.class)).isInstanceOf(GeminiReceiptExtractor.class);
+            assertThat(context.getBean(ReceiptExtractor.class)).isInstanceOf(OpenAiCompatibleReceiptExtractor.class);
         });
+    }
+
+    @Test
+    void openRouterProvider_selectsOpenAiCompatibleAdapter_withCustomSettings() {
+        contextRunner.withPropertyValues("receipt.extractor.provider=openrouter",
+                        "openrouter.base-url=http://localhost:11434/v1/", "openrouter.model=llava",
+                        "openrouter.fallback-models=", "openrouter.read-timeout=60s")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(ReceiptExtractor.class);
+                    assertThat(context.getBean(ReceiptExtractor.class))
+                            .isInstanceOf(OpenAiCompatibleReceiptExtractor.class);
+                });
     }
 
     @Test
@@ -52,14 +65,14 @@ class ReceiptExtractorConfigTest {
 
     @Test
     void geminiBean_isBuiltWithCustomTimeouts() {
-        contextRunner.withPropertyValues("gemini.read-timeout=750ms", "gemini.connect-timeout=2s",
-                        "gemini.retry-window=10s", "gemini.fallback-models=")
+        contextRunner.withPropertyValues("receipt.extractor.provider=gemini", "gemini.read-timeout=750ms",
+                        "gemini.connect-timeout=2s", "gemini.retry-window=10s", "gemini.fallback-models=")
                 .run(context -> assertThat(context.getBean(ReceiptExtractor.class))
                         .isInstanceOf(GeminiReceiptExtractor.class));
     }
 
     @Test
-    void geminiRequestFactory_failsFastWhenServerIsSlowerThanReadTimeout() throws Exception {
+    void timeoutRequestFactory_failsFastWhenServerIsSlowerThanReadTimeout() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/slow", exchange -> {
             try {
@@ -74,7 +87,7 @@ class ReceiptExtractorConfigTest {
         server.start();
         try {
             RestClient client = RestClient.builder()
-                    .requestFactory(ReceiptExtractorConfig.geminiRequestFactory(
+                    .requestFactory(ReceiptExtractorConfig.timeoutRequestFactory(
                             Duration.ofSeconds(1), Duration.ofMillis(300)))
                     .build();
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/slow";

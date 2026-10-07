@@ -25,3 +25,5 @@ anthropic:
   api-key: ""
 gemini:
   api-key: ""
+openrouter:
+  api-key: ""

@@ -54,10 +54,11 @@ anthropic:
   api-key: ${ANTHROPIC_API_KEY:}
   model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
 
-# Receipt vision provider: gemini (default) | claude.
+# Receipt vision provider: openrouter (default; any OpenAI-compatible API) |
+# gemini | claude.
 receipt:
   extractor:
-    provider: ${RECEIPT_EXTRACTOR_PROVIDER:gemini}
+    provider: ${RECEIPT_EXTRACTOR_PROVIDER:openrouter}
 
 # Optional: when GEMINI_API_KEY is unset, receipt extraction is disabled
 # (logged at startup) and every upload falls back to the manual-entry form.
@@ -80,3 +81,18 @@ gemini:
   # a short read timeout lets an overloaded model fail fast and fall back.
   connect-timeout: ${GEMINI_CONNECT_TIMEOUT:5s}
   read-timeout: ${GEMINI_READ_TIMEOUT:20s}
+
+# OpenAI-compatible Chat Completions provider (OpenRouter by default). Point
+# base-url at http://localhost:11434/v1 (Ollama) or https://api.mistral.ai/v1
+# (Mistral) to use those instead; the key is sent only as a Bearer header.
+# Without OPENROUTER_API_KEY uploads fall back to the manual-entry form.
+openrouter:
+  base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+  api-key: ${OPENROUTER_API_KEY:}
+  # Free (":free"), image-capable models; next one tried on 429/5xx/timeout.
+  model: ${OPENROUTER_MODEL:google/gemma-4-31b-it:free}
+  fallback-models: ${OPENROUTER_FALLBACK_MODELS:thinkingmachines/inkling:free,google/gemma-4-26b-a4b-it:free}
+  max-retries: ${OPENROUTER_MAX_RETRIES:1}
+  retry-window: ${OPENROUTER_RETRY_WINDOW:25s}
+  connect-timeout: ${OPENROUTER_CONNECT_TIMEOUT:5s}
+  read-timeout: ${OPENROUTER_READ_TIMEOUT:20s}

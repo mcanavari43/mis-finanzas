@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.extraction.ClaudeReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.OpenAiCompatibleReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,8 +20,9 @@ import java.time.Duration;
 /**
  * Selects the single {@link ReceiptExtractor} adapter from
  * {@code receipt.extractor.provider} ({@code RECEIPT_EXTRACTOR_PROVIDER}):
- * {@code gemini} (default, also when the property is absent) or
- * {@code claude}. Both adapters tolerate a blank API key, so the app boots
+ * {@code openrouter} (default, also when the property is absent; any
+ * OpenAI-compatible API), {@code gemini} or {@code claude}. Every adapter
+ * tolerates a blank API key, so the app boots
  * with no keys at all and uploads fall back to manual entry.
  */
 @Configuration
@@ -29,7 +31,31 @@ public class ReceiptExtractorConfig {
     static final String PROVIDER_PROPERTY = "receipt.extractor.provider";
 
     @Bean
-    @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "gemini", matchIfMissing = true)
+    @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "openrouter", matchIfMissing = true)
+    public ReceiptExtractor openAiCompatibleReceiptExtractor(
+            RestClient.Builder restClientBuilder,
+            ObjectMapper objectMapper,
+            @Value("${openrouter.base-url:" + OpenAiCompatibleReceiptExtractor.DEFAULT_BASE_URL + "}") String baseUrl,
+            @Value("${openrouter.api-key:}") String apiKey,
+            @Value("${openrouter.model:" + OpenAiCompatibleReceiptExtractor.DEFAULT_MODEL + "}") String model,
+            @Value("${openrouter.fallback-models:" + OpenAiCompatibleReceiptExtractor.DEFAULT_FALLBACK_MODELS + "}")
+            String fallbackModels,
+            @Value("${openrouter.max-retries:" + OpenAiCompatibleReceiptExtractor.DEFAULT_MAX_RETRIES + "}")
+            int maxRetries,
+            @Value("${openrouter.retry-window:25s}") String retryWindow,
+            @Value("${openrouter.connect-timeout:5s}") String connectTimeout,
+            @Value("${openrouter.read-timeout:20s}") String readTimeout) {
+        OpenAiCompatibleReceiptExtractor.Options options = new OpenAiCompatibleReceiptExtractor.Options(baseUrl,
+                model, GeminiReceiptExtractor.parseModelList(fallbackModels), maxRetries,
+                DurationStyle.detectAndParse(retryWindow));
+        RestClient.Builder builder = restClientBuilder.clone().requestFactory(
+                timeoutRequestFactory(DurationStyle.detectAndParse(connectTimeout),
+                        DurationStyle.detectAndParse(readTimeout)));
+        return new OpenAiCompatibleReceiptExtractor(builder, objectMapper, apiKey, options);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = PROVIDER_PROPERTY, havingValue = "gemini")
     public ReceiptExtractor geminiReceiptExtractor(
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,
@@ -49,16 +75,16 @@ public class ReceiptExtractorConfig {
         // Own timeouts on a copy of the builder: the shared spring.http.client
         // settings stay the default for the Claude client.
         RestClient.Builder geminiBuilder = restClientBuilder.clone().requestFactory(
-                geminiRequestFactory(DurationStyle.detectAndParse(connectTimeout),
+                timeoutRequestFactory(DurationStyle.detectAndParse(connectTimeout),
                         DurationStyle.detectAndParse(readTimeout)));
         return new GeminiReceiptExtractor(geminiBuilder, objectMapper, apiKey, options);
     }
 
     /**
-     * Request factory with Gemini-specific timeouts. A shorter read timeout
+     * Request factory with adapter-specific timeouts. A shorter read timeout
      * makes an overloaded model fail fast so the fallback chain can move on.
      */
-    static ClientHttpRequestFactory geminiRequestFactory(Duration connectTimeout, Duration readTimeout) {
+    static ClientHttpRequestFactory timeoutRequestFactory(Duration connectTimeout, Duration readTimeout) {
         return ClientHttpRequestFactoryBuilder.detect().build(ClientHttpRequestFactorySettings.defaults()
                 .withConnectTimeout(connectTimeout)
                 .withReadTimeout(readTimeout));
