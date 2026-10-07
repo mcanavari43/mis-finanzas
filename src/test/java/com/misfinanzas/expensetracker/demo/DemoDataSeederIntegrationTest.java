@@ -1,0 +1,70 @@
+package com.misfinanzas.expensetracker.demo;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Boots the real context under the {@code demo} profile, but on an in-memory
+ * database (the property below beats application-demo.yml) so neither the
+ * demo file nor the real expenses file is touched.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:DemoDataSeederIntegrationTest;DB_CLOSE_DELAY=-1",
+        "gemini.api-key=", "anthropic.api-key="})
+@ActiveProfiles("demo")
+class DemoDataSeederIntegrationTest {
+
+    @Autowired
+    private DemoDataSeeder seeder;
+
+    @Autowired
+    private TransactionRepository transactionRepository;
+
+    @Autowired
+    private CategoryRepository categoryRepository;
+
+    @Test
+    void seedsTwelveMonths_isIdempotent_andMergesCategoryVariants() {
+        List<Transaction> seeded = transactionRepository.findAll();
+
+        Set<YearMonth> months = seeded.stream().map(tx -> YearMonth.from(tx.getDate())).collect(Collectors.toSet());
+        assertThat(months).hasSize(DemoDataSeeder.MONTHS).contains(YearMonth.now());
+        assertThat(seeded).extracting(Transaction::getCurrency).contains("EUR", "USD");
+
+        // A full past month carries salary, rent and 25-45 expenses (+ trip extras).
+        YearMonth lastMonth = YearMonth.now().minusMonths(1);
+        long lastMonthExpenses = seeded.stream()
+                .filter(tx -> YearMonth.from(tx.getDate()).equals(lastMonth))
+                .filter(tx -> tx.getType().name().equals("EXPENSE"))
+                .count();
+        assertThat(lastMonthExpenses).isBetween(25L, 50L);
+
+        assertThat(seeder.variantUses()).as("rows saved under a spelling variant").isPositive();
+
+        seeder.run(new DefaultApplicationArguments());
+        assertThat(transactionRepository.count()).isEqualTo(seeded.size());
+
+        Map<String, String> categoriesByKey = categoryRepository.findAll().stream()
+                .collect(Collectors.toMap(Category::getNormalizedKey, Category::getDisplayName));
+        assertThat(categoriesByKey).hasSize(9)
+                .containsEntry("supermercado", "Supermercado")
+                .containsEntry("restaurantes", "Restaurantes")
+                .containsKeys("transporte", "vivienda", "suministros", "ocio", "salud", "ropa", "suscripciones");
+        assertThat(categoriesByKey.values()).doesNotContainAnyElementsOf(DemoDataSeeder.CATEGORY_VARIANTS);
+    }
+}

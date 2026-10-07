@@ -1,0 +1,6 @@
+# Demo profile (--spring.profiles.active=demo): fictitious data in a SEPARATE
+# database file so the real ./data/expenses is never touched. Flyway builds
+# the schema as usual and DemoDataSeeder fills it once, when it is empty.
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/demo
