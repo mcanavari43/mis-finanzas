@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(DashboardController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, ToneCopy.class, CookieTonePreferenceResolver.class})
 class DashboardControllerTest {
 
     @Autowired
@@ -35,6 +35,9 @@ class DashboardControllerTest {
 
     @MockBean
     private TransactionService transactionService;
+
+    @MockBean
+    private com.misfinanzas.expensetracker.service.InsightsService insightsService;
 
     @Test
     void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {

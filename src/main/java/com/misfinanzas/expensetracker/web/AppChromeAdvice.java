@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -12,19 +13,22 @@ import org.springframework.web.bind.annotation.ModelAttribute;
  * Model attributes every page's chrome needs: whether this is the public
  * demo (banner), the optional repository link ({@code app.repo-url}, empty
  * means no link) and whether receipt scanning is available (otherwise the
- * scan action becomes manual entry).
+ * scan action becomes manual entry), plus the insights tone and the current
+ * page URL for the tone selector.
  */
 @ControllerAdvice
 public class AppChromeAdvice {
 
     private final Environment environment;
     private final ObjectProvider<ReceiptExtractor> receiptExtractor;
+    private final ObjectProvider<TonePreferenceResolver> toneResolver;
     private final String repoUrl;
 
     public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractor> receiptExtractor,
-                           @Value("${app.repo-url:}") String repoUrl) {
+                           ObjectProvider<TonePreferenceResolver> toneResolver, @Value("${app.repo-url:}") String repoUrl) {
         this.environment = environment;
         this.receiptExtractor = receiptExtractor;
+        this.toneResolver = toneResolver;
         this.repoUrl = repoUrl == null ? "" : repoUrl.trim();
     }
 
@@ -37,6 +41,18 @@ public class AppChromeAdvice {
     public String repoUrl() {
         // Only absolute https links are rendered.
         return repoUrl.startsWith("https://") ? repoUrl : "";
+    }
+
+    @ModelAttribute("tone")
+    public Tone tone(HttpServletRequest request) {
+        return toneResolver.getIfAvailable(CookieTonePreferenceResolver::new).resolve(request);
+    }
+
+    /** Path and query of this page, the return target of the tone selector. */
+    @ModelAttribute("currentUrl")
+    public String currentUrl(HttpServletRequest request) {
+        String query = request.getQueryString();
+        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
     }
 
     @ModelAttribute("scanEnabled")

@@ -96,5 +96,22 @@
         </a>
     </nav>
 </th:block>
+
+<!-- Insights tone selector: one same-origin POST form (works without JS) that
+     stores the tone and returns to this same page, query string included. -->
+<div class="tone-switch" role="group" th:fragment="toneSwitch" th:aria-label="#{tone.switch}">
+    <form th:action="@{/tone}" method="post">
+        <input type="hidden" name="returnTo" th:value="${currentUrl}"/>
+        <button type="submit" name="tone" value="passive" class="tone-button"
+                th:aria-label="#{tone.passive}" th:title="#{tone.passive}"
+                th:attr="aria-pressed=${tone.key() == 'passive'}">&#x1F60C;</button>
+        <button type="submit" name="tone" value="normal" class="tone-button"
+                th:aria-label="#{tone.normal}" th:title="#{tone.normal}"
+                th:attr="aria-pressed=${tone.key() == 'normal'}">&#x1F642;</button>
+        <button type="submit" name="tone" value="angry" class="tone-button"
+                th:aria-label="#{tone.angry}" th:title="#{tone.angry}"
+                th:attr="aria-pressed=${tone.key() == 'angry'}">&#x1F620;</button>
+    </form>
+</div>
 </body>
 </html>

@@ -7,7 +7,10 @@
 <body>
 <th:block th:replace="~{fragments/layout :: nav(${scanEnabled ? 'dashboard' : 'insights'})}"></th:block>
 <main id="main" class="page" th:with="cur=${selectedCurrency}">
-    <h1 class="page-title" th:text="#{insights.heading}">Monthly insights</h1>
+    <div class="page-header">
+        <h1 class="page-title" th:text="#{insights.heading}">Monthly insights</h1>
+        <th:block th:replace="~{fragments/layout :: toneSwitch}"></th:block>
+    </div>
 
     <div class="period-bar">
         <a class="icon-button" th:href="@{/insights(period=${previousPeriod},currency=${cur})}"
@@ -32,7 +35,7 @@
     <section class="card insight-card" th:unless="${insights.highlights().isEmpty()}">
         <h2 class="card-title" th:text="#{insights.highlights}">Highlights</h2>
         <ul class="insight-list">
-            <li th:each="h : ${insights.highlights()}" th:text="${#messages.msgWithParams(h.key(), h.args())}">
+            <li th:each="h : ${highlightTexts}" th:text="${h}">
                 Restaurantes: 40% above your 6-month average</li>
         </ul>
     </section>
@@ -40,7 +43,7 @@
     <section class="card insight-card" th:unless="${insights.cutBacks().isEmpty()}">
         <h2 class="card-title" th:text="#{insights.cutBack}">Where you could cut back</h2>
         <ul class="insight-list">
-            <li th:each="c : ${insights.cutBacks()}" th:text="${#messages.msgWithParams(c.key(), c.args())}">
+            <li th:each="c : ${cutBackTexts}" th:text="${c}">
                 Ocio: 35 EUR more than your 6-month average</li>
         </ul>
     </section>
@@ -53,11 +56,11 @@
         <p class="muted" th:if="${insights.budgets().isEmpty()}" th:text="#{budgets.noneForCurrency(${cur})}">
             No budgets for this currency.</p>
         <ul class="budget-progress-list" th:unless="${insights.budgets().isEmpty()}">
-            <li class="budget-progress" th:each="b : ${insights.budgets()}"
+            <li class="budget-progress" th:each="b, it : ${insights.budgets()}"
                 th:classappend="'is-' + ${#strings.toLowerCase(b.state())}">
                 <div class="budget-progress-head">
                     <span class="budget-name" th:text="${b.categoryName()}">Ocio</span>
-                    <span class="budget-state" th:text="#{${'budgets.state.' + #strings.toLowerCase(b.state())}}">OK</span>
+                    <span class="budget-state" th:text="${budgetLabels[it.index]}">OK</span>
                 </div>
                 <div class="progress" role="progressbar" aria-valuemin="0" th:aria-valuemax="100"
                      th:aria-valuenow="${b.barPercent()}"

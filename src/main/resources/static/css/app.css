@@ -1493,3 +1493,68 @@ input[type="month"]:focus {
     padding-top: 0;
     min-height: var(--topbar-height);
 }
+
+/* ---------- Insights tone selector ---------- */
+.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.tone-switch form {
+    display: inline-flex;
+    gap: 2px;
+    margin: 0;
+    padding: 3px;
+    background: var(--surface-2);
+    border-radius: var(--radius-pill);
+}
+
+.tone-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    filter: grayscale(0.6);
+    opacity: 0.7;
+}
+
+.tone-button[aria-pressed="true"] {
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    filter: none;
+    opacity: 1;
+}
+
+.insights-summary {
+    display: flex;
+    flex-direction: column;
+}
+
+.insights-summary .insights-link {
+    border-radius: var(--radius);
+}
+
+.insights-summary-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: 0 var(--space-4) var(--space-4);
+}
+
+.insight-summary-line {
+    flex: 1 1 200px;
+    color: var(--text-muted);
+}

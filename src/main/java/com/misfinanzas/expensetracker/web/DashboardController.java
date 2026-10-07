@@ -2,7 +2,9 @@ package com.misfinanzas.expensetracker.web;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
@@ -36,17 +38,26 @@ public class DashboardController {
 
     private final TransactionService transactionService;
     private final ObjectMapper objectMapper;
+    private final InsightsService insightsService;
+    private final ToneCopy toneCopy;
+    private final TonePreferenceResolver tonePreferenceResolver;
     private final Clock clock;
 
-    public DashboardController(TransactionService transactionService, ObjectMapper objectMapper, Clock clock) {
+    public DashboardController(TransactionService transactionService, ObjectMapper objectMapper,
+                               InsightsService insightsService, ToneCopy toneCopy,
+                               TonePreferenceResolver tonePreferenceResolver, Clock clock) {
         this.transactionService = transactionService;
         this.objectMapper = objectMapper;
+        this.insightsService = insightsService;
+        this.toneCopy = toneCopy;
+        this.tonePreferenceResolver = tonePreferenceResolver;
         this.clock = clock;
     }
 
     @GetMapping("/dashboard")
     public String dashboard(@RequestParam(required = false) String period,
-                            @RequestParam(required = false) String currency, Model model) {
+                            @RequestParam(required = false) String currency,
+                            HttpServletRequest request, Locale locale, Model model) {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
         String selectedCurrency = resolveCurrency(currency, currencies);
@@ -72,6 +83,7 @@ public class DashboardController {
         model.addAttribute("balance", balance(incomeTotal, expenseTotal));
         model.addAttribute("breakdown", breakdown);
         model.addAttribute("breakdownJson", toJson(breakdown));
+        model.addAttribute("insightSummary", insightSummary(month, selectedCurrency, currencies, request, locale));
         return "dashboard";
     }
 
@@ -101,6 +113,20 @@ public class DashboardController {
         BigDecimal income = incomeTotal != null ? incomeTotal : BigDecimal.ZERO;
         BigDecimal expense = expenseTotal != null ? expenseTotal : BigDecimal.ZERO;
         return income.subtract(expense);
+    }
+
+    /** The month's first insight highlight in the chosen tone, or null when there is none. */
+    private String insightSummary(YearMonth month, String currency, List<String> currencies,
+                                  HttpServletRequest request, Locale locale) {
+        if (currencies.isEmpty()) {
+            return null;
+        }
+        InsightsService.MonthlyInsights insights = insightsService.insights(month, currency);
+        if (insights == null || insights.highlights().isEmpty()) {
+            return null;
+        }
+        return toneCopy.text(insights.highlights().getFirst(), tonePreferenceResolver.resolve(request), month,
+                locale);
     }
 
     private String toJson(List<TransactionService.CategoryBreakdown> breakdown) {

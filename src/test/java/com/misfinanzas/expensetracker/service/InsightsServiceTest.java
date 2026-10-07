@@ -81,7 +81,7 @@ class InsightsServiceTest {
         assertThat(food.previousChangePercent()).isNull();
         assertThat(food.average()).isNull();
         assertThat(food.averageChangePercent()).isNull();
-        assertThat(insights.highlights()).extracting(Message::key).containsExactly("insights.highlight.topCategory");
+        assertThat(insights.highlights()).extracting(Message::type).containsExactly(Message.TOP_CATEGORY);
         assertThat(insights.cutBacks()).isEmpty();
         assertThat(insights.recurringCharges()).isEmpty();
     }
@@ -153,7 +153,7 @@ class InsightsServiceTest {
                 .extracting(InsightsService.RecurringCharge::concept)
                 .containsExactly("gimnasio", "Netflix");
         assertThat(insights.recurringTotal()).isEqualByComparingTo("42.99");
-        assertThat(insights.highlights()).extracting(Message::key).contains("insights.highlight.recurring");
+        assertThat(insights.highlights()).extracting(Message::type).contains(Message.RECURRING);
 
         assertThat(InsightsService.recurringMonthlyCost(List.of(new BigDecimal("10"), new BigDecimal("10"))))
                 .isNull();
@@ -179,7 +179,7 @@ class InsightsServiceTest {
 
         assertThat(insights.cutBacks()).extracting(m -> m.args()[0])
                 .containsExactly("Supermercado", "Restaurantes", "Ocio");
-        assertThat(insights.cutBacks().getFirst().key()).isEqualTo("insights.cut.overBudget");
+        assertThat(insights.cutBacks().getFirst().type()).isEqualTo(Message.OVER_BUDGET);
         assertThat(find(insights, "Vivienda").discretionary()).isFalse();
         assertThat(find(insights, "Ocio").discretionary()).isTrue(); // "Ócio" in config, matched by normalized key
     }

@@ -220,14 +220,14 @@ public class InsightsService {
                 .sorted(Comparator.comparingInt((CategoryInsight c) -> Math.abs(c.averageChangePercent())).reversed())
                 .limit(2)
                 .forEach(c -> highlights.add(new Message(c.averageChangePercent() > 0
-                        ? "insights.highlight.aboveAverage" : "insights.highlight.belowAverage",
-                        c.name(), Math.abs(c.averageChangePercent()))));
+                        ? Message.ABOVE_AVERAGE : Message.BELOW_AVERAGE,
+                        c.name(), c.name(), Math.abs(c.averageChangePercent()))));
         if (!recurring.isEmpty()) {
-            highlights.add(new Message("insights.highlight.recurring", recurring.size(), recurringTotal, currency));
+            highlights.add(new Message(Message.RECURRING, "", recurring.size(), recurringTotal, currency));
         }
         if (!categories.isEmpty()) {
             CategoryInsight top = categories.getFirst();
-            highlights.add(new Message("insights.highlight.topCategory", top.name(), top.sharePercent()));
+            highlights.add(new Message(Message.TOP_CATEGORY, top.name(), top.name(), top.sharePercent()));
         }
         return highlights;
     }
@@ -240,8 +240,8 @@ public class InsightsService {
                 .filter(b -> b.state() == BudgetState.OVER)
                 .limit(MAX_CUT_BACKS)
                 .forEach(b -> {
-                    cutBacks.add(new Message("insights.cut.overBudget", b.categoryName(), b.percent(), b.limit(),
-                            currency));
+                    cutBacks.add(new Message(Message.OVER_BUDGET, b.categoryName(), b.categoryName(), b.percent(),
+                            b.limit(), currency, b.spent().subtract(b.limit())));
                     listed.add(b.categoryName());
                 });
         categories.stream()
@@ -251,8 +251,8 @@ public class InsightsService {
                 .filter(c -> !listed.contains(c.name()))
                 .sorted(Comparator.comparing(CategoryInsight::averageChange).reversed())
                 .limit(Math.max(0, MAX_CUT_BACKS - cutBacks.size()))
-                .forEach(c -> cutBacks.add(new Message("insights.cut.aboveAverage", c.name(), c.averageChange(),
-                        currency, c.averageChangePercent())));
+                .forEach(c -> cutBacks.add(new Message(Message.CUT_ABOVE_AVERAGE, c.name(), c.name(),
+                        c.averageChange(), currency, c.averageChangePercent())));
         return cutBacks;
     }
 
@@ -344,7 +344,24 @@ public class InsightsService {
         }
     }
 
-    /** A localized sentence: message key plus its arguments. */
-    public record Message(String key, Object... args) {
+    /**
+     * A tone-independent insight: its type, the subject it is about (a
+     * category name, or empty) and the MessageFormat arguments. The web layer
+     * turns it into wording for the chosen tone ({@code insight.<type>.<tone>.<n>}).
+     */
+    public record Message(String type, String subject, Object... args) {
+
+        public static final String ABOVE_AVERAGE = "aboveAverage";
+        public static final String BELOW_AVERAGE = "belowAverage";
+        public static final String RECURRING = "recurring";
+        public static final String TOP_CATEGORY = "topCategory";
+        public static final String OVER_BUDGET = "overBudget";
+        public static final String CUT_ABOVE_AVERAGE = "cutAboveAverage";
+        public static final String BUDGET_WARNING = "budgetWarning";
+        public static final String BUDGET_OVER = "budgetOver";
+
+        /** Every type with tone variants in the message bundles. */
+        public static final List<String> TYPES = List.of(ABOVE_AVERAGE, BELOW_AVERAGE, RECURRING, TOP_CATEGORY,
+                OVER_BUDGET, CUT_ABOVE_AVERAGE, BUDGET_WARNING, BUDGET_OVER);
     }
 }

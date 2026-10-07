@@ -77,11 +77,16 @@
         </article>
     </section>
 
-    <a class="card insights-link" th:unless="${currencies.isEmpty()}"
-       th:href="@{/insights(period=${currentPeriod},currency=${selectedCurrency})}">
-        <span th:text="#{insights.link}">Monthly insights</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
-    </a>
+    <section class="card insights-summary" th:unless="${currencies.isEmpty()}">
+        <a class="insights-link" th:href="@{/insights(period=${currentPeriod},currency=${selectedCurrency})}">
+            <span th:text="#{insights.link}">Monthly insights</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+        </a>
+        <div class="insights-summary-body" th:if="${insightSummary != null}">
+            <p class="insight-summary-line" th:text="${insightSummary}">Restaurantes: 40% above your average</p>
+            <th:block th:replace="~{fragments/layout :: toneSwitch}"></th:block>
+        </div>
+    </section>
 
     <section class="card empty-state" th:if="${currencies.isEmpty()}">
         <h2 th:text="#{dashboard.empty.title}">No transactions in this period</h2>
