@@ -1,3 +1,8 @@
 # Vendored third-party files must stay byte-identical to their verified
 # upstream release (their hashes are documented where they are used).
 src/main/resources/static/js/vendor/** -text
+
+# Files executed or parsed on Linux (Docker build, VPS) keep LF endings.
+mvnw text eol=lf
+Dockerfile text eol=lf
+deploy/** text eol=lf

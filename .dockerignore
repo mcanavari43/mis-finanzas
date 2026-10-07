@@ -1,0 +1,15 @@
+# Keep the Docker build context small and free of local state and secrets.
+target/
+data/
+.env
+.env.*
+.git/
+.gitignore
+.gitattributes
+.claude/
+.atl/
+.idea/
+*.iml
+deploy/
+Dockerfile
+.dockerignore
