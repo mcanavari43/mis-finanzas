@@ -108,7 +108,15 @@ class DashboardControllerTest {
         assertThat(DashboardController.resolveCurrency(null, List.of("USD", "EUR"))).isEqualTo("EUR");
         assertThat(DashboardController.resolveCurrency(null, List.of("USD", "GBP"))).isEqualTo("USD");
         assertThat(DashboardController.resolveCurrency("eurx", List.of("GBP"))).isEqualTo("GBP");
-        assertThat(DashboardController.resolveCurrency("chf", List.of("EUR"))).isEqualTo("CHF");
+        assertThat(DashboardController.resolveCurrency("chf", List.of())).isEqualTo("CHF");
+        assertThat(DashboardController.resolveCurrency("usd", List.of("GBP", "USD"))).isEqualTo("USD");
+    }
+
+    @Test
+    void resolveCurrency_ignoresRequestedCurrencyNotUsedInPeriod() {
+        // e.g. hidden input carries USD from a previous month into an EUR-only month
+        assertThat(DashboardController.resolveCurrency("USD", List.of("EUR"))).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency("USD", List.of("GBP", "CHF"))).isEqualTo("GBP");
     }
 
     @Test

@@ -63,15 +63,17 @@ public class DashboardController {
     }
 
     /**
-     * An explicit, well-formed {@code currency} param wins (even if the period
-     * has no rows in it, which simply shows zero totals). Otherwise EUR is
-     * used when the period has EUR rows or no rows at all, and the period's
-     * most-used currency when it has rows but none in EUR.
+     * An explicit, well-formed {@code currency} param wins when the period
+     * uses it or has no rows at all. A currency the period does not use
+     * (e.g. carried over by the period form's hidden input from another
+     * month) is ignored, so the default rule applies: EUR when the period
+     * has EUR rows or no rows, else the period's most-used currency.
      */
     static String resolveCurrency(String requested, List<String> currenciesInPeriod) {
         if (requested != null) {
             String normalized = requested.trim().toUpperCase(Locale.ROOT);
-            if (CURRENCY_CODE.matcher(normalized).matches()) {
+            if (CURRENCY_CODE.matcher(normalized).matches()
+                    && (currenciesInPeriod.isEmpty() || currenciesInPeriod.contains(normalized))) {
                 return normalized;
             }
         }
