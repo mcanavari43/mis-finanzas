@@ -84,7 +84,7 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(
-                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completá los datos manualmente.")));
+                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completa los datos manualmente.")));
     }
 
     @Test
