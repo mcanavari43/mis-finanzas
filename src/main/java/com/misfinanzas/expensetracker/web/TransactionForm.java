@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -39,7 +40,10 @@ public class TransactionForm {
     @Pattern(regexp = "[A-Z]{3}")
     private String currency = "EUR";
 
+    // ISO (yyyy-MM-dd) is the only value format <input type="date"> accepts;
+    // without it the locale's short style is rendered and the browser drops it.
     @NotNull
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate date;
 
     @NotBlank

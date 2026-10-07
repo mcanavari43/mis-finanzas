@@ -85,7 +85,8 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("42.5")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("42.5")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"2026-06-10\"")));
     }
 
     @Test
