@@ -29,6 +29,16 @@ spring:
       # of blocking the upload request indefinitely.
       connect-timeout: 5s
       read-timeout: 30s
+  web:
+    resources:
+      chain:
+        # Content-hashed URLs for the stylesheet and script (rewritten in
+        # templates via @{...}) so browsers and the iOS home-screen app never
+        # keep a stale copy after a deploy. Manifest and icons keep fixed URLs.
+        strategy:
+          content:
+            enabled: true
+            paths: /css/**,/js/**
   servlet:
     multipart:
       max-file-size: 10MB
