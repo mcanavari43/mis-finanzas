@@ -39,9 +39,11 @@ services:
       # Inside the container the app must listen on all interfaces so the
       # published port works; the host side stays bound to 127.0.0.1 above.
       SERVER_ADDRESS: 0.0.0.0
-      # Behind nginx (TLS): X-Forwarded-Proto/Host/Port drive redirects, the
-      # same-origin check and Secure cookies.
-      FORWARD_HEADERS_STRATEGY: framework
+      # Behind nginx (TLS): the default "native" strategy (Tomcat RemoteIpValve)
+      # applies X-Forwarded-Proto/Host/Port/For for redirects, Secure cookies
+      # and the per-client login throttle, trusting them only from loopback and
+      # the Docker bridge (server.tomcat.remoteip.internal-proxies). Do not set
+      # "framework" here: it would leave every client with nginx's address.
       # Real data: an H2 file on the named volume below.
       SPRING_DATASOURCE_URL: "jdbc:h2:file:/data/expenses"
       TZ: Europe/Madrid

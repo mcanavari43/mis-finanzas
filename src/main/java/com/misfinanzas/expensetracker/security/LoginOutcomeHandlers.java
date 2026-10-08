@@ -1,0 +1,59 @@
+package com.misfinanzas.expensetracker.security;
+
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
+
+import java.io.IOException;
+import java.time.Clock;
+
+/**
+ * What happens after a form login attempt. Every failure (unknown email, wrong
+ * password, disabled account, anything else) is counted against the throttle
+ * and answered with the same redirect, so nothing reveals which accounts exist.
+ * A success clears the email-and-address counter (not the address-wide one),
+ * records the login time and continues to the page that was asked for.
+ */
+public final class LoginOutcomeHandlers {
+
+    private final RateLimiter limiter;
+    private final UserRepository users;
+    private final Clock clock;
+
+    public LoginOutcomeHandlers(RateLimiter limiter, UserRepository users, Clock clock) {
+        this.limiter = limiter;
+        this.users = users;
+        this.clock = clock;
+    }
+
+    public AuthenticationFailureHandler failure() {
+        AuthenticationFailureHandler redirect = new SimpleUrlAuthenticationFailureHandler(
+                LoginThrottleFilter.LOGIN_ERROR_URL);
+        return (request, response, exception) -> {
+            String address = request.getRemoteAddr();
+            limiter.record(LoginThrottleFilter.emailKey(request.getParameter("email"), address),
+                    LoginThrottleFilter.WINDOW);
+            limiter.record(LoginThrottleFilter.ipKey(address), LoginThrottleFilter.WINDOW);
+            redirect.onAuthenticationFailure(request, response, exception);
+        };
+    }
+
+    public AuthenticationSuccessHandler success(String defaultTargetUrl) {
+        SavedRequestAwareAuthenticationSuccessHandler redirect = new SavedRequestAwareAuthenticationSuccessHandler();
+        redirect.setDefaultTargetUrl(defaultTargetUrl);
+        return (request, response, authentication) -> {
+            limiter.clear(LoginThrottleFilter.emailKey(authentication.getName(), request.getRemoteAddr()));
+            if (authentication.getPrincipal() instanceof AppUserPrincipal principal) {
+                users.recordLogin(principal.getUserId(), clock.instant());
+            }
+            redirect.onAuthenticationSuccess(request, response, authentication);
+        };
+    }
+}

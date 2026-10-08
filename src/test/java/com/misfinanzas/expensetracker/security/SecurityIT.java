@@ -43,6 +43,7 @@ class SecurityIT {
     private static final String EMAIL = "ana@example.com";
     private static final String DISABLED_EMAIL = "off@example.com";
     private static final String PASSWORD = "correct-horse-battery";
+    private static final String LOOPBACK = "127.0.0.1";
     private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\"\\s+value=\"([^\"]+)\"");
 
     @LocalServerPort
@@ -57,10 +58,20 @@ class SecurityIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private RateLimiter rateLimiter;
+
+    @Autowired
+    private SessionRevoker sessionRevoker;
+
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @BeforeEach
     void seedAccounts() {
+        for (String email : List.of(EMAIL, DISABLED_EMAIL, "nobody@example.com")) {
+            rateLimiter.clear(LoginThrottleFilter.emailKey(email, LOOPBACK));
+        }
+        rateLimiter.clear(LoginThrottleFilter.ipKey(LOOPBACK));
         jdbc.update("DELETE FROM persistent_logins");
         users.deleteAll();
         users.save(new User(EMAIL, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
@@ -276,5 +287,185 @@ class SecurityIT {
         assertThat(get("/manifest.webmanifest", Map.of()).status()).isEqualTo(200);
         assertThat(get("/icons/icon.svg", Map.of()).status()).isEqualTo(200);
         assertThat(get("/actuator/health", Map.of()).status()).isEqualTo(200);
+    }
+
+    // ---- throttling ---------------------------------------------------------
+
+    private void failLogins(String email, int times) throws Exception {
+        for (int i = 0; i < times; i++) {
+            assertThat(login(email, "wrong-password-" + i, false).reply().location()).endsWith("/login?error");
+        }
+    }
+
+    @Test
+    void theSixthAttemptWithTheCorrectPasswordIsRejectedAfterFiveFailures() throws Exception {
+        failLogins(EMAIL, 5);
+
+        Reply blocked = login(EMAIL, PASSWORD, false).reply();
+
+        assertThat(blocked.status()).isEqualTo(302);
+        assertThat(blocked.location()).endsWith("/login?error");
+        assertThat(blocked.setCookies()).noneMatch(c -> c.startsWith("remember-me="));
+    }
+
+    @Test
+    void fourFailuresDoNotBlockTheCorrectPassword() throws Exception {
+        failLogins(EMAIL, 4);
+
+        Reply reply = login(EMAIL, PASSWORD, false).reply();
+
+        assertThat(reply.location()).endsWith("/dashboard");
+    }
+
+    @Test
+    void aSuccessfulLoginClearsTheEmailAndIpCounter() throws Exception {
+        failLogins(EMAIL, 4);
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+
+        failLogins(EMAIL, 4); // would be the 5th..8th failure had the counter not been cleared
+
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+    }
+
+    @Test
+    void blockingOneEmailLeavesOtherAccountsFromTheSameAddressAlone() throws Exception {
+        failLogins("nobody@example.com", 5);
+
+        assertThat(login("nobody@example.com", PASSWORD, false).reply().location()).endsWith("/login?error");
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+    }
+
+    @Test
+    void fiftyFailuresFromOneAddressBlockEveryAccountOnIt() throws Exception {
+        for (int i = 0; i < 50; i++) {
+            assertThat(login("probe" + i + "@example.com", "wrong-password", false).reply().location())
+                    .endsWith("/login?error");
+        }
+
+        Reply blocked = login(EMAIL, PASSWORD, false).reply();
+
+        assertThat(blocked.location()).endsWith("/login?error");
+    }
+
+    @Test
+    void forty9FailuresFromOneAddressStillAllowARealLogin() throws Exception {
+        for (int i = 0; i < 49; i++) {
+            login("probe" + i + "@example.com", "wrong-password", false);
+        }
+
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+    }
+
+    @Test
+    void aFloodOfAttackerKeysNeverLocksOutALegitimateUser() throws Exception {
+        for (int i = 0; i < 12_000; i++) {
+            rateLimiter.record(LoginThrottleFilter.emailKey("attacker" + i + "@example.com", "203.0.113." + (i % 250)),
+                    LoginThrottleFilter.WINDOW);
+        }
+
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+    }
+
+    @Test
+    void failuresAreCountedAgainstTheClientAddressTheTrustedProxyForwards() throws Exception {
+        // The test connects from loopback, a trusted proxy address, so X-Forwarded-For is honoured.
+        String client = "198.51.100.7";
+        rateLimiter.clear(LoginThrottleFilter.ipKey(client));
+        Reply page = get("/login", Map.of());
+        Map<String, String> form = Map.of("email", EMAIL, "password", "wrong-password", "_csrf", page.csrf());
+        String body = form.entrySet().stream().map(e -> e.getKey() + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+
+        Reply failed = send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/login"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(body)),
+                page.cookies(), "X-Forwarded-For", client);
+
+        assertThat(failed.location()).endsWith("/login?error");
+        assertThat(rateLimiter.isBlocked(LoginThrottleFilter.ipKey(client), 1, LoginThrottleFilter.WINDOW)).isTrue();
+        assertThat(rateLimiter.isBlocked(LoginThrottleFilter.ipKey(LOOPBACK), 1, LoginThrottleFilter.WINDOW)).isFalse();
+        rateLimiter.clear(LoginThrottleFilter.ipKey(client));
+        rateLimiter.clear(LoginThrottleFilter.emailKey(EMAIL, client));
+    }
+
+    @Test
+    void aSuccessfulLoginRecordsWhenItHappened() throws Exception {
+        assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNull();
+
+        login(EMAIL, PASSWORD, false);
+
+        assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNotNull();
+        assertThat(users.findByEmail(DISABLED_EMAIL).orElseThrow().getLastLoginAt()).isNull();
+    }
+
+    @Test
+    void aFailedLoginLeavesLastLoginUntouched() throws Exception {
+        login(EMAIL, "wrong-password-1", false);
+
+        assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNull();
+    }
+
+    // ---- remember-me and revocation ------------------------------------------
+
+    private static Map<String, String> rememberMeOnly(LoginResult login) {
+        String cookie = login.jar().get("remember-me");
+        assertThat(cookie).as("a remember-me cookie after logging in with the box ticked").isNotBlank();
+        return Map.of("remember-me", cookie);
+    }
+
+    @Test
+    void rememberMeKeepsTheUserInAfterTheSessionIsGone() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+
+        Reply withoutSession = get("/dashboard", rememberMeOnly(login));
+
+        assertThat(withoutSession.status()).isEqualTo(200);
+    }
+
+    @Test
+    void withoutTheCookieOrTheSessionTheUserIsAnonymous() throws Exception {
+        login(EMAIL, PASSWORD, true);
+
+        assertThat(get("/dashboard", Map.of()).status()).isEqualTo(302);
+    }
+
+    @Test
+    void aDisabledAccountCannotComeBackWithItsRememberMeCookie() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE email = ?", EMAIL);
+
+        Reply reply = get("/dashboard", rememberMeOnly(login));
+
+        assertThat(reply.status()).isEqualTo(302);
+        assertThat(reply.location()).endsWith("/login");
+    }
+
+    @Test
+    void revokingADisabledUserKillsItsLiveSessionAndItsRememberMeToken() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+        assertThat(get("/dashboard", login.jar()).status()).isEqualTo(200);
+        long userId = users.findByEmail(EMAIL).orElseThrow().getId();
+
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE email = ?", EMAIL);
+        sessionRevoker.revokeAll(userId, EMAIL, null);
+
+        Reply liveSession = get("/dashboard", login.jar());
+        assertThat(liveSession.status()).isEqualTo(302);
+        assertThat(liveSession.location()).endsWith("/login");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM persistent_logins WHERE username = ?", Integer.class,
+                EMAIL)).isZero();
+        assertThat(get("/dashboard", rememberMeOnly(login)).status()).isEqualTo(302);
+    }
+
+    @Test
+    void revokingOneUserLeavesAnotherUsersSessionAlone() throws Exception {
+        LoginResult ana = login(EMAIL, PASSWORD, true);
+        users.save(new User("ben@example.com", passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
+        LoginResult ben = login("ben@example.com", PASSWORD, false);
+
+        sessionRevoker.revokeAll(users.findByEmail(EMAIL).orElseThrow().getId(), EMAIL, null);
+
+        assertThat(get("/dashboard", ana.jar()).status()).isEqualTo(302);
+        assertThat(get("/dashboard", ben.jar()).status()).isEqualTo(200);
     }
 }

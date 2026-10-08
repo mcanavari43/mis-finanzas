@@ -4,6 +4,11 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
+import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
+import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
+import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
+import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
 import org.springframework.context.annotation.Bean;
@@ -21,11 +26,13 @@ import org.springframework.security.web.authentication.rememberme.JdbcTokenRepos
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 import javax.sql.DataSource;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.atomic.AtomicReference;
@@ -81,6 +88,12 @@ public class SecurityConfig {
 
     @Bean
     @Profile("!demo")
+    public RateLimiter rateLimiter(Clock clock) {
+        return new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
+    }
+
+    @Bean
+    @Profile("!demo")
     public PersistentTokenRepository persistentTokenRepository(DataSource dataSource) {
         JdbcTokenRepositoryImpl repository = new JdbcTokenRepositoryImpl();
         repository.setDataSource(dataSource);
@@ -92,6 +105,12 @@ public class SecurityConfig {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public SessionRevoker sessionRevoker(SessionRegistry sessionRegistry, PersistentTokenRepository tokens) {
+        return new SessionRevoker(sessionRegistry, tokens);
     }
 
     @Bean
@@ -110,23 +129,28 @@ public class SecurityConfig {
     @Bean
     @Profile("!demo")
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
-                                              SessionRegistry sessionRegistry) throws Exception {
+                                              SessionRegistry sessionRegistry, RateLimiter rateLimiter,
+                                              UserRepository users, Clock clock) throws Exception {
         common(http);
+        LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form
                         .loginPage("/login")
                         .usernameParameter("email")
-                        .defaultSuccessUrl("/dashboard")
-                        .failureUrl("/login?error"))
+                        .successHandler(outcomes.success("/dashboard"))
+                        .failureHandler(outcomes.failure()))
                 .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/login?logout"))
                 .rememberMe(remember -> remember.rememberMeServices(rememberMe).key(rememberMe.getKey()))
                 .sessionManagement(sessions -> sessions
                         .sessionFixation(fixation -> fixation.changeSessionId())
                         .sessionConcurrency(concurrency -> concurrency
                                 .maximumSessions(-1)
-                                .sessionRegistry(sessionRegistry)));
+                                // A revoked (expired) session is sent to the login page, not shown a bare text reply.
+                                .expiredUrl("/login")
+                                .sessionRegistry(sessionRegistry)))
+                .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 
