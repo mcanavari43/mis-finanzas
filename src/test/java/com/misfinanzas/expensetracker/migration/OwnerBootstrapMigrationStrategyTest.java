@@ -40,6 +40,24 @@ class OwnerBootstrapMigrationStrategyTest {
         return new Db(Flyway.configure().dataSource(dataSource).load(), new JdbcTemplate(dataSource));
     }
 
+    /** A database left by the previous release: migrated to V4, with the three tables holding rows. */
+    private Db databaseAtV4WithData() {
+        Db db = freshDatabase();
+        Flyway.configure().configuration(db.flyway().getConfiguration()).target("4").load().migrate();
+        db.jdbc().update("INSERT INTO categories (display_name, normalized_key) VALUES ('Food', 'food')");
+        db.jdbc().update("INSERT INTO categories (display_name, normalized_key) VALUES ('Fun', 'fun')");
+        db.jdbc().update("INSERT INTO transactions (type, amount, currency, date, concept, category_id, created_at,"
+                + " updated_at) VALUES ('EXPENSE', 12.50, 'EUR', DATE '2026-01-05', 'Lunch', 1, NOW(), NOW())");
+        db.jdbc().update("INSERT INTO transactions (type, amount, currency, date, concept, category_id, created_at,"
+                + " updated_at) VALUES ('INCOME', 900.00, 'EUR', DATE '2026-01-01', 'Salary', NULL, NOW(), NOW())");
+        db.jdbc().update("INSERT INTO category_budgets (category_id, currency, monthly_limit) VALUES (2, 'EUR', 50)");
+        return db;
+    }
+
+    private static int count(Db db, String table) {
+        return db.jdbc().queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+    }
+
     private OwnerBootstrapMigrationStrategy strategy(String email, String password, boolean demo) {
         return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, demo, encoder,
                 PinnedClockConfig.clockAt(PinnedClockConfig.TODAY)));
@@ -174,5 +192,66 @@ class OwnerBootstrapMigrationStrategyTest {
         strategy("", "", false).migrate(db.flyway());
 
         assertThat(output.getAll()).doesNotContain("ignored");
+    }
+
+    // ---------- staged bootstrap (the owner must exist before the tenant-ownership migration) ----------
+
+    @Test
+    void aFreshDatabaseGetsItsAdminAndIsFullyMigrated() {
+        Db db = freshDatabase();
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1);
+        assertThat(db.flyway().info().pending()).isEmpty();
+    }
+
+    @Test
+    void aV4DatabaseWithDataAndNoOwnerFailsBeforeTouchingTheSchemaAndPointsAtTheRunbook() {
+        Db db = databaseAtV4WithData();
+
+        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("deploy/README.md")
+                .hasMessageContaining("13.2")
+                .hasMessageContaining("APP_ADMIN_EMAIL");
+        // Nothing was migrated: H2 DDL is not transactional, so the check must run first.
+        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(count(db, "transactions")).isEqualTo(2);
+    }
+
+    @Test
+    void aV4DatabaseWithDataHoldingOnlyTheDemoRowRefusesToGiveItsDataToTheDemoUser() {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES (?, 'x', 'USER', TRUE, NOW())", UserBootstrap.DEMO_EMAIL);
+
+        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("13.2");
+        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
+    }
+
+    @Test
+    void aMigratedDatabaseWithoutUsersStillBootstrapsTheAdminAfterMigrating() {
+        Db db = freshDatabase();
+        strategy("", "", false).migrate(db.flyway()); // reaches the latest schema with no users
+        assertThat(users(db)).isEmpty();
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1).first().satisfies(user -> assertThat(user).containsEntry("role", "ADMIN"));
+    }
+
+    @Test
+    void theDemoProfileDiscardsTheDisposableRowsOfAV4DatabaseInsteadOfFailing() {
+        Db db = databaseAtV4WithData();
+
+        strategy("", "", true).migrate(db.flyway());
+
+        assertThat(users(db)).extracting(user -> user.get("email")).containsExactly(UserBootstrap.DEMO_EMAIL);
+        assertThat(count(db, "transactions")).isZero();
+        assertThat(count(db, "categories")).isZero();
+        assertThat(count(db, "category_budgets")).isZero();
+        assertThat(db.flyway().info().pending()).isEmpty();
     }
 }

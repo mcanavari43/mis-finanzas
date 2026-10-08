@@ -689,8 +689,12 @@ email and not a common password; generate it with Bitwarden. A malformed
 email or a weak password stops the container with a message naming the
 variable (never the value). If the variables are missing the container still
 starts and logs a warning, but nobody can log in (the login form sits behind
-nginx basic auth), and the later tenant-ownership migration needs this admin
-to exist to adopt the existing data. The demo does not use them.
+nginx basic auth). The tenant-ownership migration (V5) gives every existing
+transaction, category and budget to this admin, so a database that already
+holds data **will not start** without the two variables: the container exits
+with a message pointing back to this section, before it changes the schema.
+Set them and restart. The demo does not use them (it discards its own
+fictitious rows and reseeds them for the demo user).
 
 ### 13.3 Start the container
 
