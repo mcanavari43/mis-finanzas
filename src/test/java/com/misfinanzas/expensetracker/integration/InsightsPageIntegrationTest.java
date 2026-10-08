@@ -114,7 +114,7 @@ class InsightsPageIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString(html(angry)),
-                        containsString("aria-pressed=\"true\">&#x1F620;"))));
+                        containsString("aria-pressed=\"true\">&#x1F92C;"))));
         mockMvc.perform(get("/dashboard").param("period", "2026-06").cookie(cookie))
                 .andExpect(content().string(containsString(html(angry))));
     }
