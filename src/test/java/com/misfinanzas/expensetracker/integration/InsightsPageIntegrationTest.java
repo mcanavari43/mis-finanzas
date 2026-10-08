@@ -79,10 +79,10 @@ class InsightsPageIntegrationTest {
                         containsString("Análisis del mes"),
                         containsString(html(normal(aboveAverage))),
                         containsString(html(normal(overBudget))),
-                        containsString(html(toneCopy.budgetLabel(BudgetState.OVER, "Supermercado", Tone.NORMAL,
-                                JUNE, SPANISH))),
-                        containsString(html(toneCopy.budgetLabel(BudgetState.WARNING, "Restaurantes", Tone.NORMAL,
-                                JUNE, SPANISH))),
+                        containsString(html(toneCopy.page(Tone.NORMAL, JUNE, SPANISH)
+                                .budgetLabel(BudgetState.OVER, "Supermercado"))),
+                        containsString(html(toneCopy.page(Tone.NORMAL, JUNE, SPANISH)
+                                .budgetLabel(BudgetState.WARNING, "Restaurantes"))),
                         containsString("aria-pressed=\"true\">&#x1F642;"),
                         containsString("data-percent=\"100\""),
                         containsString("data-percent=\"90\""))));
@@ -103,10 +103,12 @@ class InsightsPageIntegrationTest {
         expense(LocalDate.of(2026, 5, 10), "100.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 10), "180.00", "VIPS", restaurants);
         Message aboveAverage = new Message(Message.ABOVE_AVERAGE, "Restaurantes", "Restaurantes", 80);
-        String angryKey = ToneCopy.key(Message.ABOVE_AVERAGE, Tone.ANGRY, JUNE, "Restaurantes");
+        // The only above-average item on the page, so it gets the page's first variant.
+        String angryKey = ToneCopy.key(Message.ABOVE_AVERAGE, Tone.ANGRY,
+                ToneCopy.variant(JUNE, Message.ABOVE_AVERAGE, Tone.ANGRY, 0));
         String angry = messageSource.getMessage(angryKey, aboveAverage.args(), SPANISH);
 
-        org.assertj.core.api.Assertions.assertThat(angryKey).matches("insight\\.aboveAverage\\.angry\\.[1-3]");
+        org.assertj.core.api.Assertions.assertThat(angryKey).matches("insight\\.aboveAverage\\.angry\\.[1-8]");
         org.assertj.core.api.Assertions.assertThat(angry).isNotEqualTo(normal(aboveAverage)).contains("80%");
 
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("tone", "angry");
