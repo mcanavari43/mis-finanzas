@@ -3,8 +3,11 @@ package com.misfinanzas.expensetracker.migration;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.support.PostgresContainerConfig;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 
@@ -49,13 +53,16 @@ class PortableSchemaPostgresIT {
     @Autowired
     private CategoryRepository categories;
 
+    @Autowired
+    private UserRepository users;
+
     @Test
     void runsOnRealPostgresqlWithEveryMigrationApplied() {
         assertThat(jdbc.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL");
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3");
+                .containsExactly("1", "2", "3", "4");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -93,5 +100,35 @@ class PortableSchemaPostgresIT {
                 "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).getTotal()).isEqualByComparingTo("40.00");
+    }
+
+    @Test
+    void usersRoundTripThroughJpa() {
+        users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.ADMIN, Instant.parse("2026-10-08T10:00:00Z")));
+
+        assertThat(users.findByEmail("ana@example.com").orElseThrow().getRole()).isEqualTo(UserRole.ADMIN);
+    }
+
+    // One violation per test: PostgreSQL aborts the surrounding transaction on the first error.
+    @Test
+    void usersEmailIsUnique() {
+        users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, Instant.parse("2026-10-08T10:00:00Z")));
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('ana@example.com', 'h', 'USER', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_users_email");
+    }
+
+    @Test
+    void usersRoleIsGuardedByACheckConstraint() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('x@example.com', 'h', 'ROOT', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_role");
     }
 }
