@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Tests for deploy.sh: input validation, the happy path and the rollback.
+# docker and curl are replaced by stubs on PATH, so nothing real is pulled,
+# started or contacted. Run from anywhere:
+#
+#   bash deploy/vps/test-deploy.sh
+set -euo pipefail
+
+SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deploy.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+USER_LINE="octocat"
+TOKEN_LINE="ghs_0123456789abcdefghijklmnopqrstuvwx"
+GOOD_SHA="sha-abc1234"
+PREV_SHA="sha-1111111"
+pass=0
+fail=0
+
+# ---------- stubs ----------
+mkdir -p "$WORK/bin"
+cat >"$WORK/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+# Records every call; `compose ... up` also records the IMAGE_TAG it ran with.
+printf '%s|IMAGE_TAG=%s\n' "$*" "${IMAGE_TAG:-}" >>"$STUB_DIR/docker.calls"
+if [[ "${1:-}" == "login" ]]; then cat >"$STUB_DIR/login.stdin"; fi
+if [[ "${1:-}" == "compose" ]]; then printf '%s' "${IMAGE_TAG:-}" >"$STUB_DIR/running"; fi
+exit 0
+EOF
+cat >"$WORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+running="$(cat "$STUB_DIR/running" 2>/dev/null || true)"
+if [[ -n "$running" && " ${STUB_UNHEALTHY:-} " != *" $running "* ]]; then
+  echo '{"status":"UP"}'
+  exit 0
+fi
+exit 7
+EOF
+if ! command -v flock >/dev/null 2>&1; then
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$WORK/bin/flock"
+fi
+chmod +x "$WORK"/bin/*
+
+# ---------- helpers ----------
+# new_case: fresh app dir (with a dev compose file only), state and stub dirs.
+new_case() {
+  CASE="$WORK/case$((pass + fail))"
+  mkdir -p "$CASE/app/deploy/demo" "$CASE/state" "$CASE/stub"
+  : >"$CASE/app/deploy/demo/compose.yml"
+  : >"$CASE/stub/docker.calls"
+}
+
+# run_deploy <ssh command> <stdin> -> sets RC and OUT
+run_deploy() {
+  set +e
+  OUT="$(printf '%s' "$2" | env \
+    PATH="$WORK/bin:$PATH" \
+    STUB_DIR="$CASE/stub" \
+    STUB_UNHEALTHY="${STUB_UNHEALTHY:-}" \
+    SSH_ORIGINAL_COMMAND="$1" \
+    FINANZAS_DEPLOY_APP_DIR="$CASE/app" \
+    FINANZAS_DEPLOY_STATE_DIR="$CASE/state" \
+    FINANZAS_DEPLOY_LOG_FILE="$CASE/log/deploy.log" \
+    FINANZAS_DEPLOY_HEALTH_TIMEOUT=2 \
+    FINANZAS_DEPLOY_HEALTH_INTERVAL=1 \
+    bash "$SCRIPT" 2>&1)"
+  RC=$?
+  set -e
+}
+
+check() { # check <description> <condition...>
+  local desc="$1"; shift
+  if "$@"; then
+    pass=$((pass + 1)); printf 'ok   %s\n' "$desc"
+  else
+    fail=$((fail + 1)); printf 'FAIL %s\n' "$desc"; printf '%s\n' "$OUT" | sed 's/^/     | /'
+  fi
+}
+no_docker_calls() { [[ ! -s "$CASE/stub/docker.calls" ]]; }
+rc_is() { [[ "$RC" == "$1" ]]; }
+
+CREDS="$USER_LINE"$'\n'"$TOKEN_LINE"$'\n'
+
+# ---------- rejected input: never reaches docker ----------
+rejected=(
+  ""
+  "bash"
+  "deploy"
+  "deploy dev"
+  "deploy staging $GOOD_SHA"
+  "deploy dev abc1234"
+  "deploy dev sha-ABC1234"
+  "deploy dev sha-abc123"
+  "deploy dev sha-$(printf 'a%.0s' {1..41})"
+  "deploy dev $GOOD_SHA extra"
+  "deploy  dev $GOOD_SHA"
+  "deploy dev $GOOD_SHA; rm -rf /"
+  "deploy dev \$(id)"
+  "deploy dev sha-abc1234\`id\`"
+  "deploy dev $GOOD_SHA && id"
+  $'deploy dev sha-abc1234\nid'
+  " deploy dev $GOOD_SHA"
+)
+for cmd in "${rejected[@]}"; do
+  new_case
+  run_deploy "$cmd" "$CREDS"
+  check "rejects $(printf '%q' "$cmd")" rc_is 2
+  check "  ... without calling docker" no_docker_calls
+done
+
+new_case
+run_deploy "deploy dev $GOOD_SHA" ""
+check "rejects missing credentials on stdin" rc_is 2
+check "  ... without calling docker" no_docker_calls
+
+new_case
+run_deploy "deploy dev $GOOD_SHA" "bad user!"$'\n'"$TOKEN_LINE"$'\n'
+check "rejects an invalid registry user" rc_is 2
+
+new_case
+run_deploy "deploy dev $GOOD_SHA" "$USER_LINE"$'\n'"short"$'\n'
+check "rejects an invalid token" rc_is 2
+
+new_case
+run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "refuses prod while deploy/prod/compose.yml is missing" rc_is 3
+check "  ... with a clear message" grep -q "refusing to deploy prod" <<<"$OUT"
+check "  ... without calling docker" no_docker_calls
+
+# ---------- happy path ----------
+new_case
+run_deploy "deploy dev $GOOD_SHA" "$CREDS"
+check "deploys dev on a valid command" rc_is 0
+check "  ... logs in with the token from stdin" grep -qx "$TOKEN_LINE" "$CASE/stub/login.stdin"
+check "  ... logs in as the given user" grep -q "^login ghcr.io -u $USER_LINE --password-stdin" "$CASE/stub/docker.calls"
+check "  ... pulls the tagged image" grep -q "^pull ghcr.io/mcanavari43/mis-finanzas:$GOOD_SHA|" "$CASE/stub/docker.calls"
+check "  ... runs compose with IMAGE_TAG" grep -q "^compose -f $CASE/app/deploy/demo/compose.yml up -d --no-build --pull never|IMAGE_TAG=$GOOD_SHA" "$CASE/stub/docker.calls"
+check "  ... logs out at the end" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep -q '^logout ghcr.io'"
+check "  ... records the deployed tag" grep -qx "$GOOD_SHA" "$CASE/state/dev.tag"
+check "  ... never writes the token to the log" bash -c "! grep -q '$TOKEN_LINE' '$CASE/log/deploy.log'"
+check "  ... logs the run" grep -q "SUCCESS: dev is healthy on $GOOD_SHA" "$CASE/log/deploy.log"
+
+# ---------- failed health check with a previous tag: roll back ----------
+new_case
+printf '%s\n' "$PREV_SHA" >"$CASE/state/dev.tag"
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy dev $GOOD_SHA" "$CREDS"
+check "fails when the new tag is unhealthy" rc_is 6
+check "  ... rolls back to the previous tag" grep -q "IMAGE_TAG=$PREV_SHA" "$CASE/stub/docker.calls"
+check "  ... keeps the previous tag recorded" grep -qx "$PREV_SHA" "$CASE/state/dev.tag"
+check "  ... still logs out" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep -q '^logout ghcr.io'"
+
+# ---------- failed health check without a previous tag ----------
+new_case
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy dev $GOOD_SHA" "$CREDS"
+check "fails without a rollback target" rc_is 5
+check "  ... records nothing" bash -c "[[ ! -e '$CASE/state/dev.tag' ]]"
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+((fail == 0))

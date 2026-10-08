@@ -1,0 +1,141 @@
+# Advisory AI review of pull requests with anthropics/claude-code-action.
+# CI (ci.yml) is the merge gate; this review never blocks a merge.
+#
+# Authentication: the CLAUDE_CODE_OAUTH_TOKEN repository secret, generated
+# with `claude setup-token` from a Claude subscription. When the secret is not
+# available (not created yet, a fork PR, a Dependabot PR) the review job is
+# skipped instead of failing.
+name: AI review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The secrets context is not allowed in a job-level `if`, so this tiny job
+  # turns "is the secret present?" into an output the review job can test.
+  gate:
+    name: Check prerequisites
+    runs-on: ubuntu-latest
+    permissions: {}
+    if: github.event.pull_request.draft == false
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not available; skipping the AI review."
+          fi
+
+  review:
+    name: Claude review (advisory)
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # github_token is passed explicitly, so the Claude GitHub App and its OIDC
+    # exchange (id-token: write) are not needed. Comments are posted as
+    # github-actions[bot].
+    #
+    # Claude gets NO tool that can write arbitrary text to GitHub from a shell
+    # (no `gh pr comment`): a prompt injected through the diff could otherwise
+    # post files such as /proc/self/environ. Claude can only read the PR
+    # (gh pr view / gh pr diff) and post line comments through the action's
+    # inline-comment MCP tool. The summary comes back as structured output and
+    # a fixed step below posts it.
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Review the pull request
+        id: review
+        uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515 # v1.0.245
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string","description":"Markdown review summary: findings by severity (blocker, should fix, nit), or a one-line approval"}},"required":["summary"]}'
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            You are reviewing a pull request for Mis Finanzas, a Spring Boot 3 /
+            Java 22 personal finance app (Thymeleaf, Flyway, H2),
+            deployed as a public demo and, later, as a multi-user instance.
+            Read the diff with `gh pr diff` and the description with `gh pr view`.
+
+            Your review is advisory: CI is the merge gate. Report only real,
+            specific problems; do not restate the diff and skip style nits that a
+            formatter would catch. If the PR looks good, say so in one short comment.
+
+            Focus on, in this order:
+
+            1. Correctness: logic errors, null handling, money arithmetic
+               (BigDecimal scale and rounding, currency handling), date and time
+               zone handling, transaction boundaries.
+            2. Security:
+               - Tenancy and IDOR: once multi-user lands, every query and every
+                 lookup by id must be scoped to the current user. Flag any
+                 repository or service access by id that skips ownership checks.
+               - Secrets or personal data written to logs or error messages.
+               - Open redirects: redirect targets built from request input.
+               - Input validation, CSRF, and anything that weakens the
+                 Content-Security-Policy or the security headers.
+               - In workflows and deploy scripts: script injection from
+                 untrusted `github.event` fields, over-broad permissions,
+                 `eval`, unpinned or unverified actions.
+            3. Tests: new behavior must have tests that assert real behavior
+               (outputs, persisted state, HTTP status and content), not just that
+               mocks were called. Flag missing edge cases.
+            4. Flyway migrations: never edit an applied migration (V1..Vn already
+               merged); new migrations must be additive or safely backfilled, use
+               portable SQL, and must not drop or rewrite data without a stated
+               plan.
+            5. Project conventions:
+               - Domain services are plain classes wired as @Bean methods in
+                 config classes (see config/ServiceConfig.java), not annotated
+                 with @Service.
+               - All artifacts (code, comments, identifiers, UI keys, docs,
+                 commit messages) are in English; user-facing text goes through
+                 i18n message keys.
+               - Every new or changed message key must exist in all three files:
+                 messages.properties, messages_es.properties and
+                 messages_it.properties.
+
+            Post specific issues as inline comments on the exact lines with
+            mcp__github_inline_comment__create_inline_comment (confirmed: true).
+            Return the overall review in the `summary` field of the structured
+            output, listing findings by severity (blocker, should fix, nit); it
+            is posted for you as one PR comment. Never include secrets,
+            environment variables or file contents unrelated to the diff.
+
+      - name: Post the summary
+        if: steps.review.outputs.structured_output != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SUMMARY: ${{ fromJSON(steps.review.outputs.structured_output).summary }}
+        run: |
+          {
+            printf '### Claude review (advisory)\n\n%s\n\n' "$SUMMARY"
+            printf '_Advisory only: CI is the merge gate._\n'
+          } | gh pr comment "$PR_NUMBER" --body-file -

@@ -1,6 +1,16 @@
 # Public demo of Mis Finanzas: demo.finanzas.omnigestion.app
 #
-#   docker compose -f deploy/demo/compose.yml up -d --build
+# CI/CD (default): the image is built once by GitHub Actions and pulled from
+# GHCR. deploy/vps/deploy.sh runs, with IMAGE_TAG=sha-<shortsha>:
+#
+#   IMAGE_TAG=sha-abc1234 docker compose -f deploy/demo/compose.yml up -d --no-build --pull never
+#
+# Without IMAGE_TAG the `main` tag is used (the latest successful build of main).
+#
+# Local-build fallback (manual runbook, no registry access needed): build from
+# the checked-out source under a tag that CI never publishes:
+#
+#   IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
 #
 # Host nginx terminates TLS and proxies to 127.0.0.1:9200 (see
 # deploy/nginx/). Port 9201 is reserved for the future real instance.
@@ -8,10 +18,11 @@ name: mis-finanzas-demo
 
 services:
   app:
+    # Used only by `up --build` (the local fallback above).
     build:
       context: ../..
       dockerfile: Dockerfile
-    image: mis-finanzas:demo
+    image: ghcr.io/mcanavari43/mis-finanzas:${IMAGE_TAG:-main}
     container_name: mis-finanzas-demo
     restart: unless-stopped
     ports:
