@@ -55,12 +55,12 @@ public class InsightsController {
         model.addAttribute("currencies", currencies);
         model.addAttribute("selectedCurrency", selectedCurrency);
         model.addAttribute("insights", insights);
-        model.addAttribute("highlightTexts", insights.highlights().stream()
-                .map(m -> toneCopy.text(m, tone, month, locale)).toList());
-        model.addAttribute("cutBackTexts", insights.cutBacks().stream()
-                .map(m -> toneCopy.text(m, tone, month, locale)).toList());
+        // One page assigner, used in display order, so same-type items never repeat a variant.
+        ToneCopy.Page copy = toneCopy.page(tone, month, locale);
+        model.addAttribute("highlightTexts", insights.highlights().stream().map(copy::text).toList());
+        model.addAttribute("cutBackTexts", insights.cutBacks().stream().map(copy::text).toList());
         model.addAttribute("budgetLabels", insights.budgets().stream()
-                .map(b -> toneCopy.budgetLabel(b.state(), b.categoryName(), tone, month, locale)).toList());
+                .map(b -> copy.budgetLabel(b.state(), b.categoryName())).toList());
         return "insights";
     }
 }
