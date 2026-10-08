@@ -1,0 +1,97 @@
+package com.misfinanzas.expensetracker.migration;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.support.PostgresContainerConfig;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Arrays;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * The same portable-schema guarantees as {@link EnumMappingTest}, proven on a real
+ * PostgreSQL. Skipped (not failed) when Docker is not available; run with
+ * {@code ./mvnw verify} or {@code ./mvnw verify -Dgroups=postgres}.
+ */
+@Tag("postgres")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@Import(PostgresContainerConfig.class)
+@Transactional
+class PortableSchemaPostgresIT {
+
+    @Autowired
+    private Flyway flyway;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionRepository transactions;
+
+    @Autowired
+    private CategoryRepository categories;
+
+    @Test
+    void runsOnRealPostgresqlWithEveryMigrationApplied() {
+        assertThat(jdbc.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL");
+
+        MigrationInfo[] applied = flyway.info().applied();
+        assertThat(applied).extracting(info -> info.getVersion().getVersion())
+                .containsExactly("1", "2", "3");
+        assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
+    }
+
+    @Test
+    void transactionTypeIsVarcharGuardedByACheckConstraint() {
+        assertThat(jdbc.queryForObject("""
+                SELECT data_type FROM information_schema.columns
+                WHERE table_name = 'transactions' AND column_name = 'type'
+                """, String.class)).isEqualTo("character varying");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, created_at, updated_at)
+                VALUES ('BOGUS', 1.00, 'EUR', DATE '2026-06-01', 'x', now(), now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transactions_type");
+    }
+
+    @Test
+    void everyEnumValueRoundTripsAndJpqlLiteralsFilter() {
+        Category groceries = categories.save(new Category("Supermercado", "supermercado"));
+        Long expenseId = transactions.save(new Transaction(TransactionType.EXPENSE, new BigDecimal("40.00"),
+                "EUR", LocalDate.of(2026, 6, 10), "Mercadona", groceries)).getId();
+        Long incomeId = transactions.save(new Transaction(TransactionType.INCOME, new BigDecimal("900.00"),
+                "EUR", LocalDate.of(2026, 6, 11), "Salary", null)).getId();
+        transactions.flush();
+
+        assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, expenseId))
+                .isEqualTo("EXPENSE");
+        assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, incomeId))
+                .isEqualTo("INCOME");
+        assertThat(transactions.findById(incomeId).orElseThrow().getType()).isEqualTo(TransactionType.INCOME);
+
+        var breakdown = transactions.sumAmountByCategoryAndPeriod(
+                "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+        assertThat(breakdown).hasSize(1);
+        assertThat(breakdown.get(0).getTotal()).isEqualByComparingTo("40.00");
+    }
+}
