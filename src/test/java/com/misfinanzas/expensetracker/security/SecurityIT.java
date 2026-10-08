@@ -367,6 +367,28 @@ class SecurityIT {
     }
 
     @Test
+    void failuresAreCountedAgainstTheClientAddressTheTrustedProxyForwards() throws Exception {
+        // The test connects from loopback, a trusted proxy address, so X-Forwarded-For is honoured.
+        String client = "198.51.100.7";
+        rateLimiter.clear(LoginThrottleFilter.ipKey(client));
+        Reply page = get("/login", Map.of());
+        Map<String, String> form = Map.of("email", EMAIL, "password", "wrong-password", "_csrf", page.csrf());
+        String body = form.entrySet().stream().map(e -> e.getKey() + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+
+        Reply failed = send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/login"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(body)),
+                page.cookies(), "X-Forwarded-For", client);
+
+        assertThat(failed.location()).endsWith("/login?error");
+        assertThat(rateLimiter.isBlocked(LoginThrottleFilter.ipKey(client), 1, LoginThrottleFilter.WINDOW)).isTrue();
+        assertThat(rateLimiter.isBlocked(LoginThrottleFilter.ipKey(LOOPBACK), 1, LoginThrottleFilter.WINDOW)).isFalse();
+        rateLimiter.clear(LoginThrottleFilter.ipKey(client));
+        rateLimiter.clear(LoginThrottleFilter.emailKey(EMAIL, client));
+    }
+
+    @Test
     void aSuccessfulLoginRecordsWhenItHappened() throws Exception {
         assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNull();
 

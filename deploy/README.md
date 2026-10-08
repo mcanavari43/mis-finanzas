@@ -823,6 +823,28 @@ Also set `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` in `deploy/prod/.env`
 (13.2) before that first deploy: they create the owner account, and without
 them there is no way to sign in.
 
+### 13.9 Client IP and the login throttle
+
+Login failures are throttled per email+address and per address (5 and 50 per
+15 minutes). The address is `request.getRemoteAddr()`, which Tomcat's
+RemoteIpValve (`server.forward-headers-strategy=native`, the default)
+rewrites from `X-Forwarded-For`. That is only safe because all three hold:
+
+- The container port is published on `127.0.0.1` only, so nothing but the
+  host's nginx can connect.
+- nginx **overwrites** the header: `proxy_set_header X-Forwarded-For
+  $remote_addr;` (already in `deploy/nginx/finanzas.omnigestion.app.conf`;
+  never `$proxy_add_x_forwarded_for`, which appends to a client-supplied value).
+- Tomcat honours the header only from `server.tomcat.remoteip.internal-proxies`:
+  loopback and `172.16.0.0/12` (the Docker bridge, where nginx appears from).
+  Tomcat's default would also trust `10/8` and `192.168/16`.
+
+Keep `FORWARD_HEADERS_STRATEGY` unset (native) for this instance; with
+`framework` every visitor would share nginx's address and the per-address cap
+would lock everyone out together. Sessions, remember-me revocation and the
+throttle counters live in memory: single instance only, and they reset on
+restart (sessions do not survive a restart anyway).
+
 ## Notes
 
 - **Security posture.** Several measures limit what the public instance can
