@@ -234,8 +234,8 @@ curl -fsSI https://finanzas.omnigestion.app/ | head -n 1                # existi
 Then on a phone, open https://demo.finanzas.omnigestion.app:
 
 - The banner is visible.
-- Add an expense: saving works, which proves the same-origin check passes
-  behind the proxy.
+- Add an expense: saving works, which proves the CSRF token and the forwarded
+  headers work behind the proxy.
 - The dashboard chart renders.
 
 Logs, including the nightly `Demo data reset: ...` line:

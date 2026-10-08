@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -30,14 +32,14 @@ class RootAndNotFoundIntegrationTest {
 
     @Test
     void root_redirectsToDashboard() throws Exception {
-        mockMvc.perform(get("/"))
+        mockMvc.perform(get("/").with(user(TestUsers.principal(1))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
     }
 
     @Test
     void unknownPath_rendersLocalizedNotFoundPage() throws Exception {
-        mockMvc.perform(get("/no-such-page"))
+        mockMvc.perform(get("/no-such-page").with(user(TestUsers.principal(1))))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error"))
                 .andExpect(model().attribute("errorMessageKey", "error.notFound"));

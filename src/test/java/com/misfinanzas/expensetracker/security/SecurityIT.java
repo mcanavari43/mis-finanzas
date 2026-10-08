@@ -1,0 +1,269 @@
+package com.misfinanzas.expensetracker.security;
+
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The production security chain end to end against a real embedded server
+ * (random port), so session and remember-me cookie attributes, forwarded
+ * headers and redirects are the real ones. A raw HTTP client keeps the
+ * cookies by hand because the server marks them Secure while the test talks
+ * plain HTTP.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class SecurityIT {
+
+    private static final String EMAIL = "ana@example.com";
+    private static final String DISABLED_EMAIL = "off@example.com";
+    private static final String PASSWORD = "correct-horse-battery";
+    private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\"\\s+value=\"([^\"]+)\"");
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+
+    @BeforeEach
+    void seedAccounts() {
+        jdbc.update("DELETE FROM persistent_logins");
+        users.deleteAll();
+        users.save(new User(EMAIL, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
+        users.save(new User(DISABLED_EMAIL, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE email = ?", DISABLED_EMAIL);
+    }
+
+    // ---- tiny HTTP helpers -------------------------------------------------
+
+    private record Reply(int status, String location, String body, List<String> setCookies) {
+        Map<String, String> cookies() {
+            Map<String, String> jar = new LinkedHashMap<>();
+            for (String header : setCookies) {
+                int semicolon = header.indexOf(';');
+                String pair = semicolon < 0 ? header : header.substring(0, semicolon);
+                int eq = pair.indexOf('=');
+                jar.put(pair.substring(0, eq), pair.substring(eq + 1));
+            }
+            return jar;
+        }
+
+        String csrf() {
+            Matcher matcher = CSRF_FIELD.matcher(body);
+            assertThat(matcher.find()).as("a _csrf hidden field in the page").isTrue();
+            return matcher.group(1);
+        }
+    }
+
+    private record LoginResult(Reply reply, Map<String, String> jar) {
+    }
+
+    private Reply get(String path, Map<String, String> cookies, String... headers) throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).GET();
+        return send(request, cookies, headers);
+    }
+
+    private Reply post(String path, Map<String, String> cookies, Map<String, String> form)
+            throws IOException, InterruptedException {
+        String body = form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                        + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        return send(request, cookies);
+    }
+
+    private Reply send(HttpRequest.Builder request, Map<String, String> cookies, String... headers)
+            throws IOException, InterruptedException {
+        for (int i = 0; i < headers.length; i += 2) {
+            request.header(headers[i], headers[i + 1]);
+        }
+        if (!cookies.isEmpty()) {
+            request.header("Cookie", cookies.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue())
+                    .collect(Collectors.joining("; ")));
+        }
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        return new Reply(response.statusCode(), response.headers().firstValue("Location").orElse(null),
+                response.body(), new ArrayList<>(response.headers().allValues("Set-Cookie")));
+    }
+
+    /** Opens /login, then submits the form; returns the login reply and the cookie jar to reuse. */
+    private LoginResult login(String email, String password, boolean rememberMe)
+            throws IOException, InterruptedException {
+        Reply page = get("/login", Map.of());
+        Map<String, String> jar = new LinkedHashMap<>(page.cookies());
+        Map<String, String> form = new LinkedHashMap<>();
+        form.put("email", email);
+        form.put("password", password);
+        form.put("_csrf", page.csrf());
+        if (rememberMe) {
+            form.put("remember-me", "on");
+        }
+        Reply reply = post("/login", jar, form);
+        jar.putAll(reply.cookies());
+        return new LoginResult(reply, jar);
+    }
+
+    // ---- scenarios ---------------------------------------------------------
+
+    @Test
+    void anonymousRequestsToProtectedPagesRedirectToLogin() throws Exception {
+        for (String path : List.of("/dashboard", "/transactions", "/")) {
+            Reply reply = get(path, Map.of());
+
+            assertThat(reply.status()).as(path).isEqualTo(302);
+            assertThat(reply.location()).as(path).endsWith("/login");
+        }
+    }
+
+    @Test
+    void loginPageIsPublicAndCarriesACsrfField() throws Exception {
+        Reply page = get("/login", Map.of());
+
+        assertThat(page.status()).isEqualTo(200);
+        assertThat(page.body()).contains("name=\"email\"").contains("name=\"password\"");
+        assertThat(page.csrf()).isNotBlank();
+    }
+
+    @Test
+    void validCredentialsStartASessionAndLandOnTheDashboard() throws Exception {
+        LoginResult result = login(EMAIL, PASSWORD, false);
+
+        assertThat(result.reply().status()).isEqualTo(302);
+        assertThat(result.reply().location()).endsWith("/dashboard");
+        assertThat(get("/dashboard", result.jar()).status()).isEqualTo(200);
+    }
+
+    @Test
+    void everyLoginFailureIsTheSameGenericRedirect() throws Exception {
+        Reply wrongPassword = login(EMAIL, "not-the-password!", false).reply();
+        Reply unknownEmail = login("nobody@example.com", PASSWORD, false).reply();
+        Reply disabledAccount = login(DISABLED_EMAIL, PASSWORD, false).reply();
+
+        for (Reply failure : List.of(wrongPassword, unknownEmail, disabledAccount)) {
+            assertThat(failure.status()).isEqualTo(302);
+            assertThat(failure.location()).endsWith("/login?error");
+        }
+        Reply errorPage = get("/login?error", Map.of());
+        assertThat(errorPage.status()).isEqualTo(200);
+        assertThat(errorPage.body()).doesNotContain(EMAIL).doesNotContain(DISABLED_EMAIL);
+    }
+
+    @Test
+    void aLoginPostWithoutACsrfTokenIsForbidden() throws Exception {
+        Reply page = get("/login", Map.of());
+
+        Reply reply = post("/login", page.cookies(), Map.of("email", EMAIL, "password", PASSWORD));
+
+        assertThat(reply.status()).isEqualTo(403);
+    }
+
+    @Test
+    void anAuthenticatedWriteWithoutACsrfTokenIsForbiddenAndWithOneIsNot() throws Exception {
+        LoginResult result = login(EMAIL, PASSWORD, false);
+
+        Reply withoutToken = post("/transactions/999/delete", result.jar(), Map.of());
+        assertThat(withoutToken.status()).isEqualTo(403);
+
+        String token = get("/transactions", result.jar()).csrf();
+        Reply withToken = post("/transactions/999/delete", result.jar(), Map.of("_csrf", token));
+        assertThat(withToken.status()).isEqualTo(404); // passed CSRF, reached the controller: no such transaction
+    }
+
+    @Test
+    void sessionAndRememberMeCookiesAreSecureHttpOnlyAndSameSiteLax() throws Exception {
+        Reply page = get("/login", Map.of());
+        LoginResult result = login(EMAIL, PASSWORD, true);
+
+        List<String> cookies = new ArrayList<>(page.setCookies());
+        cookies.addAll(result.reply().setCookies());
+        assertThat(cookies).anyMatch(c -> c.startsWith("JSESSIONID="));
+        assertThat(cookies).anyMatch(c -> c.startsWith("remember-me="));
+        for (String cookie : cookies) {
+            assertThat(cookie.toLowerCase(Locale.ROOT)).as(cookie).contains("secure").contains("httponly")
+                    .contains("samesite=lax");
+        }
+    }
+
+    @Test
+    void rememberMePersistsATokenInTheDatabase() throws Exception {
+        login(EMAIL, PASSWORD, true);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM persistent_logins WHERE username = ?", Integer.class,
+                EMAIL)).isEqualTo(1);
+    }
+
+    @Test
+    void withoutRememberMeNoTokenIsStored() throws Exception {
+        login(EMAIL, PASSWORD, false);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM persistent_logins", Integer.class)).isZero();
+    }
+
+    @Test
+    void logoutIsAPostWithCsrfAndEndsTheSession() throws Exception {
+        LoginResult result = login(EMAIL, PASSWORD, false);
+        String token = get("/transactions", result.jar()).csrf();
+
+        assertThat(post("/logout", result.jar(), Map.of()).status()).isEqualTo(403);
+        Reply logout = post("/logout", result.jar(), Map.of("_csrf", token));
+
+        assertThat(logout.status()).isEqualTo(302);
+        assertThat(logout.location()).endsWith("/login?logout");
+        Map<String, String> afterLogout = new LinkedHashMap<>(result.jar());
+        afterLogout.putAll(logout.cookies());
+        assertThat(get("/dashboard", afterLogout).status()).isEqualTo(302);
+    }
+
+    @Test
+    void forwardedHeadersFromTheProxyDriveRedirects() throws Exception {
+        Reply reply = get("/dashboard", Map.of(), "X-Forwarded-Proto", "https", "X-Forwarded-Host",
+                "finanzas.example.org");
+
+        assertThat(reply.status()).isEqualTo(302);
+        assertThat(reply.location()).isEqualTo("https://finanzas.example.org/login");
+    }
+
+    @Test
+    void staticAssetsAndHealthStayPublic() throws Exception {
+        assertThat(get("/manifest.webmanifest", Map.of()).status()).isEqualTo(200);
+        assertThat(get("/icons/icon.svg", Map.of()).status()).isEqualTo(200);
+        assertThat(get("/actuator/health", Map.of()).status()).isEqualTo(200);
+    }
+}

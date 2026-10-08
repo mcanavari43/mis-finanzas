@@ -1,7 +1,8 @@
-# Test-only override. Takes precedence over src/main/resources/application.yml
-# on the test classpath (test-classes is resolved before classes), so
-# @SpringBootTest runs against an isolated in-memory H2 instance instead of
-# the real dev database file (jdbc:h2:file:./data/expenses). DB_CLOSE_DELAY=-1
+# Test-only overrides, layered on top of src/main/resources/application.yml
+# (config/application.yml wins over the root one), so tests run with the real
+# defaults (cookies, forwarded headers, resource chain) except for what is set
+# here: an isolated in-memory H2 instance instead of the real dev database
+# file (jdbc:h2:file:./data/expenses). DB_CLOSE_DELAY=-1
 # keeps the in-memory schema alive across pooled connections for the
 # lifetime of the test's ApplicationContext.
 # MODE=PostgreSQL (with lower-cased identifiers and PostgreSQL null ordering)

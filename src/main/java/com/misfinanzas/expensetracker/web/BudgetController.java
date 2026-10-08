@@ -20,7 +20,7 @@ import java.math.BigDecimal;
 /**
  * Lists monthly category budgets and lets the user add one (or change the
  * limit of an existing category/currency pair), edit a limit, or remove a
- * budget. Plain same-origin POST forms, compatible with SameOriginWriteFilter.
+ * budget. Plain POST forms; CSRF tokens are rendered by th:action.
  */
 @Controller
 @RequestMapping("/budgets")

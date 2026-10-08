@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
@@ -22,6 +23,8 @@ import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -53,7 +56,7 @@ class LedgerFilteringControllerTest {
     void list_defaultsToCurrentMonth_queriedInTheDatabase() throws Exception {
         YearMonth month = PinnedClockConfig.CURRENT_MONTH;
 
-        mockMvc.perform(get("/transactions"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("previousPeriod", month.minusMonths(1).toString()))
                 .andExpect(model().attribute("nextPeriod", month.plusMonths(1).toString()))
@@ -65,7 +68,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_navigatesByPeriod_withPrevAndNextLinks() throws Exception {
-        mockMvc.perform(get("/transactions").param("period", "2026-01"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2026-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("href=\"/transactions?period=2025-12\""),
@@ -80,7 +83,7 @@ class LedgerFilteringControllerTest {
                 LocalDate.of(2026, 2, 14), "Cines Yelmo", new Category("Ocio", "ocio"));
         when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of(tx));
 
-        mockMvc.perform(get("/transactions").param("period", "2025-01")
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2025-01")
                         .param("from", "2026-03-10").param("to", "2026-02-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
@@ -96,7 +99,7 @@ class LedgerFilteringControllerTest {
     void list_fallsBackToCurrentMonthWithNotice_whenRangeIsIncomplete() throws Exception {
         YearMonth month = PinnedClockConfig.CURRENT_MONTH;
 
-        mockMvc.perform(get("/transactions").param("from", "2026-02-01"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("from", "2026-02-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(
                         containsString("El rango de fechas no es válido. Se muestra el mes actual.")));
@@ -106,11 +109,11 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_fallsBackWithNotice_whenRangeIsUnparsableOrTooLong() throws Exception {
-        mockMvc.perform(get("/transactions").param("from", "2026-13-01").param("to", "nope"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("from", "2026-13-01").param("to", "nope"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("El rango de fechas no es válido.")));
 
-        mockMvc.perform(get("/transactions").param("from", "2020-01-01").param("to", "2026-01-02"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("from", "2020-01-01").param("to", "2026-01-02"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("El rango no puede superar los 5 años.")));
     }
@@ -121,7 +124,7 @@ class LedgerFilteringControllerTest {
                 new CurrencySummary("EUR", new BigDecimal("2400.00"), new BigDecimal("1234.50"), 31),
                 new CurrencySummary("USD", BigDecimal.ZERO, new BigDecimal("612.40"), 5)));
 
-        mockMvc.perform(get("/transactions").param("period", "2026-07"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2026-07"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("<span class=\"summary-currency\">EUR</span>"),
@@ -135,7 +138,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_showsEmptyStateAndNoSummary_whenRangeHasNoTransactions() throws Exception {
-        mockMvc.perform(get("/transactions").param("period", "2019-01"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2019-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("No hay movimientos en este período."),
@@ -148,7 +151,7 @@ class LedgerFilteringControllerTest {
                 LocalDate.of(2026, 3, 2), "Farmacia", new Category("Salud", "salud"));
         when(transactionRepository.findById(4L)).thenReturn(Optional.of(tx));
 
-        mockMvc.perform(get("/transactions/4/edit").param("from", "2026-03-01").param("to", "2026-03-31"))
+        mockMvc.perform(get("/transactions/4/edit").with(user(TestUsers.principal(1))).param("from", "2026-03-01").param("to", "2026-03-31"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("<input type=\"hidden\" name=\"from\" value=\"2026-03-01\"/>"),
@@ -158,7 +161,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void update_redirectsBackToCarriedPeriod() throws Exception {
-        mockMvc.perform(post("/transactions/1")
+        mockMvc.perform(post("/transactions/1").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
                         .param("date", "2026-06-15").param("concept", "Mercadona").param("category", "Supermercado")
                         .param("period", "2026-03"))
@@ -168,7 +171,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void update_redirectsBackToCarriedCustomRange() throws Exception {
-        mockMvc.perform(post("/transactions/1")
+        mockMvc.perform(post("/transactions/1").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME").param("amount", "25.00").param("currency", "EUR")
                         .param("date", "2026-06-15").param("concept", "Refund")
                         .param("from", "2026-06-30").param("to", "2026-06-01"))
@@ -177,13 +180,13 @@ class LedgerFilteringControllerTest {
 
     @Test
     void delete_redirectsBackToCarriedRange_andNeverOffSite() throws Exception {
-        mockMvc.perform(post("/transactions/7/delete").param("period", "2025-11"))
+        mockMvc.perform(post("/transactions/7/delete").with(csrf()).with(user(TestUsers.principal(1))).param("period", "2025-11"))
                 .andExpect(redirectedUrl("/transactions?period=2025-11"));
 
-        mockMvc.perform(post("/transactions/7/delete").param("from", "https://evil.example.com").param("to", "x"))
+        mockMvc.perform(post("/transactions/7/delete").with(csrf()).with(user(TestUsers.principal(1))).param("from", "https://evil.example.com").param("to", "x"))
                 .andExpect(redirectedUrl("/transactions"));
 
-        mockMvc.perform(post("/transactions/7/delete").param("period", "//evil.example.com"))
+        mockMvc.perform(post("/transactions/7/delete").with(csrf()).with(user(TestUsers.principal(1))).param("period", "//evil.example.com"))
                 .andExpect(redirectedUrl("/transactions?period=" + PinnedClockConfig.CURRENT_MONTH));
     }
 }
