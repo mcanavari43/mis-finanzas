@@ -4,7 +4,10 @@
 # Installed root-owned at /opt/mis-finanzas-deploy/deploy.sh and bound to the
 # GitHub Actions key in ~finanzas-deploy/.ssh/authorized_keys:
 #
-#   command="/opt/mis-finanzas-deploy/deploy.sh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA... github-actions
+#   restrict,command="/opt/mis-finanzas-deploy/deploy.sh" ssh-ed25519 AAAA... github-actions
+#
+# authorized_keys, ~/.ssh and the home directory are root-owned, so this
+# docker-group user cannot loosen its own key restrictions.
 #
 # The only accepted command (in SSH_ORIGINAL_COMMAND) is:
 #

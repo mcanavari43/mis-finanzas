@@ -369,7 +369,7 @@ command -v curl flock                          # both must exist (stock Ubuntu h
 **Membership in the `docker` group is root-equivalent.** Whoever gets a shell
 as `finanzas-deploy` owns the server. What limits the GitHub key is the forced
 command in `authorized_keys` (step 12.4), so never add a second key for this
-user without that `command=` prefix.
+user without the `restrict,command=` prefix.
 
 If `/etc/ssh/sshd_config` (or a file in `sshd_config.d/`) has `AllowUsers` or
 `AllowGroups`, add `finanzas-deploy` there and reload sshd.
@@ -402,13 +402,22 @@ gh secret set VPS_DEPLOY_SSH_KEY -R mcanavari43/mis-finanzas < ./finanzas-action
 VPS, bind the public key to the forced command:
 
 ```bash
-sudo install -d -o finanzas-deploy -g finanzas-deploy -m 700 /home/finanzas-deploy/.ssh
-printf 'command="/opt/mis-finanzas-deploy/deploy.sh",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding %s\n' \
+# Root owns the home dir, ~/.ssh and authorized_keys, so the docker-group
+# deploy user can never rewrite or replace its own key restrictions.
+sudo chown root:root /home/finanzas-deploy
+sudo chmod 755 /home/finanzas-deploy
+sudo install -d -o root -g root -m 755 /home/finanzas-deploy/.ssh
+printf 'restrict,command="/opt/mis-finanzas-deploy/deploy.sh" %s\n' \
   "$(cat /tmp/finanzas-actions.pub)" | sudo tee /home/finanzas-deploy/.ssh/authorized_keys >/dev/null
-sudo chown finanzas-deploy: /home/finanzas-deploy/.ssh/authorized_keys
-sudo chmod 600 /home/finanzas-deploy/.ssh/authorized_keys
+sudo chown root:root /home/finanzas-deploy/.ssh/authorized_keys
+sudo chmod 644 /home/finanzas-deploy/.ssh/authorized_keys
 rm /tmp/finanzas-actions.pub
 ```
+
+`restrict` turns off every forwarding, the PTY and `~/.ssh/rc` (including
+options added to OpenSSH later), and `command=` replaces whatever the client
+asks to run with `deploy.sh`. Nothing writes to the home directory: Docker
+credentials live in a per-run temp dir.
 
 If you generated the pair on the VPS instead, run `gh secret set
 VPS_DEPLOY_SSH_KEY < key` wherever `gh` and the key are, never by pasting.
