@@ -690,11 +690,15 @@ email or a weak password stops the container with a message naming the
 variable (never the value). If the variables are missing the container still
 starts and logs a warning, but nobody can log in (the login form sits behind
 nginx basic auth). The tenant-ownership migration (V5) gives every existing
-transaction, category and budget to this admin, so a database that already
-holds data **will not start** without the two variables: the container exits
+transaction, category and budget to the lowest-id **enabled** admin (a
+disabled admin never becomes the owner; the startup log names the chosen
+owner by email), so a database that already holds data and has no enabled
+admin **will not start** without the two variables: the container exits
 with a message pointing back to this section, before it changes the schema.
 Set them and restart. The demo does not use them (it discards its own
-fictitious rows and reseeds them for the demo user).
+fictitious rows and reseeds them for the demo user, but only when the
+database holds no account other than the demo user; with a real account
+present it refuses to start instead of wiping anything).
 
 ### 13.3 Start the container
 

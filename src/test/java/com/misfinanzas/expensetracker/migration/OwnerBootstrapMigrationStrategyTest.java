@@ -298,4 +298,47 @@ class OwnerBootstrapMigrationStrategyTest {
         assertThat(count(db, "category_budgets")).isZero();
         assertThat(db.flyway().info().pending()).isEmpty();
     }
+
+    @Test
+    void theDemoProfileNeverWipesADatabaseThatHoldsARealAccount() {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('real@example.com', 'x', 'ADMIN', TRUE, NOW())");
+
+        assertThatThrownBy(() -> strategy("", "", true).migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("demo")
+                .hasMessageContaining("real account");
+        assertThat(count(db, "transactions")).isEqualTo(2);
+        assertThat(count(db, "categories")).isEqualTo(2);
+        assertThat(count(db, "category_budgets")).isEqualTo(1);
+        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
+    }
+
+    @Test
+    void aV4DatabaseWhoseOnlyAdminIsDisabledHasNoOwnerAndRefusesToMigrate() {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('off@example.com', 'x', 'ADMIN', FALSE, NOW())");
+
+        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("enabled admin")
+                .hasMessageContaining("13.2");
+        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
+    }
+
+    @Test
+    void theChosenOwnerIsLoggedByEmailOnly(CapturedOutput output) {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('off@example.com', 'secret-hash', 'ADMIN', FALSE, NOW())");
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('on@example.com', 'secret-hash', 'ADMIN', TRUE, NOW())");
+
+        strategy("", "", false).migrate(db.flyway());
+
+        assertThat(output.getAll()).contains("on@example.com").doesNotContain("secret-hash")
+                .doesNotContain("off@example.com");
+    }
 }
