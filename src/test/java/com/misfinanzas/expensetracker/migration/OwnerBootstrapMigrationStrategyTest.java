@@ -5,6 +5,9 @@ import com.misfinanzas.expensetracker.config.UserBootstrap;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -22,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * admin from the environment (normal profiles) or the demo user (demo
  * profile), only into an empty table. Each test gets its own in-memory H2.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class OwnerBootstrapMigrationStrategyTest {
 
     private static final String PASSWORD = "correct-horse-battery";
@@ -137,5 +141,38 @@ class OwnerBootstrapMigrationStrategyTest {
         strategy("", "", true).migrate(other.flyway());
         assertThat(users(other)).extracting(user -> user.get("email"))
                 .containsExactly("owner@example.com", UserBootstrap.DEMO_EMAIL);
+    }
+
+    @Test
+    void aDatabaseHoldingOnlyTheDemoUserStillGetsItsAdmin() {
+        Db db = freshDatabase();
+        strategy("", "", true).migrate(db.flyway()); // leaves just the demo row, e.g. a profile switch
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(users(db)).extracting(user -> user.get("email"))
+                .containsExactly(UserBootstrap.DEMO_EMAIL, "owner@example.com");
+        assertThat(users(db).get(1)).containsEntry("role", "ADMIN");
+    }
+
+    @Test
+    void settingTheAdminVariablesWhenAccountsExistWarnsWithoutLeakingValues(CapturedOutput output) {
+        Db db = freshDatabase();
+        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+
+        strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
+
+        assertThat(output.getAll()).contains("APP_ADMIN_EMAIL").contains("ignored")
+                .doesNotContain("second@example.com").doesNotContain("another-long-password");
+    }
+
+    @Test
+    void noWarningAboutIgnoredVariablesWhenTheyAreNotSet(CapturedOutput output) {
+        Db db = freshDatabase();
+        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+
+        strategy("", "", false).migrate(db.flyway());
+
+        assertThat(output.getAll()).doesNotContain("ignored");
     }
 }

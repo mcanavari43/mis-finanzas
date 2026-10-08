@@ -9,10 +9,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Refuses to start when the {@code demo} profile is combined with a deploy
- * profile ({@code app.deploy-profiles}, default {@code prod}): the demo signs
- * every visitor in as the demo user, so on a real deployment it would be an
- * open door.
+ * Refuses to start when the {@code demo} profile is combined with any other
+ * profile except an allow-listed one ({@code app.demo-allowed-profiles},
+ * default {@code test}): the demo signs every visitor in without a password,
+ * so next to a deploy profile (prod, staging, anything not known to be safe)
+ * it would be an open door. An allow-list fails safe for profiles added later.
  *
  * <p>It is an {@link EnvironmentPostProcessor} registered in
  * {@code META-INF/spring.factories} and ordered last, so it runs after the
@@ -22,8 +23,8 @@ import java.util.List;
 public class ProfileGuard implements EnvironmentPostProcessor, Ordered {
 
     static final String DEMO = "demo";
-    private static final String DEPLOY_PROFILES_PROPERTY = "app.deploy-profiles";
-    private static final String[] DEFAULT_DEPLOY_PROFILES = {"prod"};
+    private static final String ALLOWED_PROPERTY = "app.demo-allowed-profiles";
+    private static final String[] DEFAULT_ALLOWED = {"test"};
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
@@ -31,11 +32,12 @@ public class ProfileGuard implements EnvironmentPostProcessor, Ordered {
         if (!active.contains(DEMO)) {
             return;
         }
-        String[] deploy = environment.getProperty(DEPLOY_PROFILES_PROPERTY, String[].class, DEFAULT_DEPLOY_PROFILES);
-        for (String profile : deploy) {
-            if (active.contains(profile.strip())) {
+        List<String> allowed = Arrays.stream(environment.getProperty(ALLOWED_PROPERTY, String[].class, DEFAULT_ALLOWED))
+                .map(String::strip).toList();
+        for (String profile : active) {
+            if (!DEMO.equals(profile) && !allowed.contains(profile)) {
                 throw new IllegalStateException("The '" + DEMO + "' profile signs every visitor in without a password"
-                        + " and must never be combined with the deploy profile '" + profile.strip() + "'");
+                        + " and must not be combined with the profile '" + profile + "'");
             }
         }
     }

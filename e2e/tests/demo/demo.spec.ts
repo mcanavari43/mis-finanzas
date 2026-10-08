@@ -1,9 +1,9 @@
 import { test, expect } from '../console-guard';
 import { test as plainTest } from '@playwright/test';
 
-// The public demo (Spring profile `demo`) needs no login: it currently runs an
-// interim permitAll security chain. Once multi-user lands, the demo profile
-// signs visitors in automatically, so these checks stay login-free in demo.
+// The public demo (Spring profile `demo`) needs no login: the demo security chain
+// signs every visitor in automatically as the seeded demo user (DemoAutoLoginFilter),
+// so these checks stay login-free.
 //
 // Selectors use roles and labels from messages_es.properties (default locale es).
 

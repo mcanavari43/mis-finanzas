@@ -58,8 +58,13 @@ public class UserBootstrap {
             createDemoUserIfMissing(jdbc);
             return;
         }
-        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
+        // The demo row does not count: a database that only holds it still needs its admin.
+        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email <> ?", Integer.class,
+                DEMO_EMAIL);
         if (existing != null && existing > 0) {
+            if (!adminEmail.isEmpty() || !adminPassword.isEmpty()) {
+                log.warn("APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are set but accounts already exist: they are ignored.");
+            }
             return;
         }
         if (adminEmail.isEmpty() && adminPassword.isEmpty()) {
