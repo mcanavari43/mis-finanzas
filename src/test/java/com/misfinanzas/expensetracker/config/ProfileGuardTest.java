@@ -35,22 +35,34 @@ class ProfileGuardTest {
     }
 
     @Test
-    void demoOnItsOwnAndEveryOtherCombinationAreAllowed() {
-        assertThatCode(() -> guard.postProcessEnvironment(environment("demo"), null)).doesNotThrowAnyException();
-        assertThatCode(() -> guard.postProcessEnvironment(environment("prod"), null)).doesNotThrowAnyException();
-        assertThatCode(() -> guard.postProcessEnvironment(environment(), null)).doesNotThrowAnyException();
-        assertThatCode(() -> guard.postProcessEnvironment(environment("demo", "local"), null))
-                .doesNotThrowAnyException();
+    void demoTogetherWithAnyOtherProfileIsRefused() {
+        for (String other : new String[]{"staging", "local", "dev"}) {
+            assertThatThrownBy(() -> guard.postProcessEnvironment(environment("demo", other), null))
+                    .as(other)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(other);
+        }
     }
 
     @Test
-    void theDeployProfilesAreConfigurable() {
-        MockEnvironment staging = environment("demo", "staging");
-        staging.setProperty("app.deploy-profiles", "prod,staging");
+    void demoOnItsOwnOrWithTheAllowListedTestProfileIsAllowedAndOtherProfilesAloneAreNotConcerned() {
+        assertThatCode(() -> guard.postProcessEnvironment(environment("demo"), null)).doesNotThrowAnyException();
+        assertThatCode(() -> guard.postProcessEnvironment(environment("demo", "test"), null))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> guard.postProcessEnvironment(environment("prod"), null)).doesNotThrowAnyException();
+        assertThatCode(() -> guard.postProcessEnvironment(environment("staging"), null)).doesNotThrowAnyException();
+        assertThatCode(() -> guard.postProcessEnvironment(environment(), null)).doesNotThrowAnyException();
+    }
 
-        assertThatThrownBy(() -> guard.postProcessEnvironment(staging, null))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("staging");
+    @Test
+    void theAllowListIsConfigurable() {
+        MockEnvironment withLocal = environment("demo", "local");
+        withLocal.setProperty("app.demo-allowed-profiles", "test,local");
+        assertThatCode(() -> guard.postProcessEnvironment(withLocal, null)).doesNotThrowAnyException();
+
+        MockEnvironment test = environment("demo", "test");
+        test.setProperty("app.demo-allowed-profiles", "local");
+        assertThatThrownBy(() -> guard.postProcessEnvironment(test, null)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
