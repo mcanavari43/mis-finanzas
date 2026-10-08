@@ -1,8 +1,13 @@
 # The delivery pipeline for main, one chained graph per push:
 #
 #   Unit tests ─────────┐
-#   PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod ─► E2E prod
+#   PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod
 #   Deploy script tests ┘                                                  (skipped unless enabled)
+#
+# Prod has no browser E2E: it sits behind basic auth, and its password must
+# never reach CI (traces, screenshots, logs). Its check is the VPS deploy
+# script's own health wait on 127.0.0.1:9201, which rolls back and fails the
+# "Deploy prod" job when the new image is unhealthy.
 #
 # Pull requests do NOT run this workflow: they only need the tests (ci.yml).
 #
@@ -320,7 +325,9 @@ jobs:
       packages: read
     steps:
       # The SAME sha-<shortsha> image that dev just tested. The VPS refuses
-      # prod until deploy/prod/compose.yml exists there.
+      # prod until deploy/prod/compose.yml exists there. deploy.sh waits for
+      # /actuator/health on 127.0.0.1:9201; if it never turns UP it rolls back
+      # to the previous prod tag and exits non-zero, failing this job.
       - name: Deploy over SSH (pinned host key)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -351,73 +358,3 @@ jobs:
       - name: Remove the SSH key
         if: always()
         run: rm -f ~/.ssh/deploy_key
-
-  e2e-prod:
-    name: E2E prod
-    # Skipped whenever deploy-prod is skipped.
-    needs: deploy-prod
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - project: desktop-chromium
-            browser: chromium
-          - project: iphone-webkit
-            browser: webkit
-    defaults:
-      run:
-        working-directory: e2e
-    env:
-      E2E_BASE_URL: https://finanzas.omnigestion.app
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install ${{ matrix.browser }}
-        env:
-          BROWSER: ${{ matrix.browser }}
-        run: npx playwright install --with-deps "$BROWSER"
-
-      - name: Wait for prod (health UP)
-        run: |
-          set -uo pipefail
-          deadline=$((SECONDS + 180))
-          until curl -fsS --max-time 5 "$E2E_BASE_URL/actuator/health" | grep -q '"status":"UP"'; do
-            if ((SECONDS >= deadline)); then
-              echo "::error::$E2E_BASE_URL is not healthy after 3 minutes"
-              exit 1
-            fi
-            sleep 5
-          done
-          echo "$E2E_BASE_URL is healthy"
-
-      # READ-ONLY: the prod suite never writes data.
-      - name: Run the read-only prod E2E tests
-        env:
-          PROJECT: ${{ matrix.project }}
-        run: npx playwright test tests/prod --project="$PROJECT"
-
-      - name: Upload the HTML report
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report-prod-${{ matrix.project }}
-          path: e2e/playwright-report/
-          if-no-files-found: ignore
-          retention-days: 7
