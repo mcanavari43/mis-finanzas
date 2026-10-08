@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <!-- Shared <head> content: include with th:replace="~{fragments/layout :: appHead}". -->
     <th:block th:fragment="appHead">
@@ -47,6 +47,11 @@
                th:classappend="${#locale.language == 'it'} ? 'is-active'"
                th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
         </nav>
+        <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->
+        <form class="logout-form" th:action="@{/logout}" method="post" th:unless="${demoMode}"
+              sec:authorize="isAuthenticated()">
+            <button type="submit" class="button button-ghost" th:text="#{nav.logout}">Sign out</button>
+        </form>
     </header>
     <nav class="tabbar" th:aria-label="#{nav.main}">
         <a class="tab" th:href="@{/dashboard}" th:classappend="${active == 'dashboard'} ? 'is-active'"

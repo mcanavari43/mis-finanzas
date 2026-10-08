@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -57,8 +58,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @DirtiesContext
 class DemoProfileIntegrationTest {
-
-    private static final String DEMO_HOST = "demo.finanzas.omnigestion.app";
 
     @Autowired
     private MockMvc mockMvc;
@@ -108,7 +107,7 @@ class DemoProfileIntegrationTest {
                         not(containsString("data-loading-form")))));
 
         MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", "x".getBytes());
-        mockMvc.perform(multipart("/upload").file(photo))
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()))
                 .andExpect(redirectedUrl("/transactions/new?type=EXPENSE"));
     }
 
@@ -146,20 +145,17 @@ class DemoProfileIntegrationTest {
     }
 
     @Test
-    void writesPassTheSameOriginCheckBehindTheTlsTerminatingProxy() throws Exception {
-        mockMvc.perform(post("/budgets/999999/delete")
-                        .header("X-Forwarded-Proto", "https")
-                        .header("X-Forwarded-Host", DEMO_HOST)
-                        .header("X-Forwarded-Port", "443")
-                        .header("Origin", "https://" + DEMO_HOST))
-                .andExpect(status().isNotFound()); // past the filter: the budget simply does not exist
+    void writesStillRequireACsrfToken() throws Exception {
+        mockMvc.perform(post("/budgets/999999/delete").with(csrf()))
+                .andExpect(status().isNotFound()); // past CSRF: the budget simply does not exist
 
-        mockMvc.perform(post("/budgets/999999/delete")
-                        .header("X-Forwarded-Proto", "https")
-                        .header("X-Forwarded-Host", DEMO_HOST)
-                        .header("X-Forwarded-Port", "443")
-                        .header("Origin", "https://evil.example.com"))
+        mockMvc.perform(post("/budgets/999999/delete"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void theLoginPageDoesNotExistInTheDemo() throws Exception {
+        mockMvc.perform(get("/login")).andExpect(status().isNotFound());
     }
 
     @Test

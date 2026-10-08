@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
@@ -19,6 +20,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -66,7 +69,7 @@ class TransactionEditDeleteFlowIntegrationTest {
 
         assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("50.00");
 
-        mockMvc.perform(post("/transactions/" + expense.getId())
+        mockMvc.perform(post("/transactions/" + expense.getId()).with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE")
                         .param("amount", "80.00")
                         .param("currency", "EUR")
@@ -98,7 +101,7 @@ class TransactionEditDeleteFlowIntegrationTest {
 
         assertThat(transactionService.expenseTotal(FROM, TO, "EUR")).isEqualByComparingTo("100.00");
 
-        mockMvc.perform(post("/transactions/" + groceriesExpense.getId() + "/delete"))
+        mockMvc.perform(post("/transactions/" + groceriesExpense.getId() + "/delete").with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
@@ -118,7 +121,7 @@ class TransactionEditDeleteFlowIntegrationTest {
 
         assertThat(transactionService.incomeTotal(FROM, TO, "EUR")).isEqualByComparingTo("1500.00");
 
-        mockMvc.perform(post("/transactions/" + income.getId())
+        mockMvc.perform(post("/transactions/" + income.getId()).with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1600.00")
                         .param("currency", "EUR")

@@ -45,14 +45,24 @@ spring:
       max-request-size: 10MB
 
 server:
-  # The app has no authentication, so it only listens on loopback by default.
-  # To reach it from the phone, set SERVER_ADDRESS deliberately: to the
+  # Loopback by default, so a bare local run is reachable only from this
+  # machine. To reach it from the phone, set SERVER_ADDRESS deliberately: to the
   # machine's Tailscale IP (preferred) or to 0.0.0.0 for every interface.
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
-  # Behind a reverse proxy (the public demo) set FORWARD_HEADERS_STRATEGY=framework
-  # so X-Forwarded-Proto/Host/Port drive redirects and the same-origin check.
-  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  # Behind a reverse proxy, X-Forwarded-Proto/Host/Port/For (sent by nginx) drive
+  # redirects and the secure-cookie decision. "native" lets Tomcat honour them
+  # only from internal proxy addresses (loopback and private ranges).
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  servlet:
+    session:
+      cookie:
+        # Secure + HttpOnly + SameSite=Lax. Browsers accept Secure cookies on
+        # https and on http://localhost; to log in over plain http on a LAN
+        # address (e.g. Tailscale) set SESSION_COOKIE_SECURE=false.
+        secure: ${SESSION_COOKIE_SECURE:true}
+        http-only: true
+        same-site: lax
 
 # Optional: when ANTHROPIC_API_KEY is unset, receipt extraction is disabled
 # (logged at startup) and every upload falls back to the manual-entry form.
