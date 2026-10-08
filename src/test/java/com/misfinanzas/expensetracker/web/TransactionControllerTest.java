@@ -210,7 +210,7 @@ class TransactionControllerTest {
 
     @Test
     void create_showsTheLocalizedCategoryRequiredMessage_forBlankExpenseCategory() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .header("Accept-Language", "es")
                         .param("type", "EXPENSE")
                         .param("amount", "25.00")
