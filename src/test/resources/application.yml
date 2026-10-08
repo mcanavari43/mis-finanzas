@@ -4,9 +4,12 @@
 # the real dev database file (jdbc:h2:file:./data/expenses). DB_CLOSE_DELAY=-1
 # keeps the in-memory schema alive across pooled connections for the
 # lifetime of the test's ApplicationContext.
+# MODE=PostgreSQL (with lower-cased identifiers and PostgreSQL null ordering)
+# keeps the fast suite close to production's PostgreSQL; the Testcontainers
+# suite (@Tag("postgres")) checks the real engine.
 spring:
   datasource:
-    url: jdbc:h2:mem:expense-tracker-test;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:expense-tracker-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
