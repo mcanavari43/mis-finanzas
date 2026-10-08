@@ -3,7 +3,6 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
-import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,14 +40,11 @@ class BudgetControllerTest {
     @MockBean
     private BudgetService budgetService;
 
-    @MockBean
-    private CategoryRepository categoryRepository;
-
     @Test
     void list_rendersBudgetsAndCategoryChoices() throws Exception {
-        Category ocio = new Category("Ocio", "ocio");
-        when(budgetService.findAll()).thenReturn(List.of(new CategoryBudget(ocio, "EUR", new BigDecimal("150.00"))));
-        when(categoryRepository.findAllByOrderByDisplayNameAsc()).thenReturn(List.of(ocio));
+        Category ocio = new Category(1L, "Ocio", "ocio");
+        when(budgetService.findAll(1L)).thenReturn(List.of(new CategoryBudget(1L, ocio, "EUR", new BigDecimal("150.00"))));
+        when(budgetService.categories(1L)).thenReturn(List.of(ocio));
 
         mockMvc.perform(get("/budgets").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
@@ -64,7 +60,7 @@ class BudgetControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/budgets"));
 
-        verify(budgetService).save(3L, "EUR", new BigDecimal("200.00"));
+        verify(budgetService).save(1L, 3L, "EUR", new BigDecimal("200.00"));
     }
 
     @Test
@@ -80,14 +76,14 @@ class BudgetControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(model().attributeHasFieldErrors("form", "categoryId", "monthlyLimit"));
 
-        verify(budgetService, never()).save(any(), any(), any());
+        verify(budgetService, never()).save(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any());
     }
 
     @Test
     void updateLimit_acceptsPositiveAmounts_andRejectsOthers() throws Exception {
         mockMvc.perform(post("/budgets/4").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "120.50"))
                 .andExpect(redirectedUrl("/budgets"));
-        verify(budgetService).updateLimit(4L, new BigDecimal("120.50"));
+        verify(budgetService).updateLimit(1L, 4L, new BigDecimal("120.50"));
 
         mockMvc.perform(post("/budgets/5").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "0"))
                 .andExpect(status().isOk())
@@ -95,12 +91,32 @@ class BudgetControllerTest {
         mockMvc.perform(post("/budgets/5").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "1.999"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("limitError", 5L));
-        verify(budgetService, never()).updateLimit(org.mockito.ArgumentMatchers.eq(5L), any());
+        verify(budgetService, never()).updateLimit(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(5L), any());
     }
 
     @Test
     void delete_removesAndRedirects() throws Exception {
         mockMvc.perform(post("/budgets/4/delete").with(csrf()).with(user(TestUsers.principal(1)))).andExpect(redirectedUrl("/budgets"));
-        verify(budgetService).delete(4L);
+        verify(budgetService).delete(1L, 4L);
+    }
+
+    @Test
+    void everyRouteActsOnTheAuthenticatedUsersId() throws Exception {
+        Category theirs = new Category(2L, "Zapatos", "zapatos");
+        when(budgetService.findAll(2L)).thenReturn(List.of(new CategoryBudget(2L, theirs, "USD", new BigDecimal("33.00"))));
+        when(budgetService.categories(2L)).thenReturn(List.of(theirs));
+
+        mockMvc.perform(get("/budgets").with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Zapatos")));
+        mockMvc.perform(post("/budgets/4/delete").with(csrf()).with(user(TestUsers.principal(2))))
+                .andExpect(redirectedUrl("/budgets"));
+        mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(2))).param("categoryId", "9")
+                        .param("currency", "usd").param("monthlyLimit", "10.00"))
+                .andExpect(redirectedUrl("/budgets"));
+
+        verify(budgetService).delete(2L, 4L);
+        verify(budgetService).save(2L, 9L, "USD", new BigDecimal("10.00"));
+        verify(budgetService, never()).delete(org.mockito.ArgumentMatchers.eq(1L), any());
     }
 }

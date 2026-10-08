@@ -58,6 +58,10 @@ class OwnerBootstrapMigrationStrategyTest {
         return db.jdbc().queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
     }
 
+    private static int countOwnedBy(Db db, String table, long userId) {
+        return db.jdbc().queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?", Integer.class, userId);
+    }
+
     private OwnerBootstrapMigrationStrategy strategy(String email, String password, boolean demo) {
         return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, demo, encoder,
                 PinnedClockConfig.clockAt(PinnedClockConfig.TODAY)));
@@ -197,13 +201,41 @@ class OwnerBootstrapMigrationStrategyTest {
     // ---------- staged bootstrap (the owner must exist before the tenant-ownership migration) ----------
 
     @Test
-    void aFreshDatabaseGetsItsAdminAndIsFullyMigrated() {
+    void aFreshDatabaseGetsItsAdminAndReachesTheLatestSchema() {
         Db db = freshDatabase();
 
         strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1);
         assertThat(db.flyway().info().pending()).isEmpty();
+        assertThat(db.flyway().info().current().getVersion().isNewerThan("4")).isTrue();
+    }
+
+    @Test
+    void aV4DatabaseWithDataAndNoUsersGetsTheOwnerBeforeTheBackfill() {
+        Db db = databaseAtV4WithData();
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        long ownerId = db.jdbc().queryForObject("SELECT id FROM users WHERE role = 'ADMIN'", Long.class);
+        assertThat(countOwnedBy(db, "categories", ownerId)).isEqualTo(2);
+        assertThat(countOwnedBy(db, "transactions", ownerId)).isEqualTo(2);
+        assertThat(countOwnedBy(db, "category_budgets", ownerId)).isEqualTo(1);
+        assertThat(db.jdbc().queryForObject("SELECT SUM(amount) FROM transactions", java.math.BigDecimal.class))
+                .isEqualByComparingTo("912.50");
+    }
+
+    @Test
+    void aV4DatabaseWithDataAndAnExistingAdminAssignsEverythingToIt() {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('old@example.com', 'x', 'ADMIN', TRUE, NOW())");
+
+        strategy("ignored@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1);
+        long ownerId = db.jdbc().queryForObject("SELECT id FROM users", Long.class);
+        assertThat(countOwnedBy(db, "transactions", ownerId)).isEqualTo(2);
     }
 
     @Test
@@ -240,6 +272,18 @@ class OwnerBootstrapMigrationStrategyTest {
         strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1).first().satisfies(user -> assertThat(user).containsEntry("role", "ADMIN"));
+    }
+
+    @Test
+    void aMigratedDatabaseWithUsersIsNotStagedAndGetsNoNewUser() {
+        Db db = freshDatabase();
+        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+        db.jdbc().update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES ('Food', 'food', 1)");
+
+        strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1);
+        assertThat(count(db, "categories")).isEqualTo(1);
     }
 
     @Test

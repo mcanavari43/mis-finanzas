@@ -27,6 +27,10 @@ import java.time.LocalDate;
  * cross-currency aggregation"), defaulting to EUR.
  *
  * <p>{@code category} is required for EXPENSE and nullable for INCOME.
+ *
+ * <p>{@code userId} is the owner: a plain column, not an association, set once
+ * at creation. The database also enforces that the category belongs to the
+ * same user (composite foreign key, V5).
  */
 @Entity
 @Table(name = "transactions")
@@ -35,6 +39,9 @@ public class Transaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private Long userId;
 
     // VARCHAR + CHECK in the schema (V1), not a vendor ENUM: the JDBC type must be
     // pinned or Hibernate's H2 dialect would expect a native ENUM column.
@@ -69,8 +76,9 @@ public class Transaction {
         // JPA
     }
 
-    public Transaction(TransactionType type, BigDecimal amount, String currency,
+    public Transaction(Long userId, TransactionType type, BigDecimal amount, String currency,
                         LocalDate date, String concept, Category category) {
+        this.userId = userId;
         this.type = type;
         this.amount = amount;
         this.currency = currency;
@@ -93,6 +101,10 @@ public class Transaction {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public TransactionType getType() {

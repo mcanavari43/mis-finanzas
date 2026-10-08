@@ -21,6 +21,10 @@ import java.util.stream.IntStream;
  * Application service for saving, editing, and deleting transactions, and
  * for the dashboard's period aggregation queries.
  *
+ * <p>Every method takes the owner's {@code userId} first and only ever sees
+ * that user's rows; an id that does not exist for the user is a
+ * {@link NoSuchElementException} (404), whoever it belongs to.
+ *
  * <p>For EXPENSE transactions, the suggested category name is routed
  * through {@link CategoryNormalizer} before persisting, so near-duplicate
  * category names (by normalized key) are silently merged rather than
@@ -38,33 +42,43 @@ public class TransactionService {
         this.categoryNormalizer = categoryNormalizer;
     }
 
-    public Transaction save(TransactionType type, TransactionCommand command) {
-        Category category = resolveCategory(type, command.categoryName());
-        Transaction transaction = new Transaction(type, command.amount(), command.currency(),
+    public Transaction save(long userId, TransactionType type, TransactionCommand command) {
+        Category category = resolveCategory(userId, type, command.categoryName());
+        Transaction transaction = new Transaction(userId, type, command.amount(), command.currency(),
                 command.date(), command.concept(), category);
         return transactionRepository.save(transaction);
     }
 
-    public Transaction edit(Long id, TransactionCommand command) {
-        Transaction transaction = transactionRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+    public Transaction edit(long userId, Long id, TransactionCommand command) {
+        Transaction transaction = find(userId, id);
         transaction.setAmount(command.amount());
         transaction.setCurrency(command.currency());
         transaction.setDate(command.date());
         transaction.setConcept(command.concept());
-        transaction.setCategory(resolveCategory(transaction.getType(), command.categoryName()));
+        transaction.setCategory(resolveCategory(userId, transaction.getType(), command.categoryName()));
         return transactionRepository.save(transaction);
     }
 
-    public void delete(Long id) {
-        transactionRepository.findById(id)
+    /** The user's transaction; an unknown id and another user's id are indistinguishable (both 404). */
+    public Transaction find(long userId, Long id) {
+        return transactionRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
-        transactionRepository.deleteById(id);
+    }
+
+    public void delete(long userId, Long id) {
+        if (transactionRepository.deleteByIdAndUserId(id, userId) == 0) {
+            throw new NoSuchElementException("Transaction not found: " + id);
+        }
+    }
+
+    /** The user's category names, for the receipt extraction prompt. */
+    public List<String> categoryNames(long userId) {
+        return categoryNormalizer.names(userId);
     }
 
     /** Ledger rows within a date range, newest first (filtered and sorted by the database). */
-    public List<Transaction> transactionsInPeriod(LocalDate from, LocalDate to) {
-        return transactionRepository.findByDateBetweenOrderByDateDescIdDesc(from, to);
+    public List<Transaction> transactionsInPeriod(long userId, LocalDate from, LocalDate to) {
+        return transactionRepository.findByUserIdAndDateBetweenOrderByDateDescIdDesc(userId, from, to);
     }
 
     /**
@@ -72,10 +86,10 @@ public class TransactionService {
      * per currency present (never mixed), most used first and ties broken
      * alphabetically, like the dashboard's currency selector.
      */
-    public List<CurrencySummary> ledgerSummary(LocalDate from, LocalDate to) {
+    public List<CurrencySummary> ledgerSummary(long userId, LocalDate from, LocalDate to) {
         Map<String, CurrencySummary> byCurrency = new LinkedHashMap<>();
         List<TransactionRepository.CurrencyTypeTotal> rows =
-                transactionRepository.sumByCurrencyAndTypeInPeriod(from, to);
+                transactionRepository.sumByCurrencyAndTypeInPeriod(userId, from, to);
         for (TransactionRepository.CurrencyTypeTotal row : rows) {
             CurrencySummary current = byCurrency.getOrDefault(row.getCurrency(),
                     new CurrencySummary(row.getCurrency(), BigDecimal.ZERO, BigDecimal.ZERO, 0));
@@ -93,20 +107,20 @@ public class TransactionService {
                 .toList();
     }
 
-    public BigDecimal incomeTotal(LocalDate from, LocalDate to, String currency) {
-        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, currency, from, to);
+    public BigDecimal incomeTotal(long userId, LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.INCOME, currency, from, to);
     }
 
-    public BigDecimal expenseTotal(LocalDate from, LocalDate to, String currency) {
-        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, currency, from, to);
+    public BigDecimal expenseTotal(long userId, LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(userId, TransactionType.EXPENSE, currency, from, to);
     }
 
     /**
      * Currencies present in the period, most used first. The dashboard
      * aggregates one currency at a time and offers these as the choices.
      */
-    public List<String> currenciesInPeriod(LocalDate from, LocalDate to) {
-        return transactionRepository.findCurrenciesByPeriod(from, to);
+    public List<String> currenciesInPeriod(long userId, LocalDate from, LocalDate to) {
+        return transactionRepository.findCurrenciesByPeriod(userId, from, to);
     }
 
     /**
@@ -115,9 +129,10 @@ public class TransactionService {
      * empty list when there are no expenses in the period, to avoid dividing
      * by zero.
      */
-    public List<CategoryBreakdown> categoryBreakdown(LocalDate from, LocalDate to, String currency) {
+    public List<CategoryBreakdown> categoryBreakdown(long userId, LocalDate from, LocalDate to,
+                                                     String currency) {
         List<TransactionRepository.CategoryTotal> totals =
-                transactionRepository.sumAmountByCategoryAndPeriod(currency, from, to);
+                transactionRepository.sumAmountByCategoryAndPeriod(userId, currency, from, to);
         BigDecimal grandTotal = totals.stream()
                 .map(TransactionRepository.CategoryTotal::getTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -181,13 +196,13 @@ public class TransactionService {
     public record CurrencySummary(String currency, BigDecimal income, BigDecimal expense, long count) {
     }
 
-    private Category resolveCategory(TransactionType type, String categoryName) {
+    private Category resolveCategory(long userId, TransactionType type, String categoryName) {
         if (type == TransactionType.INCOME) {
             return null;
         }
         if (categoryName == null || categoryName.isBlank()) {
             throw new IllegalArgumentException("category is required for an expense");
         }
-        return categoryNormalizer.resolve(categoryName);
+        return categoryNormalizer.resolve(userId, categoryName);
     }
 }

@@ -5,6 +5,8 @@ import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.service.TransactionService.CurrencySummary;
+import com.misfinanzas.expensetracker.support.Owners;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -27,29 +29,39 @@ class LedgerQueriesTest {
     @Autowired
     private CategoryRepository categoryRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "ledger@example.com");
+    }
+
     private Transaction save(TransactionType type, String amount, String currency, LocalDate date, String concept,
                              Category category) {
-        return transactionRepository.save(new Transaction(type, new BigDecimal(amount), currency, date, concept,
+        return transactionRepository.save(new Transaction(userId, type, new BigDecimal(amount), currency, date, concept,
                 category));
     }
 
     @Test
     void findByDateBetween_isInclusive_andOrdersByDateThenIdDescending() {
-        Category food = categoryRepository.save(new Category("Supermercado", "supermercado"));
+        Category food = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
         Transaction first = save(TransactionType.EXPENSE, "1.00", "EUR", FROM, "First day", food);
         Transaction lastA = save(TransactionType.EXPENSE, "1.00", "EUR", TO, "Last day A", food);
         Transaction lastB = save(TransactionType.EXPENSE, "1.00", "EUR", TO, "Last day B", food);
         save(TransactionType.EXPENSE, "1.00", "EUR", FROM.minusDays(1), "Before", food);
         save(TransactionType.EXPENSE, "1.00", "EUR", TO.plusDays(1), "After", food);
 
-        assertThat(transactionRepository.findByDateBetweenOrderByDateDescIdDesc(FROM, TO))
+        assertThat(transactionRepository.findByUserIdAndDateBetweenOrderByDateDescIdDesc(userId, FROM, TO))
                 .extracting(Transaction::getId)
                 .containsExactly(lastB.getId(), lastA.getId(), first.getId());
     }
 
     @Test
     void ledgerSummary_givesOneLinePerCurrency_neverMixingAmounts() {
-        Category food = categoryRepository.save(new Category("Supermercado", "supermercado"));
+        Category food = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
         save(TransactionType.INCOME, "2400.00", "EUR", FROM, "Salary", null);
         save(TransactionType.EXPENSE, "40.00", "EUR", FROM.plusDays(3), "Mercadona", food);
         save(TransactionType.EXPENSE, "10.50", "EUR", FROM.plusDays(4), "Lidl", food);
@@ -58,7 +70,7 @@ class LedgerQueriesTest {
 
         TransactionService service = new TransactionService(transactionRepository, null);
 
-        assertThat(service.ledgerSummary(FROM, TO))
+        assertThat(service.ledgerSummary(userId, FROM, TO))
                 .usingRecursiveFieldByFieldElementComparator(
                         org.assertj.core.api.recursive.comparison.RecursiveComparisonConfiguration.builder()
                                 .withComparatorForType(BigDecimal::compareTo, BigDecimal.class).build())
@@ -69,6 +81,6 @@ class LedgerQueriesTest {
 
     @Test
     void ledgerSummary_isEmpty_whenRangeHasNoRows() {
-        assertThat(new TransactionService(transactionRepository, null).ledgerSummary(FROM, TO)).isEmpty();
+        assertThat(new TransactionService(transactionRepository, null).ledgerSummary(userId, FROM, TO)).isEmpty();
     }
 }

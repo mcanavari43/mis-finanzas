@@ -1,5 +1,8 @@
 package com.misfinanzas.expensetracker.integration;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.misfinanzas.expensetracker.support.Owners;
+import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
@@ -46,20 +49,30 @@ class CategoryMergeIntegrationTest {
     @MockBean
     private ReceiptExtractor receiptExtractor;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "owner@example.com");
+    }
+
     @Test
     void caseAccentAndWhitespaceVariants_silentlyMergeIntoOneCategory() {
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("30.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("30.00"), "EUR",
                 LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("20.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("20.00"), "EUR",
                 LocalDate.of(2026, 6, 15), "Carrefour", "SUPERMERCADO "));
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("50.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("50.00"), "EUR",
                 LocalDate.of(2026, 6, 20), "Dia", "Súpermercado"));
 
-        List<Category> categories = categoryRepository.findAll();
+        List<Category> categories = categoryRepository.findByUserIdOrderByDisplayNameAsc(userId);
         assertThat(categories).hasSize(1);
         assertThat(categories.get(0).getDisplayName()).isEqualTo("Supermercado");
 
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(userId, FROM, TO, "EUR");
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).categoryName()).isEqualTo("Supermercado");
         assertThat(breakdown.get(0).amount()).isEqualByComparingTo("100.00");
@@ -68,16 +81,16 @@ class CategoryMergeIntegrationTest {
 
     @Test
     void distinctCategories_doNotMerge_andBreakdownPercentagesStillSumToExactly100() {
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
                 LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
                 LocalDate.of(2026, 6, 12), "Farmacia Central", "Farmacia"));
-        transactionService.save(TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
+        transactionService.save(userId, TransactionType.EXPENSE, new TransactionCommand(new BigDecimal("10.00"), "EUR",
                 LocalDate.of(2026, 6, 20), "Ferreteria Lopez", "Ferreteria"));
 
-        assertThat(categoryRepository.findAll()).hasSize(3);
+        assertThat(categoryRepository.findByUserIdOrderByDisplayNameAsc(userId)).hasSize(3);
 
-        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(FROM, TO, "EUR");
+        List<TransactionService.CategoryBreakdown> breakdown = transactionService.categoryBreakdown(userId, FROM, TO, "EUR");
         assertThat(breakdown).hasSize(3);
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)

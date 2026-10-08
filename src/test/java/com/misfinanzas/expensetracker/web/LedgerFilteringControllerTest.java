@@ -4,7 +4,6 @@ import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.service.TransactionService.CurrencySummary;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
@@ -29,6 +28,7 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -49,9 +49,6 @@ class LedgerFilteringControllerTest {
     @MockBean
     private TransactionService transactionService;
 
-    @MockBean
-    private TransactionRepository transactionRepository;
-
     @Test
     void list_defaultsToCurrentMonth_queriedInTheDatabase() throws Exception {
         YearMonth month = PinnedClockConfig.CURRENT_MONTH;
@@ -62,8 +59,8 @@ class LedgerFilteringControllerTest {
                 .andExpect(model().attribute("nextPeriod", month.plusMonths(1).toString()))
                 .andExpect(model().attribute("rangeNotice", (Object) null));
 
-        verify(transactionService).transactionsInPeriod(month.atDay(1), month.atEndOfMonth());
-        verify(transactionService).ledgerSummary(month.atDay(1), month.atEndOfMonth());
+        verify(transactionService).transactionsInPeriod(1L, month.atDay(1), month.atEndOfMonth());
+        verify(transactionService).ledgerSummary(1L, month.atDay(1), month.atEndOfMonth());
     }
 
     @Test
@@ -74,14 +71,14 @@ class LedgerFilteringControllerTest {
                         containsString("href=\"/transactions?period=2025-12\""),
                         containsString("href=\"/transactions?period=2026-02\""))));
 
-        verify(transactionService).transactionsInPeriod(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31));
+        verify(transactionService).transactionsInPeriod(1L, LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31));
     }
 
     @Test
     void list_customRangeWinsOverPeriod_andReversedBoundsAreSwapped() throws Exception {
-        Transaction tx = new Transaction(TransactionType.EXPENSE, new BigDecimal("9.99"), "EUR",
-                LocalDate.of(2026, 2, 14), "Cines Yelmo", new Category("Ocio", "ocio"));
-        when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of(tx));
+        Transaction tx = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("9.99"), "EUR",
+                LocalDate.of(2026, 2, 14), "Cines Yelmo", new Category(1L, "Ocio", "ocio"));
+        when(transactionService.transactionsInPeriod(eq(1L), any(), any())).thenReturn(List.of(tx));
 
         mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2025-01")
                         .param("from", "2026-03-10").param("to", "2026-02-01"))
@@ -92,7 +89,7 @@ class LedgerFilteringControllerTest {
                         containsString("from=2026-02-01&amp;to=2026-03-10"),
                         containsString("<details class=\"range-picker\" open"))));
 
-        verify(transactionService).transactionsInPeriod(LocalDate.of(2026, 2, 1), LocalDate.of(2026, 3, 10));
+        verify(transactionService).transactionsInPeriod(1L, LocalDate.of(2026, 2, 1), LocalDate.of(2026, 3, 10));
     }
 
     @Test
@@ -104,7 +101,7 @@ class LedgerFilteringControllerTest {
                 .andExpect(content().string(
                         containsString("El rango de fechas no es válido. Se muestra el mes actual.")));
 
-        verify(transactionService).transactionsInPeriod(month.atDay(1), month.atEndOfMonth());
+        verify(transactionService).transactionsInPeriod(1L, month.atDay(1), month.atEndOfMonth());
     }
 
     @Test
@@ -120,7 +117,7 @@ class LedgerFilteringControllerTest {
 
     @Test
     void list_showsOneSummaryLinePerCurrency() throws Exception {
-        when(transactionService.ledgerSummary(any(), any())).thenReturn(List.of(
+        when(transactionService.ledgerSummary(eq(1L), any(), any())).thenReturn(List.of(
                 new CurrencySummary("EUR", new BigDecimal("2400.00"), new BigDecimal("1234.50"), 31),
                 new CurrencySummary("USD", BigDecimal.ZERO, new BigDecimal("612.40"), 5)));
 
@@ -147,9 +144,9 @@ class LedgerFilteringControllerTest {
 
     @Test
     void editForm_carriesValidRangeAsHiddenFields() throws Exception {
-        Transaction tx = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
-                LocalDate.of(2026, 3, 2), "Farmacia", new Category("Salud", "salud"));
-        when(transactionRepository.findById(4L)).thenReturn(Optional.of(tx));
+        Transaction tx = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 3, 2), "Farmacia", new Category(1L, "Salud", "salud"));
+        when(transactionService.find(1L, 4L)).thenReturn(tx);
 
         mockMvc.perform(get("/transactions/4/edit").with(user(TestUsers.principal(1))).param("from", "2026-03-01").param("to", "2026-03-31"))
                 .andExpect(status().isOk())

@@ -35,6 +35,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -124,33 +125,36 @@ class DemoProfileIntegrationTest {
 
     @Test
     void nightlyReset_discardsVisitorDataAndRestoresTheSeed() {
-        long seeded = transactionRepository.count();
-        transactionService.save(TransactionType.EXPENSE, new com.misfinanzas.expensetracker.service.TransactionCommand(
+        long demoId = userRepository.findByEmail(UserBootstrap.DEMO_EMAIL).orElseThrow().getId();
+        long seeded = transactionRepository.countByUserId(demoId);
+        transactionService.save(demoId, TransactionType.EXPENSE, new com.misfinanzas.expensetracker.service.TransactionCommand(
                 new BigDecimal("9999.00"), "EUR", PinnedClockConfig.TODAY, "Visitor test", "Visitor category"));
-        assertThat(transactionRepository.count()).isEqualTo(seeded + 1);
+        assertThat(transactionRepository.countByUserId(demoId)).isEqualTo(seeded + 1);
 
         resetJob.resetDemoData();
 
-        assertThat(transactionRepository.count()).isEqualTo(seeded);
-        assertThat(transactionRepository.findAll()).extracting(Transaction::getConcept).doesNotContain("Visitor test");
-        assertThat(categoryRepository.findByNormalizedKey("visitor category")).isEmpty();
-        assertThat(budgetRepository.findAll()).hasSize(DemoDataSeeder.BUDGETS.size());
+        assertThat(transactionRepository.countByUserId(demoId)).isEqualTo(seeded);
+        assertThat(allDemoTransactions(demoId)).extracting(Transaction::getConcept).doesNotContain("Visitor test");
+        assertThat(categoryRepository.findByUserIdAndNormalizedKey(demoId, "visitor category")).isEmpty();
+        assertThat(budgetRepository.findAllOrdered(demoId)).hasSize(DemoDataSeeder.BUDGETS.size());
     }
 
     @Test
     void reseed_alwaysCoversTheTwelveMonthsEndingOnTheClocksToday() {
         LocalDate later = LocalDate.of(2027, 3, 15);
         DemoDataSeeder seederLater = new DemoDataSeeder(transactionService, transactionRepository, budgetService,
-                categoryRepository, budgetRepository, transactionManager, PinnedClockConfig.clockAt(later));
+                categoryRepository, budgetRepository, userRepository, transactionManager,
+                PinnedClockConfig.clockAt(later));
 
         seederLater.reseed();
 
-        Set<YearMonth> months = transactionRepository.findAll().stream()
+        long demoId = userRepository.findByEmail(UserBootstrap.DEMO_EMAIL).orElseThrow().getId();
+        Set<YearMonth> months = allDemoTransactions(demoId).stream()
                 .map(tx -> YearMonth.from(tx.getDate())).collect(Collectors.toSet());
         assertThat(months).hasSize(DemoDataSeeder.MONTHS)
                 .contains(YearMonth.of(2027, 3), YearMonth.of(2026, 4))
                 .doesNotContain(YearMonth.of(2026, 3));
-        assertThat(transactionRepository.findAll()).allMatch(tx -> !tx.getDate().isAfter(later));
+        assertThat(allDemoTransactions(demoId)).allMatch(tx -> !tx.getDate().isAfter(later));
 
         resetJob.resetDemoData(); // back to the pinned clock for the other tests
     }
@@ -179,6 +183,24 @@ class DemoProfileIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    private List<Transaction> allDemoTransactions(long demoId) {
+        return transactionRepository.findByUserIdAndDateBetweenOrderByDateDescIdDesc(demoId,
+                LocalDate.of(2000, 1, 1), LocalDate.of(2100, 1, 1));
+    }
+
+    @Test
+    void theAutoLoggedInVisitorSeesTheSeededDemoDataOfTheDemoUser() throws Exception {
+        mockMvc.perform(get("/transactions").param("period", PinnedClockConfig.CURRENT_MONTH.toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Alquiler piso"), containsString("Endesa luz"))));
+        mockMvc.perform(get("/budgets"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Restaurantes"), containsString("Supermercado"))));
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Supermercado")));
+    }
 
     @Test
     void everyVisitorIsSignedInAsTheSeededDemoUserWithoutLoggingIn() throws Exception {

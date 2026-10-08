@@ -19,6 +19,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,6 +27,9 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TransactionServiceTest {
+
+    private static final long USER = 7L;
+    private static final long OTHER = 8L;
 
     @Mock
     private TransactionRepository transactionRepository;
@@ -35,16 +39,16 @@ class TransactionServiceTest {
 
     @Test
     void save_expense_resolvesCategoryThroughNormalizerBeforePersisting() {
-        Category groceries = new Category("Supermercado", "supermercado");
-        when(categoryNormalizer.resolve("Supermercado")).thenReturn(groceries);
+        Category groceries = new Category(USER, "Supermercado", "supermercado");
+        when(categoryNormalizer.resolve(USER, "Supermercado")).thenReturn(groceries);
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction saved = service.save(TransactionType.EXPENSE, new TransactionCommand(
+        Transaction saved = service.save(USER, TransactionType.EXPENSE, new TransactionCommand(
                 new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado"));
 
         assertThat(saved.getCategory()).isSameAs(groceries);
-        verify(categoryNormalizer).resolve("Supermercado");
+        verify(categoryNormalizer).resolve(USER, "Supermercado");
     }
 
     @Test
@@ -52,7 +56,7 @@ class TransactionServiceTest {
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction saved = service.save(TransactionType.INCOME, new TransactionCommand(
+        Transaction saved = service.save(USER, TransactionType.INCOME, new TransactionCommand(
                 new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null));
 
         assertThat(saved.getCategory()).isNull();
@@ -63,7 +67,7 @@ class TransactionServiceTest {
     void save_expense_withNullCategoryName_throwsIllegalArgumentException() {
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThatThrownBy(() -> service.save(TransactionType.EXPENSE, new TransactionCommand(
+        assertThatThrownBy(() -> service.save(USER, TransactionType.EXPENSE, new TransactionCommand(
                 new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", null)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("category is required for an expense");
@@ -74,7 +78,7 @@ class TransactionServiceTest {
     void save_expense_withBlankCategoryName_throwsIllegalArgumentException() {
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThatThrownBy(() -> service.save(TransactionType.EXPENSE, new TransactionCommand(
+        assertThatThrownBy(() -> service.save(USER, TransactionType.EXPENSE, new TransactionCommand(
                 new BigDecimal("50.00"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "   ")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("category is required for an expense");
@@ -83,16 +87,16 @@ class TransactionServiceTest {
 
     @Test
     void edit_updatesFieldsAndReResolvesCategory_forExpense() {
-        Category oldCategory = new Category("Farmacia", "farmacia");
-        Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"),
+        Category oldCategory = new Category(USER, "Farmacia", "farmacia");
+        Transaction existing = new Transaction(USER, TransactionType.EXPENSE, new BigDecimal("10.00"),
                 "EUR", LocalDate.of(2026, 6, 1), "Old concept", oldCategory);
-        Category newCategory = new Category("Supermercado", "supermercado");
-        when(transactionRepository.findById(1L)).thenReturn(Optional.of(existing));
-        when(categoryNormalizer.resolve("Supermercado")).thenReturn(newCategory);
+        Category newCategory = new Category(USER, "Supermercado", "supermercado");
+        when(transactionRepository.findByIdAndUserId(1L, USER)).thenReturn(Optional.of(existing));
+        when(categoryNormalizer.resolve(USER, "Supermercado")).thenReturn(newCategory);
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        Transaction edited = service.edit(1L, new TransactionCommand(
+        Transaction edited = service.edit(USER, 1L, new TransactionCommand(
                 new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado"));
 
         assertThat(edited.getAmount()).isEqualByComparingTo("25.00");
@@ -103,62 +107,124 @@ class TransactionServiceTest {
 
     @Test
     void edit_unknownId_throwsNoSuchElementException() {
-        when(transactionRepository.findById(99L)).thenReturn(Optional.empty());
+        when(transactionRepository.findByIdAndUserId(99L, USER)).thenReturn(Optional.empty());
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThatThrownBy(() -> service.edit(99L, new TransactionCommand(
+        assertThatThrownBy(() -> service.edit(USER, 99L, new TransactionCommand(
                 new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado")))
                 .isInstanceOf(NoSuchElementException.class);
         verify(transactionRepository, never()).save(any());
     }
 
     @Test
-    void delete_delegatesToRepositoryDeleteById() {
-        when(transactionRepository.findById(7L)).thenReturn(Optional.of(
-                new Transaction(TransactionType.INCOME, new BigDecimal("10.00"), "EUR",
-                        LocalDate.of(2026, 6, 1), "Concept", null)));
+    void delete_deletesTheUsersRowInOneScopedStatement() {
+        when(transactionRepository.deleteByIdAndUserId(7L, USER)).thenReturn(1);
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        service.delete(7L);
+        service.delete(USER, 7L);
 
-        verify(transactionRepository).deleteById(7L);
+        verify(transactionRepository).deleteByIdAndUserId(7L, USER);
     }
 
     @Test
-    void delete_unknownId_throwsNoSuchElementException() {
-        when(transactionRepository.findById(404L)).thenReturn(Optional.empty());
+    void delete_unknownOrForeignId_throwsNoSuchElementException() {
+        when(transactionRepository.deleteByIdAndUserId(404L, USER)).thenReturn(0);
+        when(transactionRepository.deleteByIdAndUserId(7L, OTHER)).thenReturn(0); // 7 belongs to USER
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThatThrownBy(() -> service.delete(404L))
+        assertThatThrownBy(() -> service.delete(USER, 404L)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> service.delete(OTHER, 7L)).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    void save_stampsTheCallerAsOwnerAndResolvesTheCategoryInTheirScope() {
+        Category groceries = new Category(OTHER, "Supermercado", "supermercado");
+        when(categoryNormalizer.resolve(OTHER, "Supermercado")).thenReturn(groceries);
+        when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        Transaction saved = service.save(OTHER, TransactionType.EXPENSE, new TransactionCommand(
+                new BigDecimal("5.00"), "EUR", LocalDate.of(2026, 6, 10), "Dia", "Supermercado"));
+
+        assertThat(saved.getUserId()).isEqualTo(OTHER);
+        verify(categoryNormalizer, never()).resolve(eq(USER), any());
+    }
+
+    @Test
+    void edit_ofAnotherUsersTransaction_isNotFoundAndNeverSaved() {
+        when(transactionRepository.findByIdAndUserId(1L, OTHER)).thenReturn(Optional.empty());
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThatThrownBy(() -> service.edit(OTHER, 1L, new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado")))
                 .isInstanceOf(NoSuchElementException.class);
-        verify(transactionRepository, never()).deleteById(any());
+        verify(transactionRepository, never()).save(any());
+        verifyNoInteractions(categoryNormalizer);
+    }
+
+    @Test
+    void find_returnsTheUsersTransactionOrThrowsNoSuchElement() {
+        Transaction mine = new Transaction(USER, TransactionType.INCOME, new BigDecimal("1.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Mine", null);
+        when(transactionRepository.findByIdAndUserId(3L, USER)).thenReturn(Optional.of(mine));
+        when(transactionRepository.findByIdAndUserId(3L, OTHER)).thenReturn(Optional.empty());
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThat(service.find(USER, 3L)).isSameAs(mine);
+        assertThatThrownBy(() -> service.find(OTHER, 3L)).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    void periodQueriesAreAskedForTheCallersUserOnly() {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionRepository.findByUserIdAndDateBetweenOrderByDateDescIdDesc(OTHER, from, to))
+                .thenReturn(List.of());
+        when(transactionRepository.findCurrenciesByPeriod(OTHER, from, to)).thenReturn(List.of("USD"));
+        when(transactionRepository.sumByCurrencyAndTypeInPeriod(OTHER, from, to)).thenReturn(List.of());
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThat(service.transactionsInPeriod(OTHER, from, to)).isEmpty();
+        assertThat(service.currenciesInPeriod(OTHER, from, to)).containsExactly("USD");
+        assertThat(service.ledgerSummary(OTHER, from, to)).isEmpty();
+        verify(transactionRepository).findByUserIdAndDateBetweenOrderByDateDescIdDesc(OTHER, from, to);
+        verify(transactionRepository, never()).findCurrenciesByPeriod(eq(USER), any(), any());
+    }
+
+    @Test
+    void categoryNames_listsTheCallersCategoriesOnly() {
+        when(categoryNormalizer.names(OTHER)).thenReturn(List.of("Zapatos", "Ocio"));
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        assertThat(service.categoryNames(OTHER)).containsExactly("Zapatos", "Ocio");
+        verify(categoryNormalizer, never()).names(USER);
     }
 
     @Test
     void incomeAndExpenseTotals_delegateToRepositoryPerType() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, "EUR", from, to))
+        when(transactionRepository.sumAmountByTypeAndPeriod(USER, TransactionType.INCOME, "EUR", from, to))
                 .thenReturn(new BigDecimal("1500.00"));
-        when(transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, "EUR", from, to))
+        when(transactionRepository.sumAmountByTypeAndPeriod(USER, TransactionType.EXPENSE, "EUR", from, to))
                 .thenReturn(new BigDecimal("100.00"));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        assertThat(service.incomeTotal(from, to, "EUR")).isEqualByComparingTo("1500.00");
-        assertThat(service.expenseTotal(from, to, "EUR")).isEqualByComparingTo("100.00");
+        assertThat(service.incomeTotal(USER, from, to, "EUR")).isEqualByComparingTo("1500.00");
+        assertThat(service.expenseTotal(USER, from, to, "EUR")).isEqualByComparingTo("100.00");
     }
 
     @Test
     void categoryBreakdown_percentagesSumToWholeOfTotalExpenses() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByCategoryAndPeriod("EUR", from, to)).thenReturn(List.of(
+        when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
                 new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("50.00")),
                 new FakeCategoryTotal(2L, "Transporte", new BigDecimal("30.00")),
                 new FakeCategoryTotal(3L, "Ocio", new BigDecimal("20.00"))));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to, "EUR");
+        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(USER, from, to, "EUR");
 
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)
@@ -174,13 +240,13 @@ class TransactionServiceTest {
     void categoryBreakdown_nonEvenlyDivisibleSplit_percentagesSumToExactlyOneHundred() {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
-        when(transactionRepository.sumAmountByCategoryAndPeriod("EUR", from, to)).thenReturn(List.of(
+        when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
                 new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("100.00")),
                 new FakeCategoryTotal(2L, "Transporte", new BigDecimal("100.00")),
                 new FakeCategoryTotal(3L, "Ocio", new BigDecimal("100.00"))));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
-        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(from, to, "EUR");
+        List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(USER, from, to, "EUR");
 
         BigDecimal percentageSum = breakdown.stream()
                 .map(TransactionService.CategoryBreakdown::percentage)

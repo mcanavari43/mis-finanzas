@@ -1,5 +1,7 @@
 package com.misfinanzas.expensetracker.migration;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.misfinanzas.expensetracker.support.Owners;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
@@ -56,13 +58,26 @@ class PortableSchemaPostgresIT {
     @Autowired
     private UserRepository users;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "owner@example.com");
+    }
+
     @Test
     void runsOnRealPostgresqlWithEveryMigrationApplied() {
         assertThat(jdbc.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL");
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4");
+                .containsExactly("1", "2", "3", "4", "5");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -74,30 +89,30 @@ class PortableSchemaPostgresIT {
                 """, String.class)).isEqualTo("character varying");
 
         assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO transactions (type, amount, currency, date, concept, created_at, updated_at)
-                VALUES ('BOGUS', 1.00, 'EUR', DATE '2026-06-01', 'x', now(), now())
-                """))
+                INSERT INTO transactions (type, amount, currency, date, concept, user_id, created_at, updated_at)
+                VALUES ('BOGUS', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, now(), now())
+                """, userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_transactions_type");
     }
 
     @Test
     void everyEnumValueRoundTripsAndJpqlLiteralsFilter() {
-        Category groceries = categories.save(new Category("Supermercado", "supermercado"));
-        Long expenseId = transactions.save(new Transaction(TransactionType.EXPENSE, new BigDecimal("40.00"),
+        Category groceries = categories.save(new Category(userId, "Supermercado", "supermercado"));
+        Long expenseId = transactions.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal("40.00"),
                 "EUR", LocalDate.of(2026, 6, 10), "Mercadona", groceries)).getId();
-        Long incomeId = transactions.save(new Transaction(TransactionType.INCOME, new BigDecimal("900.00"),
+        Long incomeId = transactions.save(new Transaction(userId, TransactionType.INCOME, new BigDecimal("900.00"),
                 "EUR", LocalDate.of(2026, 6, 11), "Salary", null)).getId();
-        transactions.flush();
+        entityManager.flush();
 
         assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, expenseId))
                 .isEqualTo("EXPENSE");
         assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, incomeId))
                 .isEqualTo("INCOME");
-        assertThat(transactions.findById(incomeId).orElseThrow().getType()).isEqualTo(TransactionType.INCOME);
+        assertThat(transactions.findByIdAndUserId(incomeId, userId).orElseThrow().getType()).isEqualTo(TransactionType.INCOME);
 
         var breakdown = transactions.sumAmountByCategoryAndPeriod(
-                "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+                userId, "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
         assertThat(breakdown).hasSize(1);
         assertThat(breakdown.get(0).getTotal()).isEqualByComparingTo("40.00");
     }

@@ -2,7 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.validation.Valid;
@@ -20,13 +20,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.time.Clock;
 import java.time.YearMonth;
-import java.util.NoSuchElementException;
 
 /**
  * Manual income/expense entry, edit, delete, and the ledger list (spec:
- * "Manual income entry", "Transaction Edit and Delete"). The edit-form
- * prefill reads straight through {@link TransactionRepository}; writes and
- * the ledger's range queries go through {@link TransactionService}.
+ * "Manual income entry", "Transaction Edit and Delete"). Every read and write goes through
+ * {@link TransactionService} with the authenticated user's id; an id that is
+ * not the user's is a 404.
  *
  * <p>The ledger shows one range at a time (see {@link LedgerRange}): the
  * current month by default, a {@code period} month, or a custom
@@ -42,13 +41,10 @@ public class TransactionController {
     private static final String LEDGER = "/transactions";
 
     private final TransactionService transactionService;
-    private final TransactionRepository transactionRepository;
     private final Clock clock;
 
-    public TransactionController(TransactionService transactionService,
-                                  TransactionRepository transactionRepository, Clock clock) {
+    public TransactionController(TransactionService transactionService, Clock clock) {
         this.transactionService = transactionService;
-        this.transactionRepository = transactionRepository;
         this.clock = clock;
     }
 
@@ -62,35 +58,34 @@ public class TransactionController {
     }
 
     @PostMapping
-    public String create(@Valid @ModelAttribute("form") TransactionForm form, BindingResult bindingResult,
-                          Model model) {
+    public String create(@CurrentUserId long userId, @Valid @ModelAttribute("form") TransactionForm form,
+                         BindingResult bindingResult, Model model) {
         FormValidation.requireCategoryForExpense(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected transaction creation due to validation errors: {}", bindingResult.getFieldErrors());
             model.addAttribute("formAction", "/transactions");
             return "confirm";
         }
-        transactionService.save(form.getType(), toCommand(form));
+        transactionService.save(userId, form.getType(), toCommand(form));
         log.info("Transaction saved: type={} concept={}", form.getType(), LogSanitizer.clean(form.getConcept()));
         return "redirect:" + LedgerRange.ofMonth(YearMonth.from(form.getDate())).toUri();
     }
 
     @GetMapping("/{id}/edit")
-    public String editForm(@PathVariable Long id,
+    public String editForm(@CurrentUserId long userId, @PathVariable Long id,
                            @RequestParam(required = false) String period,
                            @RequestParam(required = false) String from,
                            @RequestParam(required = false) String to,
                            Model model) {
-        Transaction transaction = transactionRepository.findById(id)
-                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+        Transaction transaction = transactionService.find(userId, id);
         model.addAttribute("form", TransactionForm.fromTransaction(transaction));
         addEditAttributes(model, id, returnRange(period, from, to));
         return "confirm";
     }
 
     @PostMapping("/{id}")
-    public String update(@PathVariable Long id, @Valid @ModelAttribute("form") TransactionForm form,
-                          BindingResult bindingResult,
+    public String update(@CurrentUserId long userId, @PathVariable Long id,
+                         @Valid @ModelAttribute("form") TransactionForm form, BindingResult bindingResult,
                           @RequestParam(required = false) String period,
                           @RequestParam(required = false) String from,
                           @RequestParam(required = false) String to,
@@ -103,23 +98,24 @@ public class TransactionController {
             addEditAttributes(model, id, returnRange);
             return "confirm";
         }
-        transactionService.edit(id, toCommand(form));
+        transactionService.edit(userId, id, toCommand(form));
         log.info("Transaction edited: id={}", id);
         return "redirect:" + ledgerUri(returnRange);
     }
 
     @PostMapping("/{id}/delete")
-    public String delete(@PathVariable Long id,
+    public String delete(@CurrentUserId long userId, @PathVariable Long id,
                          @RequestParam(required = false) String period,
                          @RequestParam(required = false) String from,
                          @RequestParam(required = false) String to) {
-        transactionService.delete(id);
+        transactionService.delete(userId, id);
         log.info("Transaction deleted: id={}", id);
         return "redirect:" + ledgerUri(returnRange(period, from, to));
     }
 
     @GetMapping
-    public String list(@RequestParam(required = false) String period,
+    public String list(@CurrentUserId long userId,
+                       @RequestParam(required = false) String period,
                        @RequestParam(required = false) String from,
                        @RequestParam(required = false) String to,
                        Model model) {
@@ -132,8 +128,8 @@ public class TransactionController {
         model.addAttribute("rangeNotice", range.noticeKey());
         model.addAttribute("previousPeriod", range.previousMonth().toString());
         model.addAttribute("nextPeriod", range.nextMonth().toString());
-        model.addAttribute("transactions", transactionService.transactionsInPeriod(range.from(), range.to()));
-        model.addAttribute("summaries", transactionService.ledgerSummary(range.from(), range.to()));
+        model.addAttribute("transactions", transactionService.transactionsInPeriod(userId, range.from(), range.to()));
+        model.addAttribute("summaries", transactionService.ledgerSummary(userId, range.from(), range.to()));
         return "ledger";
     }
 

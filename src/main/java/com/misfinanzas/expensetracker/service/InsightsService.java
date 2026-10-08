@@ -78,8 +78,8 @@ public class InsightsService {
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    public MonthlyInsights insights(YearMonth month, String currency) {
-        List<CategoryMonthTotal> rows = transactionRepository.sumExpensesByCategoryAndMonth(currency,
+    public MonthlyInsights insights(long userId, YearMonth month, String currency) {
+        List<CategoryMonthTotal> rows = transactionRepository.sumExpensesByCategoryAndMonth(userId, currency,
                 month.minusMonths(TRAILING_MONTHS).atDay(1), month.atEndOfMonth());
 
         Map<Long, CategorySeries> series = new LinkedHashMap<>();
@@ -91,7 +91,7 @@ public class InsightsService {
         }
         // History starts at the currency's first expense ever, even before the
         // trailing window, so a quiet stretch still counts as months of zero.
-        LocalDate earliest = transactionRepository.findEarliestExpenseDate(currency);
+        LocalDate earliest = transactionRepository.findEarliestExpenseDate(userId, currency);
         YearMonth firstDataMonth = earliest == null ? null : YearMonth.from(earliest);
         int historyMonths = firstDataMonth == null || !firstDataMonth.isBefore(month) ? 0
                 : (int) Math.min(TRAILING_MONTHS, firstDataMonth.until(month, ChronoUnit.MONTHS));
@@ -124,12 +124,12 @@ public class InsightsService {
         categories.sort(Comparator.comparing(CategoryInsight::spent).reversed()
                 .thenComparing(CategoryInsight::name));
 
-        List<Transaction> largest = transactionRepository.findTop5ByTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
-                TransactionType.EXPENSE, currency, month.atDay(1), month.atEndOfMonth());
-        List<RecurringCharge> recurring = recurringCharges(month, currency);
+        List<Transaction> largest = transactionRepository.findTop5ByUserIdAndTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
+                userId, TransactionType.EXPENSE, currency, month.atDay(1), month.atEndOfMonth());
+        List<RecurringCharge> recurring = recurringCharges(userId, month, currency);
         BigDecimal recurringTotal = recurring.stream().map(RecurringCharge::monthlyCost)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        List<BudgetProgress> budgets = budgetProgress(currency, month, series);
+        List<BudgetProgress> budgets = budgetProgress(userId, currency, month, series);
 
         return new MonthlyInsights(month, currency, totalSpent, categories, largest, recurring, recurringTotal,
                 budgets, highlights(categories, recurring, recurringTotal, currency),
@@ -138,8 +138,8 @@ public class InsightsService {
 
     // ---------- Recurring charges ----------
 
-    private List<RecurringCharge> recurringCharges(YearMonth month, String currency) {
-        List<ConceptMonthTotal> rows = transactionRepository.sumExpensesByConceptAndMonth(currency,
+    private List<RecurringCharge> recurringCharges(long userId, YearMonth month, String currency) {
+        List<ConceptMonthTotal> rows = transactionRepository.sumExpensesByConceptAndMonth(userId, currency,
                 month.minusMonths(RECURRING_WINDOW_MONTHS - 1L).atDay(1), month.atEndOfMonth());
         Map<String, Map<YearMonth, BigDecimal>> totalsByConcept = new HashMap<>();
         Map<String, Map<YearMonth, Long>> countsByConcept = new HashMap<>();
@@ -197,9 +197,10 @@ public class InsightsService {
 
     // ---------- Budgets ----------
 
-    private List<BudgetProgress> budgetProgress(String currency, YearMonth month, Map<Long, CategorySeries> series) {
+    private List<BudgetProgress> budgetProgress(long userId, String currency, YearMonth month,
+                                                Map<Long, CategorySeries> series) {
         List<BudgetProgress> progress = new ArrayList<>();
-        for (CategoryBudget budget : budgetRepository.findByCurrency(currency)) {
+        for (CategoryBudget budget : budgetRepository.findByUserIdAndCurrency(userId, currency)) {
             CategorySeries s = series.get(budget.getCategory().getId());
             BigDecimal spent = s == null ? BigDecimal.ZERO : s.spentIn(month);
             progress.add(BudgetProgress.of(budget.getCategory().getDisplayName(), spent, budget.getMonthlyLimit()));

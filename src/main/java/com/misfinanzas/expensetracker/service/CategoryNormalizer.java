@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -29,15 +30,23 @@ public class CategoryNormalizer {
     }
 
     /**
-     * Resolves {@code suggestedName} to an existing category sharing the
-     * same normalized key, silently reusing it with no user prompt. When no
-     * match exists, persists and returns a new category with
-     * {@code suggestedName} as its display name.
+     * Resolves {@code suggestedName} to one of the user's categories sharing
+     * the same normalized key, silently reusing it with no user prompt. When
+     * the user has no such category, persists and returns a new one owned by
+     * them with {@code suggestedName} as its display name. Categories are
+     * unique per user: another user's "Supermercado" is never reused.
      */
-    public Category resolve(String suggestedName) {
+    public Category resolve(long userId, String suggestedName) {
         String key = normalize(suggestedName);
-        return categoryRepository.findByNormalizedKey(key)
-                .orElseGet(() -> categoryRepository.save(new Category(suggestedName.trim(), key)));
+        return categoryRepository.findByUserIdAndNormalizedKey(userId, key)
+                .orElseGet(() -> categoryRepository.save(new Category(userId, suggestedName.trim(), key)));
+    }
+
+    /** The user's category display names, alphabetical. */
+    public List<String> names(long userId) {
+        return categoryRepository.findByUserIdOrderByDisplayNameAsc(userId).stream()
+                .map(Category::getDisplayName)
+                .toList();
     }
 
     // Spanish "n with tilde" (U+00F1) is a distinct letter, not an accented

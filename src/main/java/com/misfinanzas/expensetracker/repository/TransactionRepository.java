@@ -2,27 +2,49 @@ package com.misfinanzas.expensetracker.repository;
 
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
-public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+/**
+ * Transactions of one user. Extends the bare {@link Repository} on purpose: no
+ * inherited {@code findAll}, {@code findById}, {@code deleteById} or
+ * {@code count}, so there is no way to read or change a row without naming its
+ * owner. Every method but {@link #save} takes a {@code userId}
+ * (see {@code RepositoryScopeTest}).
+ */
+public interface TransactionRepository extends Repository<Transaction, Long> {
 
-    /**
-     * All transactions for the ledger, newest first; same-day rows are
-     * ordered by id so the most recently entered one comes first.
-     */
-    List<Transaction> findAllByOrderByDateDescIdDesc();
+    /** Inserts or updates; the owner was fixed when the entity was created or loaded scoped. */
+    Transaction save(Transaction transaction);
+
+    Optional<Transaction> findByIdAndUserId(Long id, Long userId);
+
+    /** Deletes the user's row; returns 0 when the id is unknown or belongs to someone else. */
+    @Transactional
+    @Modifying
+    @Query("DELETE FROM Transaction t WHERE t.id = :id AND t.userId = :userId")
+    int deleteByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
+    @Transactional
+    @Modifying
+    @Query("DELETE FROM Transaction t WHERE t.userId = :userId")
+    int deleteAllByUserId(@Param("userId") Long userId);
+
+    long countByUserId(Long userId);
 
     /**
      * Ledger rows within a date range (inclusive), newest first; same-day
      * rows ordered by id so the most recently entered one comes first.
      */
-    List<Transaction> findByDateBetweenOrderByDateDescIdDesc(LocalDate from, LocalDate to);
+    List<Transaction> findByUserIdAndDateBetweenOrderByDateDescIdDesc(Long userId, LocalDate from, LocalDate to);
 
     /**
      * Per currency and type totals and row counts within a date range. Backs
@@ -32,10 +54,11 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             SELECT t.currency AS currency, t.type AS type,
                    COALESCE(SUM(t.amount), 0) AS total, COUNT(t) AS count
             FROM Transaction t
-            WHERE t.date BETWEEN :from AND :to
+            WHERE t.userId = :userId AND t.date BETWEEN :from AND :to
             GROUP BY t.currency, t.type
             """)
-    List<CurrencyTypeTotal> sumByCurrencyAndTypeInPeriod(@Param("from") LocalDate from,
+    List<CurrencyTypeTotal> sumByCurrencyAndTypeInPeriod(@Param("userId") Long userId,
+                                                         @Param("from") LocalDate from,
                                                          @Param("to") LocalDate to);
 
     /**
@@ -48,11 +71,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0)
             FROM Transaction t
-            WHERE t.type = :type
+            WHERE t.userId = :userId
+              AND t.type = :type
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
             """)
-    BigDecimal sumAmountByTypeAndPeriod(@Param("type") TransactionType type,
+    BigDecimal sumAmountByTypeAndPeriod(@Param("userId") Long userId,
+                                         @Param("type") TransactionType type,
                                          @Param("currency") String currency,
                                          @Param("from") LocalDate from,
                                          @Param("to") LocalDate to);
@@ -67,12 +92,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                    t.category.displayName AS categoryName,
                    COALESCE(SUM(t.amount), 0) AS total
             FROM Transaction t
-            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+            WHERE t.userId = :userId
+              AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
             GROUP BY t.category.id, t.category.displayName
             """)
-    List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("currency") String currency,
+    List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("userId") Long userId,
+                                                      @Param("currency") String currency,
                                                       @Param("from") LocalDate from,
                                                       @Param("to") LocalDate to);
 
@@ -84,11 +111,12 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("""
             SELECT t.currency
             FROM Transaction t
-            WHERE t.date BETWEEN :from AND :to
+            WHERE t.userId = :userId AND t.date BETWEEN :from AND :to
             GROUP BY t.currency
             ORDER BY COUNT(t) DESC, t.currency ASC
             """)
-    List<String> findCurrenciesByPeriod(@Param("from") LocalDate from,
+    List<String> findCurrenciesByPeriod(@Param("userId") Long userId,
+                                        @Param("from") LocalDate from,
                                         @Param("to") LocalDate to);
 
     /**
@@ -104,12 +132,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                    MONTH(t.date) AS month,
                    COALESCE(SUM(t.amount), 0) AS total
             FROM Transaction t
-            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+            WHERE t.userId = :userId
+              AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
             GROUP BY t.category.id, t.category.displayName, t.category.normalizedKey, YEAR(t.date), MONTH(t.date)
             """)
-    List<CategoryMonthTotal> sumExpensesByCategoryAndMonth(@Param("currency") String currency,
+    List<CategoryMonthTotal> sumExpensesByCategoryAndMonth(@Param("userId") Long userId,
+                                                           @Param("currency") String currency,
                                                            @Param("from") LocalDate from,
                                                            @Param("to") LocalDate to);
 
@@ -127,12 +157,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
                    COALESCE(SUM(t.amount), 0) AS total,
                    COUNT(t) AS count
             FROM Transaction t
-            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+            WHERE t.userId = :userId
+              AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
             GROUP BY LOWER(TRIM(t.concept)), YEAR(t.date), MONTH(t.date)
             """)
-    List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("currency") String currency,
+    List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("userId") Long userId,
+                                                         @Param("currency") String currency,
                                                          @Param("from") LocalDate from,
                                                          @Param("to") LocalDate to);
 
@@ -140,14 +172,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("""
             SELECT MIN(t.date)
             FROM Transaction t
-            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+            WHERE t.userId = :userId
+              AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
             """)
-    LocalDate findEarliestExpenseDate(@Param("currency") String currency);
+    LocalDate findEarliestExpenseDate(@Param("userId") Long userId, @Param("currency") String currency);
 
     /** The five largest single expenses in one currency within a date range. */
-    List<Transaction> findTop5ByTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
-            TransactionType type, String currency, LocalDate from, LocalDate to);
+    List<Transaction> findTop5ByUserIdAndTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
+            Long userId, TransactionType type, String currency, LocalDate from, LocalDate to);
 
     interface CategoryMonthTotal {
         Long getCategoryId();

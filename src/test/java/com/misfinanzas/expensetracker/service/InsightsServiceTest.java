@@ -12,6 +12,8 @@ import com.misfinanzas.expensetracker.service.InsightsService.BudgetState;
 import com.misfinanzas.expensetracker.service.InsightsService.CategoryInsight;
 import com.misfinanzas.expensetracker.service.InsightsService.Message;
 import com.misfinanzas.expensetracker.service.InsightsService.MonthlyInsights;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,22 +42,27 @@ class InsightsServiceTest {
     @Autowired
     private CategoryBudgetRepository budgetRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
     private InsightsService service;
+    private long userId;
     private final Map<String, Category> categories = new HashMap<>();
 
     @BeforeEach
     void setUp() {
         service = new InsightsService(transactionRepository, budgetRepository,
                 List.of("Restaurantes", "Ócio", " ropa "));
+        userId = Owners.create(userRepository, "insights@example.com");
     }
 
     private Category category(String name) {
         return categories.computeIfAbsent(name,
-                n -> categoryRepository.save(new Category(n, CategoryNormalizer.normalize(n))));
+                n -> categoryRepository.save(new Category(userId, n, CategoryNormalizer.normalize(n))));
     }
 
     private void expense(YearMonth month, int day, String amount, String concept, String category, String currency) {
-        transactionRepository.save(new Transaction(TransactionType.EXPENSE, new BigDecimal(amount), currency,
+        transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal(amount), currency,
                 month.atDay(day), concept, category(category)));
     }
 
@@ -72,7 +79,7 @@ class InsightsServiceTest {
         expense(JUNE, 3, "75.00", "Mercadona", "Supermercado");
         expense(JUNE, 9, "25.00", "Bar Manolo", "Restaurantes");
 
-        MonthlyInsights insights = service.insights(JUNE, "EUR");
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
         assertThat(insights.totalSpent()).isEqualByComparingTo("100.00");
         CategoryInsight food = find(insights, "Supermercado");
@@ -91,7 +98,7 @@ class InsightsServiceTest {
         expense(JUNE.minusMonths(1), 5, "100.00", "VIPS", "Restaurantes");
         expense(JUNE, 5, "150.00", "VIPS", "Restaurantes");
 
-        CategoryInsight restaurants = find(service.insights(JUNE, "EUR"), "Restaurantes");
+        CategoryInsight restaurants = find(service.insights(userId, JUNE, "EUR"), "Restaurantes");
 
         assertThat(restaurants.previous()).isEqualByComparingTo("100.00");
         assertThat(restaurants.previousChange()).isEqualByComparingTo("50.00");
@@ -107,7 +114,7 @@ class InsightsServiceTest {
         expense(JUNE, 2, "30.00", "Cines", "Ocio");
         expense(JUNE, 4, "20.00", "Mercadona", "Supermercado");
 
-        MonthlyInsights insights = service.insights(JUNE, "EUR");
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
         CategoryInsight ocio = find(insights, "Ocio");
         assertThat(ocio.average()).isEqualByComparingTo("20.00"); // 60 / 3 months of history
@@ -121,10 +128,10 @@ class InsightsServiceTest {
         expense(JUNE, 1, "40.00", "Mercadona", "Supermercado");
         expense(JUNE, 2, "500.00", "Macy's", "Ropa", "USD");
         expense(JUNE.minusMonths(1), 2, "900.00", "Hotel", "Supermercado", "USD");
-        budgetRepository.save(new CategoryBudget(category("Ropa"), "USD", new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "USD", new BigDecimal("100.00")));
 
-        MonthlyInsights eur = service.insights(JUNE, "EUR");
-        MonthlyInsights usd = service.insights(JUNE, "USD");
+        MonthlyInsights eur = service.insights(userId, JUNE, "EUR");
+        MonthlyInsights usd = service.insights(userId, JUNE, "USD");
 
         assertThat(eur.totalSpent()).isEqualByComparingTo("40.00");
         assertThat(eur.categories()).extracting(CategoryInsight::name).containsExactly("Supermercado");
@@ -147,7 +154,7 @@ class InsightsServiceTest {
         expense(JUNE, 9, "9.99", "Spotify", "Suscripciones");
         expense(JUNE.minusMonths(1), 9, "9.99", "SPOTIFY", "Suscripciones"); // only two months
 
-        MonthlyInsights insights = service.insights(JUNE, "EUR");
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
         assertThat(insights.recurringCharges())
                 .extracting(InsightsService.RecurringCharge::concept)
@@ -173,9 +180,9 @@ class InsightsServiceTest {
         expense(JUNE, 2, "130.00", "Cines", "Ocio");             // +30%, discretionary
         expense(JUNE, 3, "180.00", "VIPS", "Restaurantes");      // +80%, discretionary
         expense(JUNE, 4, "450.00", "Mercadona", "Supermercado"); // over budget
-        budgetRepository.save(new CategoryBudget(category("Supermercado"), "EUR", new BigDecimal("400.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Supermercado"), "EUR", new BigDecimal("400.00")));
 
-        MonthlyInsights insights = service.insights(JUNE, "EUR");
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
         assertThat(insights.cutBacks()).extracting(m -> m.args()[0])
                 .containsExactly("Supermercado", "Restaurantes", "Ocio");
@@ -220,7 +227,7 @@ class InsightsServiceTest {
         // A double charge disqualifies that month only; three single months remain.
         expense(JUNE.minusMonths(2), 16, "12.99", "Netflix", "Suscripciones");
 
-        MonthlyInsights insights = service.insights(JUNE, "EUR");
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
         assertThat(insights.recurringCharges()).extracting(InsightsService.RecurringCharge::concept)
                 .containsExactly("Netflix");
@@ -232,7 +239,7 @@ class InsightsServiceTest {
         expense(JUNE.minusMonths(9), 2, "60.00", "Cines", "Ocio");
         expense(JUNE, 2, "30.00", "Cines", "Ocio");
 
-        CategoryInsight ocio = find(service.insights(JUNE, "EUR"), "Ocio");
+        CategoryInsight ocio = find(service.insights(userId, JUNE, "EUR"), "Ocio");
 
         // Six quiet months of history, not "no history".
         assertThat(ocio.average()).isEqualByComparingTo("0.00");
@@ -248,7 +255,7 @@ class InsightsServiceTest {
         expense(YearMonth.of(2025, 12), 2, "60.00", "Cines", "Ocio");
         expense(january, 2, "30.00", "Cines", "Ocio");
 
-        CategoryInsight ocio = find(service.insights(january, "EUR"), "Ocio");
+        CategoryInsight ocio = find(service.insights(userId, january, "EUR"), "Ocio");
 
         assertThat(ocio.previous()).isEqualByComparingTo("60.00");
         assertThat(ocio.previousChangePercent()).isEqualTo(-50);
@@ -260,11 +267,11 @@ class InsightsServiceTest {
     void budgetProgress_reportsSpentLimitPercentAndCappedBar() {
         expense(JUNE, 2, "79.00", "Cines", "Ocio");
         expense(JUNE, 3, "101.00", "VIPS", "Restaurantes");
-        budgetRepository.save(new CategoryBudget(category("Ocio"), "EUR", new BigDecimal("100.00")));
-        budgetRepository.save(new CategoryBudget(category("Restaurantes"), "EUR", new BigDecimal("100.00")));
-        budgetRepository.save(new CategoryBudget(category("Ropa"), "EUR", new BigDecimal("50.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Restaurantes"), "EUR", new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "EUR", new BigDecimal("50.00")));
 
-        List<BudgetProgress> budgets = service.insights(JUNE, "EUR").budgets();
+        List<BudgetProgress> budgets = service.insights(userId, JUNE, "EUR").budgets();
 
         assertThat(budgets).extracting(BudgetProgress::categoryName)
                 .containsExactly("Restaurantes", "Ocio", "Ropa");
@@ -272,5 +279,24 @@ class InsightsServiceTest {
         assertThat(budgets).extracting(BudgetProgress::state)
                 .containsExactly(BudgetState.OVER, BudgetState.OK, BudgetState.OK);
         assertThat(budgets.getFirst().barPercent()).isEqualTo(100);
+    }
+
+    @Test
+    void anotherUsersExpensesAndBudgetsNeverReachTheInsights() {
+        expense(JUNE, 3, "75.00", "Mercadona", "Supermercado");
+        long otherUserId = Owners.create(userRepository, "other@example.com");
+        Category theirs = categoryRepository.save(new Category(otherUserId, "Supermercado", "supermercado"));
+        transactionRepository.save(new Transaction(otherUserId, TransactionType.EXPENSE, new BigDecimal("987654.32"),
+                "EUR", JUNE.atDay(4), "Theirs", theirs));
+        budgetRepository.save(new CategoryBudget(otherUserId, theirs, "EUR", new BigDecimal("1.00")));
+
+        MonthlyInsights mine = service.insights(userId, JUNE, "EUR");
+        MonthlyInsights theirsOnly = service.insights(otherUserId, JUNE, "EUR");
+
+        assertThat(mine.totalSpent()).isEqualByComparingTo("75.00");
+        assertThat(mine.largestExpenses()).extracting(Transaction::getConcept).containsExactly("Mercadona");
+        assertThat(mine.budgets()).isEmpty();
+        assertThat(theirsOnly.totalSpent()).isEqualByComparingTo("987654.32");
+        assertThat(theirsOnly.budgets()).hasSize(1);
     }
 }
