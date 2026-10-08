@@ -485,8 +485,14 @@ That is why the secrets above are repository secrets. Once the repo is public:
    Manual prod deploys then wait for your approval.
 2. In `prod` and `dev` → **Deployment branches and tags** → Selected
    branches → `main`.
-3. Optional: move the `VPS_*` secrets into the environments and delete the
-   repository copies.
+3. Move the `VPS_*` secrets into the `prod` (and `dev`) environment and
+   delete the repository copies.
+
+**Until then, anyone with write access can effectively deploy prod.** The
+`VPS_*` secrets are repository secrets, so any workflow on any branch can
+read them, and the only thing stopping a prod deploy is that
+`deploy/prod/compose.yml` does not exist yet. Keep write access to yourself
+while the repo is private.
 
 Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
@@ -535,6 +541,18 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 - **Require status checks to pass**: on, with "Require branches to be up to
   date". Add the CI checks `Build and test` and `VPS deploy script`. Do
   **not** add `Claude review (advisory)`: the AI review is advisory.
+
+### 12.11 Known limitations
+
+- **Deploy ordering.** Deploys queue in one concurrency group and never
+  cancel each other, but GitHub does not guarantee that queued runs start in
+  push order. If two merges land close together, the older image can be
+  deployed last. Check `/var/lib/mis-finanzas-deploy/dev.tag` against the
+  latest commit on `main`, and re-run the newest Deploy run if they differ.
+- **Logging.** `deploy.sh` writes to `/var/log/mis-finanzas-deploy/deploy.log`,
+  which the deploy user owns and can therefore edit. Runs are not sent to
+  syslog/journald, so there is no tamper-resistant audit trail yet, and the
+  log has no rotation (add a logrotate rule if it grows).
 
 ## Notes
 

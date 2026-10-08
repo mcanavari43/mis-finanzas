@@ -30,6 +30,11 @@ jobs:
   deploy-prod:
     name: Deploy to prod
     # Only from main, so the workflow file itself has been reviewed and merged.
+    # WARNING: while the repo is private, the VPS_* secrets are repository
+    # secrets, so anyone with write access can effectively deploy prod (for
+    # example by pushing a branch with a workflow that uses them). Once the repo
+    # is public, move VPS_* into the `prod` environment, limit its deployment
+    # branches to main and add required reviewers (deploy/README.md, 12.7).
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
