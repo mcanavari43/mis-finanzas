@@ -673,6 +673,25 @@ OPENROUTER_API_KEY=...
 GEMINI_API_KEY=...
 ```
 
+Pre-upgrade step for the multi-user work: the same file must also carry the
+owner account. Add these two lines **before** deploying any image that
+includes the multi-user login:
+
+```
+APP_ADMIN_EMAIL=you@example.com
+APP_ADMIN_PASSWORD=...
+```
+
+The app creates that admin at startup, only while it has no accounts at all
+(once any account exists the variables are ignored, so they can stay). The
+password must be 12-64 characters (at most 72 bytes), different from the
+email and not a common password; generate it with Bitwarden. A malformed
+email or a weak password stops the container with a message naming the
+variable (never the value). If the variables are missing the container still
+starts and logs a warning, but nobody can log in (the login form sits behind
+nginx basic auth), and the later tenant-ownership migration needs this admin
+to exist to adopt the existing data. The demo does not use them.
+
 ### 13.3 Start the container
 
 Either build on the VPS from the checkout:
@@ -799,6 +818,10 @@ deploying any multi-user image here, export the H2 data with the S7 export
 runbook from the multi-user work (not in this repository yet), and take a
 fresh manual backup. Leave `PROD_PIPELINE_ENABLED` unset while this instance
 runs, so nothing deploys to it by accident.
+
+Also set `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` in `deploy/prod/.env`
+(13.2) before that first deploy: they create the owner account, and without
+them there is no way to sign in.
 
 ## Notes
 
