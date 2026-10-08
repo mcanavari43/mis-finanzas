@@ -10,7 +10,18 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
+import com.misfinanzas.expensetracker.config.UserBootstrap;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.CurrentUserId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,7 +65,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "management.endpoint.health.show-details=never",
         "management.endpoint.health.show-components=never"})
 @ActiveProfiles("demo")
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, DemoProfileIntegrationTest.WhoAmI.class})
 @AutoConfigureMockMvc
 @DirtiesContext
 class DemoProfileIntegrationTest {
@@ -153,9 +164,46 @@ class DemoProfileIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** Test-only probe: reports who the security context says is calling. */
+    @TestConfiguration
+    static class WhoAmI {
+        @RestController
+        static class Probe {
+            @GetMapping("/__test/whoami")
+            String whoami(@CurrentUserId long userId) {
+                Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+                return authentication.getName() + "|" + userId + "|" + authentication.getAuthorities();
+            }
+        }
+    }
+
+    @Autowired
+    private UserRepository userRepository;
+
     @Test
-    void theLoginPageDoesNotExistInTheDemo() throws Exception {
-        mockMvc.perform(get("/login")).andExpect(status().isNotFound());
+    void everyVisitorIsSignedInAsTheSeededDemoUserWithoutLoggingIn() throws Exception {
+        User demoUser = userRepository.findByEmail(UserBootstrap.DEMO_EMAIL).orElseThrow();
+
+        mockMvc.perform(get("/__test/whoami"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(UserBootstrap.DEMO_EMAIL + "|" + demoUser.getId() + "|[ROLE_USER]"));
+        mockMvc.perform(get("/")).andExpect(status().is3xxRedirection());
+        mockMvc.perform(get("/dashboard")).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/login", "/register", "/admin", "/admin/users", "/settings", "/settings/password",
+            "/reset"})
+    void theAccountRoutesDoNotExistInTheDemo(String path) throws Exception {
+        mockMvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void thereIsNoLogoutFormInTheDemo() throws Exception {
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("action=\"/logout\""))))
+                .andExpect(content().string(not(containsString("logout-form"))));
     }
 
     @Test

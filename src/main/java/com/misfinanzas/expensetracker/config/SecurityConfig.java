@@ -2,6 +2,8 @@ package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
+import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
 import org.springframework.context.annotation.Bean;
@@ -18,6 +20,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.rememberme.JdbcTokenRepositoryImpl;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
@@ -25,12 +28,14 @@ import javax.sql.DataSource;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 /**
  * Authentication for everything except the public demo. Two chains share
  * {@link #common}: the production chain (form login by email, CSRF tokens,
- * DB-backed remember-me, session registry) and, for now, a permissive demo
- * chain that keeps the demo profile working until its auto-login arrives.
+ * DB-backed remember-me, session registry) and the demo chain, which signs
+ * every visitor in as the demo user.
  *
  * <p>CSRF uses Spring Security's default session-backed token (rendered by
  * Thymeleaf's {@code th:action}); there is no origin check any more.
@@ -126,15 +131,34 @@ public class SecurityConfig {
     }
 
     /**
-     * Interim demo chain: no login, every request allowed, CSRF still enforced.
-     * Replaced by the demo auto-login of the next slice.
+     * Demo chain: no form login, remember-me or logout. {@link DemoAutoLoginFilter}
+     * signs every request in as the seeded demo user before anonymous handling,
+     * so the usual authorization and CSRF still apply. The filter is created
+     * here with {@code new} and is deliberately not a bean (see its javadoc).
      */
     @Bean
     @Profile("demo")
-    public SecurityFilterChain demoFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain demoFilterChain(HttpSecurity http, UserRepository users) throws Exception {
         common(http);
-        http.authorizeHttpRequests(requests -> requests.anyRequest().permitAll());
+        http.authorizeHttpRequests(requests -> requests
+                        .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .anyRequest().authenticated())
+                .addFilterBefore(new DemoAutoLoginFilter(demoUserSupplier(users)), AnonymousAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** Looks the demo user up once; fails closed if the bootstrap did not create it. */
+    private static Supplier<AppUserPrincipal> demoUserSupplier(UserRepository users) {
+        AtomicReference<AppUserPrincipal> cached = new AtomicReference<>();
+        return () -> {
+            AppUserPrincipal principal = cached.get();
+            if (principal == null) {
+                principal = users.findByEmail(UserBootstrap.DEMO_EMAIL).map(AppUserPrincipal::from)
+                        .orElseThrow(() -> new IllegalStateException("The demo user has not been created"));
+                cached.set(principal);
+            }
+            return principal;
+        };
     }
 
     private static void common(HttpSecurity http) throws Exception {
