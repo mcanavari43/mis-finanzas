@@ -1,0 +1,13 @@
+# Production profile (--spring.profiles.active=prod): PostgreSQL, configured
+# only through the environment. Never combined with the demo profile.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    # A production database is always created by these migrations: never adopt
+    # an unmanaged schema, and never apply a migration out of version order.
+    baseline-on-migrate: false
+    out-of-order: false
