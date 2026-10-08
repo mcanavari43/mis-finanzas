@@ -170,6 +170,22 @@ check "rolls prod back to its own previous tag" rc_is 6
 check "  ... using the prod tag, not the dev one" grep -q "^compose -f $CASE/app/deploy/prod/compose.yml .*|IMAGE_TAG=$PREV_SHA" "$CASE/stub/docker.calls"
 check "  ... keeps the prod tag recorded" grep -qx "$PREV_SHA" "$CASE/state/prod.tag"
 
+# The Pipeline has no browser E2E for prod: this health wait is its only
+# check, so an unhealthy prod must always end in a non-zero exit.
+new_case
+with_prod_compose
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "fails an unhealthy first prod deploy (no rollback target)" rc_is 5
+check "  ... records no prod tag" bash -c "[[ ! -e '$CASE/state/prod.tag' ]]"
+
+new_case
+with_prod_compose
+printf '%s
+' "$PREV_SHA" >"$CASE/state/prod.tag"
+STUB_UNHEALTHY="$GOOD_SHA $PREV_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "fails when prod and its rollback are both unhealthy" rc_is 7
+check "  ... still logs out" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep -q '^logout ghcr.io'"
+
 # ---------- failed health check with a previous tag: roll back ----------
 new_case
 printf '%s\n' "$PREV_SHA" >"$CASE/state/dev.tag"
