@@ -1,24 +1,22 @@
-# CI: build and run every test. This workflow is the merge gate; the AI
-# review (ai-review.yml) is advisory only.
+# CI for pull requests: build and run every test. This workflow is the merge
+# gate; the AI review (ai-review.yml) is advisory only. Pushes to main run the
+# Pipeline workflow (pipeline.yml) instead, which tests, builds and deploys.
 name: CI
 
 on:
   # Every PR, whatever its base: chained PRs target a tracker branch or the
   # previous PR's branch, not main, and still need the full suite (including
-  # the real-PostgreSQL integration tests). Deploys only follow pushes to main.
+  # the real-PostgreSQL integration tests).
   pull_request:
-  push:
-    branches: [main]
 
 # Least privilege: CI only reads the repository.
 permissions:
   contents: read
 
-# A new push to the same PR cancels the superseded run. Runs on main are never
-# cancelled, because deploy.yml waits for each one to succeed (workflow_run).
+# A new push to the same PR cancels the superseded run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build:

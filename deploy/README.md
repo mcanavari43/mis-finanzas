@@ -313,20 +313,45 @@ sudo certbot delete --cert-name demo.finanzas.omnigestion.app
 ### How it flows
 
 ```
-PR to main ──► CI: ./mvnw -B verify + deploy-script tests   (the merge gate)
-           └─► AI review: advisory comments, never blocks
-merge to main ──► CI on main ──success──► Deploy: build the image ONCE,
-                  push ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha> and :main
-                  ──► deploy-dev over SSH ──► demo (127.0.0.1:9200) ──► STOP
-manual only ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
+PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge gate)
+              └─► AI review: advisory comments, never blocks
+push to main ──► Pipeline (one chained graph):
+
+  Unit tests ─────────┐
+  PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod ─► E2E prod
+  Deploy script tests ┘                                                  (skipped unless enabled)
+
+manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
 ```
 
 | Workflow | File | Trigger |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | PR to `main`, push to `main` |
+| CI | `.github/workflows/ci.yml` | Every pull request |
 | AI review | `.github/workflows/ai-review.yml` | PR opened / synchronize / ready for review (not drafts) |
-| Deploy | `.github/workflows/deploy.yml` | CI succeeded on a push to `main` (`workflow_run`) |
+| Pipeline | `.github/workflows/pipeline.yml` | Push to `main` of `mcanavari43/mis-finanzas` |
 | Deploy prod | `.github/workflows/deploy-prod.yml` | Manual (`workflow_dispatch`) only |
+
+Pipeline jobs:
+
+| Job | Needs | What it does |
+|---|---|---|
+| Unit tests | — | `./mvnw -B test` (surefire) |
+| PostgreSQL ITs | — | failsafe `*IT` classes only (Testcontainers PostgreSQL) |
+| Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
+| Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
+| Deploy dev (demo) | Build image | Environment `dev`; SSH `deploy dev sha-<shortsha>`. Concurrency group `deploy-dev`: never overlaps another dev deploy |
+| E2E dev | Deploy dev | Playwright (`e2e/`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
+| Deploy prod | E2E dev | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml` |
+| E2E prod | Deploy prod | Same matrix against https://finanzas.omnigestion.app, READ-ONLY: health and the login page. Skipped whenever Deploy prod is skipped |
+
+Run the E2E checks locally (Node 20+):
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium webkit
+E2E_BASE_URL=https://demo.finanzas.omnigestion.app npx playwright test tests/demo
+```
 
 On the VPS, GitHub Actions can do exactly one thing: run
 `/opt/mis-finanzas-deploy/deploy.sh` as the user `finanzas-deploy`, which
@@ -496,6 +521,14 @@ while the repo is private.
 
 Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
+| Repository variable | Value |
+|---|---|
+| `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" and "E2E prod" jobs. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
+
+Set it only after step 1 above (required reviewers on `prod`), so the job
+waits for your approval: Settings → Secrets and variables → Actions →
+Variables, or `gh variable set` (12.9).
+
 ### 12.8 First run and checks
 
 **PC**: the forced command must refuse anything else:
@@ -506,7 +539,8 @@ ssh -i ./finanzas-actions finanzas-deploy@<VPS_HOST> 'deploy prod sha-0000000' <
 rm -f ./finanzas-actions
 ```
 
-Then merge a PR to `main` and watch: CI → Deploy (build, deploy-dev). On the VPS:
+Then merge a PR to `main` and watch the Pipeline: tests → Build image →
+Deploy dev (demo) → E2E dev. On the VPS:
 
 ```bash
 sudo tail -n 50 /var/log/mis-finanzas-deploy/deploy.log
@@ -517,13 +551,25 @@ The first push creates the private package `ghcr.io/mcanavari43/mis-finanzas`,
 linked to the repo. If the VPS pull is denied, open the package → Package
 settings → **Manage Actions access** and give the repository Read access.
 
-### 12.9 Deploy to prod (manual)
+### 12.9 Deploy to prod
 
 Only after the multi-user work adds `deploy/prod/compose.yml` (port 9201).
 Until then the VPS refuses with a clear message.
 
+**From the Pipeline** (once the repo is public and `prod` has required
+reviewers): set the repository variable, then every push to `main` that
+passes E2E dev waits at "Deploy prod" for your approval (**Review
+deployments**):
+
+```bash
+gh variable set PROD_PIPELINE_ENABLED -R mcanavari43/mis-finanzas --body true
+```
+
+**Manually** (the fallback, and the only way while the repo is private):
+
 Actions → **Deploy prod** → Run workflow (branch `main`) → `image_tag` =
-`sha-<shortsha>` of an image already built, for example the one on dev:
+`sha-<shortsha>` of an image the Pipeline already built, for example the one
+on dev:
 
 ```bash
 gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234
@@ -544,11 +590,15 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 
 ### 12.11 Known limitations
 
-- **Deploy ordering.** Deploys queue in one concurrency group and never
-  cancel each other, but GitHub does not guarantee that queued runs start in
-  push order. If two merges land close together, the older image can be
-  deployed last. Check `/var/lib/mis-finanzas-deploy/dev.tag` against the
-  latest commit on `main`, and re-run the newest Deploy run if they differ.
+- **Deploy ordering.** Dev deploys share the `deploy-dev` concurrency group
+  and never cancel a running deploy; a newer pending deploy replaces an older
+  pending one. GitHub still does not strictly guarantee push order, so if two
+  merges land close together, the older image can be deployed last. Check
+  `/var/lib/mis-finanzas-deploy/dev.tag` against the latest commit on `main`,
+  and re-run the newest Pipeline run's "Deploy dev (demo)" job if they differ.
+- **E2E against a moving target.** E2E dev tests whatever the demo serves when
+  it runs. If a newer run deploys in between, the older run tests the newer
+  image.
 - **Logging.** `deploy.sh` writes to `/var/log/mis-finanzas-deploy/deploy.log`,
   which the deploy user owns and can therefore edit. Runs are not sent to
   syslog/journald, so there is no tamper-resistant audit trail yet, and the

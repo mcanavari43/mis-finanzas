@@ -1,0 +1,423 @@
+# The delivery pipeline for main, one chained graph per push:
+#
+#   Unit tests ─────────┐
+#   PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod ─► E2E prod
+#   Deploy script tests ┘                                                  (skipped unless enabled)
+#
+# Pull requests do NOT run this workflow: they only need the tests (ci.yml).
+#
+# The image is built ONCE from this push's commit (github.sha) and tagged
+# sha-<shortsha>; dev and prod deploy that same tag, so prod only ever gets an
+# image that passed the dev E2E checks.
+#
+# Environments: dev and prod are referenced so deployments show up in the
+# repo's Environments view. On a PRIVATE repo on the Free plan, environment
+# secrets and protection rules are unavailable, so VPS_* are REPOSITORY
+# secrets for now. See deploy/README.md, "CI/CD".
+name: Pipeline
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/mcanavari43/mis-finanzas
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin 22 with the Maven cache
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '22'
+          cache: maven
+
+      - name: Run the unit tests (surefire)
+        run: ./mvnw -B test
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  integration-tests:
+    name: PostgreSQL ITs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin 22 with the Maven cache
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '22'
+          cache: maven
+
+      # Only the failsafe *IT classes (Testcontainers PostgreSQL; Docker is
+      # preinstalled on GitHub's Ubuntu runners). Calling the failsafe goals
+      # directly skips surefire, which the "Unit tests" job already runs, and
+      # works whether or not failsafe is bound to `verify` in pom.xml.
+      - name: Run the integration tests (failsafe)
+        run: ./mvnw -B test-compile failsafe:integration-test failsafe:verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failsafe-reports
+          path: target/failsafe-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy-script-tests:
+    name: Deploy script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - name: shellcheck
+        run: shellcheck deploy/vps/deploy.sh deploy/vps/test-deploy.sh
+
+      - name: Validation, deploy and rollback tests
+        run: bash deploy/vps/test-deploy.sh
+
+  build:
+    name: Build image
+    needs: [unit-tests, integration-tests, deploy-script-tests]
+    # Only pushes to main of this repository (never a fork's copy).
+    if: github.repository == 'mcanavari43/mis-finanzas' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - name: Compute the image tag
+        id: vars
+        env:
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::unexpected sha: $HEAD_SHA"; exit 1; }
+          echo "tag=sha-${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Check out this push's commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          # workflow context: tags come only from the values below, and the
+          # revision label pins the image to exactly the tested commit.
+          context: workflow
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.tag }}
+            type=raw,value=main
+          labels: |
+            org.opencontainers.image.revision=${{ steps.vars.outputs.sha }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-dev:
+    name: Deploy dev (demo)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: dev
+      url: https://demo.finanzas.omnigestion.app
+    # Dev deploys queue instead of overlapping or cancelling a running one (a
+    # half-finished deploy is worse than a late one). A newer queued run
+    # replaces an older pending one, so the newest image wins.
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    # packages: read lets this job's short-lived GITHUB_TOKEN pull from GHCR on
+    # the VPS. The token expires when the job ends; no PAT lives on the VPS.
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy over SSH (pinned host key)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error::unexpected image tag: $TAG"; exit 1; }
+          for v in VPS_HOST SSH_KEY KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          # The VPS forced command ignores everything except "deploy <env> <tag>".
+          # The registry token travels only over stdin.
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "finanzas-deploy@$VPS_HOST" "deploy dev $TAG"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+  e2e-dev:
+    name: E2E dev
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: desktop-chromium
+            browser: chromium
+          - project: iphone-webkit
+            browser: webkit
+    defaults:
+      run:
+        working-directory: e2e
+    env:
+      E2E_BASE_URL: https://demo.finanzas.omnigestion.app
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install ${{ matrix.browser }}
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
+
+      - name: Wait for the demo (health UP and / -> /dashboard)
+        run: |
+          set -uo pipefail
+          deadline=$((SECONDS + 180))
+          until curl -fsS --max-time 5 "$E2E_BASE_URL/actuator/health" | grep -q '"status":"UP"' &&
+                [ "$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url}' "$E2E_BASE_URL/")" = "$E2E_BASE_URL/dashboard" ]; do
+            if ((SECONDS >= deadline)); then
+              echo "::error::$E2E_BASE_URL is not ready after 3 minutes"
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "$E2E_BASE_URL is ready"
+
+      # The demo suite writes data (a manual expense); the demo resets nightly.
+      # No login: the demo profile runs an interim permitAll chain today, and
+      # once multi-user auto-login lands the demo stays login-free too.
+      - name: Run the demo E2E tests
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: npx playwright test tests/demo --project="$PROJECT"
+
+      - name: Upload the HTML report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-dev-${{ matrix.project }}
+          path: e2e/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy-prod:
+    name: Deploy prod
+    needs: [build, e2e-dev]
+    # SKIPPED unless the repository variable PROD_PIPELINE_ENABLED is 'true'.
+    #
+    # On a public repo, configure required reviewers on the `prod` environment
+    # (Settings -> Environments -> prod) so this job waits for a manual
+    # approval ("Review deployments" button) before it runs. While the repo is
+    # private on the Free plan there are no required reviewers, so keep this
+    # disabled and deploy prod by hand with deploy-prod.yml.
+    if: vars.PROD_PIPELINE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: prod
+      url: https://finanzas.omnigestion.app
+    # Shared with deploy-prod.yml, so a manual and a pipeline prod deploy never overlap.
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      packages: read
+    steps:
+      # The SAME sha-<shortsha> image that dev just tested. The VPS refuses
+      # prod until deploy/prod/compose.yml exists there.
+      - name: Deploy over SSH (pinned host key)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error::unexpected image tag: $TAG"; exit 1; }
+          for v in VPS_HOST SSH_KEY KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "finanzas-deploy@$VPS_HOST" "deploy prod $TAG"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+  e2e-prod:
+    name: E2E prod
+    # Skipped whenever deploy-prod is skipped.
+    needs: deploy-prod
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: desktop-chromium
+            browser: chromium
+          - project: iphone-webkit
+            browser: webkit
+    defaults:
+      run:
+        working-directory: e2e
+    env:
+      E2E_BASE_URL: https://finanzas.omnigestion.app
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install ${{ matrix.browser }}
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: npx playwright install --with-deps "$BROWSER"
+
+      - name: Wait for prod (health UP)
+        run: |
+          set -uo pipefail
+          deadline=$((SECONDS + 180))
+          until curl -fsS --max-time 5 "$E2E_BASE_URL/actuator/health" | grep -q '"status":"UP"'; do
+            if ((SECONDS >= deadline)); then
+              echo "::error::$E2E_BASE_URL is not healthy after 3 minutes"
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "$E2E_BASE_URL is healthy"
+
+      # READ-ONLY: the prod suite never writes data.
+      - name: Run the read-only prod E2E tests
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: npx playwright test tests/prod --project="$PROJECT"
+
+      - name: Upload the HTML report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-prod-${{ matrix.project }}
+          path: e2e/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
