@@ -22,6 +22,9 @@ RUN ./mvnw -B -q -DskipTests package && cp target/expense-tracker-*.jar /workspa
 FROM eclipse-temurin:22-jre
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
+# /data is owned by the app user so a fresh named volume mounted there (the
+# personal instance's H2 database and backups) inherits that ownership.
+RUN install -d -o app -g app -m 750 /data
 WORKDIR /app
 COPY --from=build --chown=app:app /workspace/app.jar /app/app.jar
 USER app

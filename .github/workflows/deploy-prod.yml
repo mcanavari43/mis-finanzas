@@ -9,8 +9,9 @@
 # Required reviewers -> add yourself, and Deployment branches -> "Selected
 # branches" -> main. See deploy/README.md, "CI/CD".
 #
-# The VPS refuses prod until deploy/prod/compose.yml exists there (it arrives
-# with the multi-user work).
+# Prod is the interim personal instance (deploy/prod/compose.yml, port 9201;
+# deploy/README.md section 13). The VPS refuses prod until its checkout has
+# that file.
 name: Deploy prod
 
 on:
