@@ -7,6 +7,7 @@ import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
@@ -108,6 +109,12 @@ public class SecurityConfig {
 
     @Bean
     @Profile("!demo")
+    public SessionRevoker sessionRevoker(SessionRegistry sessionRegistry, PersistentTokenRepository tokens) {
+        return new SessionRevoker(sessionRegistry, tokens);
+    }
+
+    @Bean
+    @Profile("!demo")
     public PersistentTokenBasedRememberMeServices rememberMeServices(
             UserDetailsService userDetailsService, PersistentTokenRepository tokens,
             @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies) {
@@ -140,6 +147,8 @@ public class SecurityConfig {
                         .sessionFixation(fixation -> fixation.changeSessionId())
                         .sessionConcurrency(concurrency -> concurrency
                                 .maximumSessions(-1)
+                                // A revoked (expired) session is sent to the login page, not shown a bare text reply.
+                                .expiredUrl("/login")
                                 .sessionRegistry(sessionRegistry)))
                 .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class);
         return http.build();

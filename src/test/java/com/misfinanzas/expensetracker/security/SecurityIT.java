@@ -61,6 +61,9 @@ class SecurityIT {
     @Autowired
     private RateLimiter rateLimiter;
 
+    @Autowired
+    private SessionRevoker sessionRevoker;
+
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @BeforeEach
@@ -368,5 +371,69 @@ class SecurityIT {
         login(EMAIL, "wrong-password-1", false);
 
         assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNull();
+    }
+
+    // ---- remember-me and revocation ------------------------------------------
+
+    private static Map<String, String> rememberMeOnly(LoginResult login) {
+        String cookie = login.jar().get("remember-me");
+        assertThat(cookie).as("a remember-me cookie after logging in with the box ticked").isNotBlank();
+        return Map.of("remember-me", cookie);
+    }
+
+    @Test
+    void rememberMeKeepsTheUserInAfterTheSessionIsGone() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+
+        Reply withoutSession = get("/dashboard", rememberMeOnly(login));
+
+        assertThat(withoutSession.status()).isEqualTo(200);
+    }
+
+    @Test
+    void withoutTheCookieOrTheSessionTheUserIsAnonymous() throws Exception {
+        login(EMAIL, PASSWORD, true);
+
+        assertThat(get("/dashboard", Map.of()).status()).isEqualTo(302);
+    }
+
+    @Test
+    void aDisabledAccountCannotComeBackWithItsRememberMeCookie() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE email = ?", EMAIL);
+
+        Reply reply = get("/dashboard", rememberMeOnly(login));
+
+        assertThat(reply.status()).isEqualTo(302);
+        assertThat(reply.location()).endsWith("/login");
+    }
+
+    @Test
+    void revokingADisabledUserKillsItsLiveSessionAndItsRememberMeToken() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+        assertThat(get("/dashboard", login.jar()).status()).isEqualTo(200);
+        long userId = users.findByEmail(EMAIL).orElseThrow().getId();
+
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE email = ?", EMAIL);
+        sessionRevoker.revokeAll(userId, EMAIL, null);
+
+        Reply liveSession = get("/dashboard", login.jar());
+        assertThat(liveSession.status()).isEqualTo(302);
+        assertThat(liveSession.location()).endsWith("/login");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM persistent_logins WHERE username = ?", Integer.class,
+                EMAIL)).isZero();
+        assertThat(get("/dashboard", rememberMeOnly(login)).status()).isEqualTo(302);
+    }
+
+    @Test
+    void revokingOneUserLeavesAnotherUsersSessionAlone() throws Exception {
+        LoginResult ana = login(EMAIL, PASSWORD, true);
+        users.save(new User("ben@example.com", passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
+        LoginResult ben = login("ben@example.com", PASSWORD, false);
+
+        sessionRevoker.revokeAll(users.findByEmail(EMAIL).orElseThrow().getId(), EMAIL, null);
+
+        assertThat(get("/dashboard", ana.jar()).status()).isEqualTo(302);
+        assertThat(get("/dashboard", ben.jar()).status()).isEqualTo(200);
     }
 }
