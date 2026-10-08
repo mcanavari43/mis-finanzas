@@ -604,6 +604,11 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 - **E2E against a moving target.** E2E dev tests whatever the demo serves when
   it runs. If a newer run deploys in between, the older run tests the newer
   image.
+- **Personal-instance backups are neither offsite nor encrypted.** The
+  nightly H2 zips (13.7) sit on the VPS disk, next to the database, in
+  plain form. Copying them off the box is manual for now; encrypt any copy
+  that leaves the server (for example with `age` or `gpg`) and keep the key
+  outside the VPS.
 - **Logging.** `deploy.sh` writes to `/var/log/mis-finanzas-deploy/deploy.log`,
   which the deploy user owns and can therefore edit. Runs are not sent to
   syslog/journald, so there is no tamper-resistant audit trail yet, and the
@@ -775,8 +780,9 @@ basic auth later.
 ### 13.7 Backups
 
 The app writes a consistent online backup every night (H2 `BACKUP TO`). The
-zips live on the same disk as the database, so also copy them off the box,
-for example weekly from your PC:
+zips live on the same disk as the database and are not encrypted (12.11), so
+also copy them off the box and encrypt the copy, for example weekly from
+your PC:
 
 ```bash
 ssh <you>@<VPS_HOST> 'sudo tar -C /var/lib/docker/volumes/mis-finanzas-prod-data/_data -cf - backups' > finanzas-backups-$(date +%Y%m%d).tar
