@@ -1,5 +1,6 @@
-# Manual prod deploy: pick an image tag that deploy.yml already built and
-# pushed (sha-<shortsha>, usually one already running on dev).
+# Manual prod deploy (the fallback while the Pipeline's "Deploy prod" job is
+# disabled): pick an image tag that pipeline.yml already built and pushed
+# (sha-<shortsha>, usually one already running on dev and tested by E2E dev).
 #
 # Approval gate: environment "required reviewers" are only available on PUBLIC
 # repositories on the Free plan (or on paid plans). While the repo is private
@@ -8,20 +9,22 @@
 # Required reviewers -> add yourself, and Deployment branches -> "Selected
 # branches" -> main. See deploy/README.md, "CI/CD".
 #
-# The VPS refuses prod until deploy/prod/compose.yml exists there (it arrives
-# with the multi-user work).
+# Prod is the interim personal instance (deploy/prod/compose.yml, port 9201;
+# deploy/README.md section 13). The VPS refuses prod until its checkout has
+# that file.
 name: Deploy prod
 
 on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Image tag to deploy (sha-<7..40 hex>, as pushed by the Deploy workflow)"
+        description: "Image tag to deploy (sha-<7..40 hex>, as pushed by the Pipeline workflow)"
         required: true
         type: string
 
 permissions: {}
 
+# Shared with the Pipeline's "Deploy prod" job: prod deploys never overlap.
 concurrency:
   group: deploy-prod
   cancel-in-progress: false

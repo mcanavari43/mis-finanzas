@@ -1,8 +1,9 @@
 # Deploying the public demo
 
 Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
-fictitious data that resets every night. The future real (multi-user)
-instance is a separate deployment and is **not** covered here.
+fictitious data that resets every night. The interim personal instance on
+https://finanzas.omnigestion.app is in section 13; the future multi-user
+instance is not covered here.
 
 ## What you get
 
@@ -10,7 +11,7 @@ instance is a separate deployment and is **not** covered here.
 |---|---|
 | Container `mis-finanzas-demo` (profile `demo`, in-memory H2, no API keys) | `deploy/demo/compose.yml` |
 | Published port | `127.0.0.1:9200` (loopback only) |
-| Reserved port for the future real instance | `127.0.0.1:9201`, do not use it for anything else |
+| Port of the personal instance (section 13) | `127.0.0.1:9201`, do not use it for anything else |
 | nginx server block | `deploy/nginx/demo.finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-demo-ratelimit.conf` |
 
@@ -57,7 +58,7 @@ Set it again in every new shell session, or add the line to `~/.bashrc`.
 docker --version && docker compose version
 nginx -v
 certbot --version
-# Port 9200 (demo) must be free; 9201 stays reserved for the real instance.
+# Port 9200 (demo) must be free; 9201 belongs to the personal instance (section 13).
 sudo ss -ltnp | grep -E ':(9200|9201)\b' || echo "9200/9201 free"
 # conf.d must be included in the http block (true on stock Ubuntu nginx).
 grep -n 'conf.d/\*.conf' /etc/nginx/nginx.conf
@@ -313,20 +314,44 @@ sudo certbot delete --cert-name demo.finanzas.omnigestion.app
 ### How it flows
 
 ```
-PR to main ──► CI: ./mvnw -B verify + deploy-script tests   (the merge gate)
-           └─► AI review: advisory comments, never blocks
-merge to main ──► CI on main ──success──► Deploy: build the image ONCE,
-                  push ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha> and :main
-                  ──► deploy-dev over SSH ──► demo (127.0.0.1:9200) ──► STOP
-manual only ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
+PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge gate)
+              └─► AI review: advisory comments, never blocks
+push to main ──► Pipeline (one chained graph):
+
+  Unit tests ─────────┐
+  PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod
+  Deploy script tests ┘                                                  (skipped unless enabled)
+
+manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
 ```
 
 | Workflow | File | Trigger |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | PR to `main`, push to `main` |
+| CI | `.github/workflows/ci.yml` | Every pull request |
 | AI review | `.github/workflows/ai-review.yml` | PR opened / synchronize / ready for review (not drafts) |
-| Deploy | `.github/workflows/deploy.yml` | CI succeeded on a push to `main` (`workflow_run`) |
+| Pipeline | `.github/workflows/pipeline.yml` | Push to `main` of `mcanavari43/mis-finanzas` |
 | Deploy prod | `.github/workflows/deploy-prod.yml` | Manual (`workflow_dispatch`) only |
+
+Pipeline jobs:
+
+| Job | Needs | What it does |
+|---|---|---|
+| Unit tests | — | `./mvnw -B test` (surefire) |
+| PostgreSQL ITs | — | failsafe `*IT` classes only (Testcontainers PostgreSQL) |
+| Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
+| Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
+| Deploy dev (demo) | Build image | Environment `dev`; SSH `deploy dev sha-<shortsha>`. Concurrency group `deploy-dev`: never overlaps another dev deploy |
+| E2E dev | Deploy dev | Playwright (`e2e/`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
+| Deploy prod | E2E dev | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
+
+Run the E2E checks locally (Node 20+):
+
+```bash
+cd e2e
+npm ci
+npx playwright install chromium webkit
+E2E_BASE_URL=https://demo.finanzas.omnigestion.app npx playwright test tests/demo
+```
 
 On the VPS, GitHub Actions can do exactly one thing: run
 `/opt/mis-finanzas-deploy/deploy.sh` as the user `finanzas-deploy`, which
@@ -496,6 +521,14 @@ while the repo is private.
 
 Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
+| Repository variable | Value |
+|---|---|
+| `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" job. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
+
+Set it only after step 1 above (required reviewers on `prod`), so the job
+waits for your approval: Settings → Secrets and variables → Actions →
+Variables, or `gh variable set` (12.9).
+
 ### 12.8 First run and checks
 
 **PC**: the forced command must refuse anything else:
@@ -506,7 +539,8 @@ ssh -i ./finanzas-actions finanzas-deploy@<VPS_HOST> 'deploy prod sha-0000000' <
 rm -f ./finanzas-actions
 ```
 
-Then merge a PR to `main` and watch: CI → Deploy (build, deploy-dev). On the VPS:
+Then merge a PR to `main` and watch the Pipeline: tests → Build image →
+Deploy dev (demo) → E2E dev. On the VPS:
 
 ```bash
 sudo tail -n 50 /var/log/mis-finanzas-deploy/deploy.log
@@ -517,13 +551,26 @@ The first push creates the private package `ghcr.io/mcanavari43/mis-finanzas`,
 linked to the repo. If the VPS pull is denied, open the package → Package
 settings → **Manage Actions access** and give the repository Read access.
 
-### 12.9 Deploy to prod (manual)
+### 12.9 Deploy to prod
 
-Only after the multi-user work adds `deploy/prod/compose.yml` (port 9201).
-Until then the VPS refuses with a clear message.
+Prod is the interim personal instance (section 13, port 9201). The VPS
+refuses prod with a clear message until its checkout contains
+`deploy/prod/compose.yml`.
+
+**From the Pipeline** (once the repo is public and `prod` has required
+reviewers): set the repository variable, then every push to `main` that
+passes E2E dev waits at "Deploy prod" for your approval (**Review
+deployments**):
+
+```bash
+gh variable set PROD_PIPELINE_ENABLED -R mcanavari43/mis-finanzas --body true
+```
+
+**Manually** (the fallback, and the only way while the repo is private):
 
 Actions → **Deploy prod** → Run workflow (branch `main`) → `image_tag` =
-`sha-<shortsha>` of an image already built, for example the one on dev:
+`sha-<shortsha>` of an image the Pipeline already built, for example the one
+on dev:
 
 ```bash
 gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234
@@ -544,15 +591,214 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 
 ### 12.11 Known limitations
 
-- **Deploy ordering.** Deploys queue in one concurrency group and never
-  cancel each other, but GitHub does not guarantee that queued runs start in
-  push order. If two merges land close together, the older image can be
-  deployed last. Check `/var/lib/mis-finanzas-deploy/dev.tag` against the
-  latest commit on `main`, and re-run the newest Deploy run if they differ.
+- **Deploy ordering.** Dev deploys share the `deploy-dev` concurrency group
+  and never cancel a running deploy; a newer pending deploy replaces an older
+  pending one. GitHub still does not strictly guarantee push order, so if two
+  merges land close together, the older image can be deployed last. Check
+  `/var/lib/mis-finanzas-deploy/dev.tag` against the latest commit on `main`,
+  and re-run the newest Pipeline run's "Deploy dev (demo)" job if they differ.
+- **Prod deploys from the Pipeline stay off.** Keep `PROD_PIPELINE_ENABLED`
+  unset until the `prod` environment can have required reviewers (a public
+  repo or a paid plan). Without them, every push to `main` that passes E2E
+  dev would deploy prod with nobody approving it.
+- **E2E against a moving target.** E2E dev tests whatever the demo serves when
+  it runs. If a newer run deploys in between, the older run tests the newer
+  image.
+- **Personal-instance backups are neither offsite nor encrypted.** The
+  nightly H2 zips (13.7) sit on the VPS disk, next to the database, in
+  plain form. Copying them off the box is manual for now; encrypt any copy
+  that leaves the server (for example with `age` or `gpg`) and keep the key
+  outside the VPS.
 - **Logging.** `deploy.sh` writes to `/var/log/mis-finanzas-deploy/deploy.log`,
   which the deploy user owns and can therefore edit. Runs are not sent to
   syslog/journald, so there is no tamper-resistant audit trail yet, and the
   log has no rotation (add a logrotate rule if it grows).
+
+## 13. Personal instance (interim)
+
+A real, single-user instance for personal use on
+**https://finanzas.omnigestion.app**, until the multi-user work replaces it.
+The app has no login yet, so nginx puts **HTTP basic auth** in front of it.
+
+| Piece | Where |
+|---|---|
+| Container `mis-finanzas-prod` (DEFAULT profile, H2 file on a volume) | `deploy/prod/compose.yml` |
+| Published port | `127.0.0.1:9201` (loopback only) |
+| Data volume | `mis-finanzas-prod-data`, mounted at `/data` (`/data/expenses.mv.db`) |
+| Nightly backups | `/data/backups/expenses-<yyyyMMdd-HHmm>.zip`, 03:30 Madrid, newest 14 kept |
+| Receipt API keys | `deploy/prod/.env` on the VPS only (gitignored) |
+| nginx blocks for the existing certbot vhost | `deploy/nginx/finanzas.omnigestion.app.conf` |
+| nginx rate-limit zone (http context) | `deploy/nginx/finanzas-personal-ratelimit.conf` |
+
+The profile is the default one on purpose: not `demo`, and not `prod`, which
+is reserved for the multi-user PostgreSQL profile. Deploys over CI use the
+same forced command as the demo: `deploy prod sha-<shortsha>` (12.9).
+
+Run everything on the VPS as your sudo user, after this change is merged and
+pulled into `/opt/mis-finanzas` (12.1), and after reinstalling the deploy
+script (12.3).
+
+### 13.1 Basic-auth password file
+
+Generate the password with Bitwarden's generator, **at least 16 characters**
+(random, not a passphrase you reuse anywhere), and keep it there; type it
+only at the `htpasswd` prompt. `-B` stores a bcrypt hash. Basic auth is the
+only lock on real data until the multi-user login lands, so a short or reused
+password is not acceptable here.
+
+```bash
+sudo apt-get install -y apache2-utils
+sudo htpasswd -B -c /etc/nginx/.htpasswd-finanzas <user>
+sudo chown root:www-data /etc/nginx/.htpasswd-finanzas
+sudo chmod 640 /etc/nginx/.htpasswd-finanzas   # nginx (www-data) can read it, others cannot
+```
+
+### 13.2 Receipt API keys
+
+Create the file empty and owned by the deploy user (compose reads it as the
+user that runs `docker compose`), then fill it in an editor. Never paste the
+keys into a chat, an issue or a commit.
+
+```bash
+cd /opt/mis-finanzas
+sudo install -m 600 -o finanzas-deploy -g finanzas-deploy /dev/null deploy/prod/.env
+sudoedit deploy/prod/.env
+```
+
+Contents (all optional; without keys, uploads fall back to manual entry):
+
+```
+RECEIPT_EXTRACTOR_PROVIDER=openrouter
+OPENROUTER_API_KEY=...
+GEMINI_API_KEY=...
+```
+
+### 13.3 Start the container
+
+Either build on the VPS from the checkout:
+
+```bash
+cd /opt/mis-finanzas
+sudo -u finanzas-deploy env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+```
+
+or deploy an image the Pipeline already pushed (12.9):
+
+```bash
+gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-<shortsha>
+```
+
+Health (from the VPS, which bypasses basic auth):
+
+```bash
+curl -fsS http://127.0.0.1:9201/actuator/health                        # {"status":"UP"}
+docker inspect --format '{{.State.Health.Status}}' mis-finanzas-prod   # healthy
+```
+
+### 13.4 nginx
+
+```bash
+cd /opt/mis-finanzas
+sudo install -o root -g root -m 644 deploy/nginx/finanzas-personal-ratelimit.conf /etc/nginx/conf.d/
+sudo cp /etc/nginx/sites-available/finanzas /root/finanzas.vhost.bak
+sudoedit /etc/nginx/sites-available/finanzas
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+In the editor, inside the `listen 443 ssl` server block only: delete the old
+`location / { proxy_pass http://localhost:8095; ... }` and paste the lines
+between the BEGIN and END markers of
+`deploy/nginx/finanzas.omnigestion.app.conf`. Leave every certbot line alone.
+If `nginx -t` fails, restore the backup and reload.
+
+The pasted block sends this vhost's errors, including every failed
+basic-auth attempt, to `/var/log/nginx/finanzas.error.log`, and limits
+`location /` to 30 requests per minute per IP (burst 20; a cold page load
+needs at most 5).
+
+**fail2ban** bans an IP after repeated wrong passwords, using the stock
+`nginx-http-auth` filter on that log only. Install it if `fail2ban-client`
+is missing (`sudo apt-get install -y fail2ban`), then:
+
+```bash
+sudo tee /etc/fail2ban/jail.d/finanzas-basic-auth.local >/dev/null <<'EOF'
+# Interim personal instance: wrong basic-auth passwords on finanzas.omnigestion.app.
+[finanzas-basic-auth]
+enabled  = true
+filter   = nginx-http-auth
+# The stock filter (default mode) matches only unknown users and password
+# mismatches, never the credential-less first request every browser makes,
+# so normal visits are not counted.
+port     = http,https
+logpath  = /var/log/nginx/finanzas.error.log
+backend  = auto
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+# Repeat offenders are banned for longer each time, up to a week.
+bantime.increment = true
+bantime.maxtime   = 1w
+EOF
+sudo fail2ban-client -t                    # configuration OK
+sudo systemctl restart fail2ban
+sudo fail2ban-client status finanzas-basic-auth
+```
+
+Check it end to end: one wrong password from your phone (mobile data, not
+your home IP), then:
+
+```bash
+sudo fail2ban-regex /var/log/nginx/finanzas.error.log nginx-http-auth   # "Failures: ... matched"
+sudo fail2ban-client status finanzas-basic-auth                          # "Total failed: 1"
+sudo fail2ban-client set finanzas-basic-auth unbanip <ip>                # if you lock yourself out
+```
+
+### 13.5 Verify
+
+```bash
+U=https://finanzas.omnigestion.app
+curl -s -o /dev/null -w '%{http_code}\n' "$U/dashboard"                    # 401
+curl -s -o /dev/null -w '%{http_code}\n' -u <user> "$U/dashboard"          # 200 (prompts for the password)
+curl -s -o /dev/null -w '%{http_code}\n' "$U/manifest.webmanifest"         # 200 without credentials
+curl -s -o /dev/null -w '%{http_code}\n' "$U/icons/apple-touch-icon.png"   # 200 without credentials
+curl -sI "$U/dashboard" | grep -i -E 'strict-transport|content-security|x-content-type'
+```
+
+### 13.6 Install on the iPhone
+
+Safari → https://finanzas.omnigestion.app → enter the basic-auth user and
+password → Share → **Add to Home Screen**. The manifest and icons are public,
+so the install picks up the name and the icon.
+
+Known behaviour: the home-screen app keeps its own session, separate from
+Safari, and does not store basic-auth credentials permanently. Expect a
+password prompt on first launch and again whenever iOS has evicted the app
+from memory (after some time in the background, or a restart). This has not
+been tested on a device. The multi-user login (with remember-me) replaces
+basic auth later.
+
+### 13.7 Backups
+
+The app writes a consistent online backup every night (H2 `BACKUP TO`). The
+zips live on the same disk as the database and are not encrypted (12.11), so
+also copy them off the box and encrypt the copy, for example weekly from
+your PC:
+
+```bash
+ssh <you>@<VPS_HOST> 'sudo tar -C /var/lib/docker/volumes/mis-finanzas-prod-data/_data -cf - backups' > finanzas-backups-$(date +%Y%m%d).tar
+```
+
+Restore: stop the container, unzip `expenses.mv.db` from a backup into the
+volume (ownership `10001:10001`), start it again.
+
+### 13.8 Before the multi-user upgrade
+
+The multi-user work rewrites `V1__initial_schema.sql`, so its Flyway checksum
+changes and that image will refuse to start on this database. **Before**
+deploying any multi-user image here, export the H2 data with the S7 export
+runbook from the multi-user work (not in this repository yet), and take a
+fresh manual backup. Leave `PROD_PIPELINE_ENABLED` unset while this instance
+runs, so nothing deploys to it by accident.
 
 ## Notes
 

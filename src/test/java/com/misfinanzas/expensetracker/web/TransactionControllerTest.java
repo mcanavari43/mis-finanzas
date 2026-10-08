@@ -209,6 +209,23 @@ class TransactionControllerTest {
     }
 
     @Test
+    void create_showsTheLocalizedCategoryRequiredMessage_forBlankExpenseCategory() throws Exception {
+        mockMvc.perform(post("/transactions")
+                        .header("Accept-Language", "es")
+                        .param("type", "EXPENSE")
+                        .param("amount", "25.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-15")
+                        .param("concept", "Mercadona")
+                        .param("category", ""))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "La categoría es obligatoria para un gasto.")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString(
+                        "Category is required for an expense"))));
+    }
+
+    @Test
     void editForm_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
         when(transactionRepository.findById(999L)).thenReturn(Optional.empty());
 

@@ -1,24 +1,22 @@
-# CI: build and run every test. This workflow is the merge gate; the AI
-# review (ai-review.yml) is advisory only.
+# CI for pull requests: build and run every test. This workflow is the merge
+# gate; the AI review (ai-review.yml) is advisory only. Pushes to main run the
+# Pipeline workflow (pipeline.yml) instead, which tests, builds and deploys.
 name: CI
 
 on:
   # Every PR, whatever its base: chained PRs target a tracker branch or the
   # previous PR's branch, not main, and still need the full suite (including
-  # the real-PostgreSQL integration tests). Deploys only follow pushes to main.
+  # the real-PostgreSQL integration tests).
   pull_request:
-  push:
-    branches: [main]
 
 # Least privilege: CI only reads the repository.
 permissions:
   contents: read
 
-# A new push to the same PR cancels the superseded run. Runs on main are never
-# cancelled, because deploy.yml waits for each one to succeed (workflow_run).
+# A new push to the same PR cancels the superseded run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -27,10 +25,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Temurin 22 with the Maven cache
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
           java-version: '22'
@@ -41,7 +39,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: surefire-reports
           path: |
@@ -56,7 +54,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # shellcheck is preinstalled on GitHub's Ubuntu runners.
       - name: shellcheck

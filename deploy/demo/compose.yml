@@ -13,7 +13,7 @@
 #   IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
 #
 # Host nginx terminates TLS and proxies to 127.0.0.1:9200 (see
-# deploy/nginx/). Port 9201 is reserved for the future real instance.
+# deploy/nginx/). Port 9201 belongs to the personal instance (deploy/prod/).
 name: mis-finanzas-demo
 
 services:
