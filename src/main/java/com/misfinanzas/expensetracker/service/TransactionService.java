@@ -1,0 +1,193 @@
+package com.misfinanzas.expensetracker.service;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.stream.IntStream;
+
+/**
+ * Application service for saving, editing, and deleting transactions, and
+ * for the dashboard's period aggregation queries.
+ *
+ * <p>For EXPENSE transactions, the suggested category name is routed
+ * through {@link CategoryNormalizer} before persisting, so near-duplicate
+ * category names (by normalized key) are silently merged rather than
+ * creating a new row (spec: "Silent Near-Duplicate Category Merge").
+ * INCOME transactions never carry a category.
+ */
+public class TransactionService {
+
+    private final TransactionRepository transactionRepository;
+    private final CategoryNormalizer categoryNormalizer;
+
+    public TransactionService(TransactionRepository transactionRepository,
+                               CategoryNormalizer categoryNormalizer) {
+        this.transactionRepository = transactionRepository;
+        this.categoryNormalizer = categoryNormalizer;
+    }
+
+    public Transaction save(TransactionType type, TransactionCommand command) {
+        Category category = resolveCategory(type, command.categoryName());
+        Transaction transaction = new Transaction(type, command.amount(), command.currency(),
+                command.date(), command.concept(), category);
+        return transactionRepository.save(transaction);
+    }
+
+    public Transaction edit(Long id, TransactionCommand command) {
+        Transaction transaction = transactionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+        transaction.setAmount(command.amount());
+        transaction.setCurrency(command.currency());
+        transaction.setDate(command.date());
+        transaction.setConcept(command.concept());
+        transaction.setCategory(resolveCategory(transaction.getType(), command.categoryName()));
+        return transactionRepository.save(transaction);
+    }
+
+    public void delete(Long id) {
+        transactionRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
+        transactionRepository.deleteById(id);
+    }
+
+    /** Ledger rows within a date range, newest first (filtered and sorted by the database). */
+    public List<Transaction> transactionsInPeriod(LocalDate from, LocalDate to) {
+        return transactionRepository.findByDateBetweenOrderByDateDescIdDesc(from, to);
+    }
+
+    /**
+     * Income, expense and row count per currency for a date range, one entry
+     * per currency present (never mixed), most used first and ties broken
+     * alphabetically, like the dashboard's currency selector.
+     */
+    public List<CurrencySummary> ledgerSummary(LocalDate from, LocalDate to) {
+        Map<String, CurrencySummary> byCurrency = new LinkedHashMap<>();
+        List<TransactionRepository.CurrencyTypeTotal> rows =
+                transactionRepository.sumByCurrencyAndTypeInPeriod(from, to);
+        for (TransactionRepository.CurrencyTypeTotal row : rows) {
+            CurrencySummary current = byCurrency.getOrDefault(row.getCurrency(),
+                    new CurrencySummary(row.getCurrency(), BigDecimal.ZERO, BigDecimal.ZERO, 0));
+            BigDecimal total = row.getTotal() != null ? row.getTotal() : BigDecimal.ZERO;
+            long count = row.getCount() != null ? row.getCount() : 0;
+            byCurrency.put(row.getCurrency(), row.getType() == TransactionType.INCOME
+                    ? new CurrencySummary(current.currency(), current.income().add(total), current.expense(),
+                    current.count() + count)
+                    : new CurrencySummary(current.currency(), current.income(), current.expense().add(total),
+                    current.count() + count));
+        }
+        return byCurrency.values().stream()
+                .sorted(Comparator.comparingLong(CurrencySummary::count).reversed()
+                        .thenComparing(CurrencySummary::currency))
+                .toList();
+    }
+
+    public BigDecimal incomeTotal(LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.INCOME, currency, from, to);
+    }
+
+    public BigDecimal expenseTotal(LocalDate from, LocalDate to, String currency) {
+        return transactionRepository.sumAmountByTypeAndPeriod(TransactionType.EXPENSE, currency, from, to);
+    }
+
+    /**
+     * Currencies present in the period, most used first. The dashboard
+     * aggregates one currency at a time and offers these as the choices.
+     */
+    public List<String> currenciesInPeriod(LocalDate from, LocalDate to) {
+        return transactionRepository.findCurrenciesByPeriod(from, to);
+    }
+
+    /**
+     * Percentage share of total expenses per category for the period, in a
+     * single currency (spec: "Category Percentage Breakdown"). Returns an
+     * empty list when there are no expenses in the period, to avoid dividing
+     * by zero.
+     */
+    public List<CategoryBreakdown> categoryBreakdown(LocalDate from, LocalDate to, String currency) {
+        List<TransactionRepository.CategoryTotal> totals =
+                transactionRepository.sumAmountByCategoryAndPeriod(currency, from, to);
+        BigDecimal grandTotal = totals.stream()
+                .map(TransactionRepository.CategoryTotal::getTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (grandTotal.compareTo(BigDecimal.ZERO) == 0) {
+            return List.of();
+        }
+        return distributePercentages(totals, grandTotal);
+    }
+
+    /**
+     * Splits 100% across {@code totals} using the largest-remainder method
+     * (Hare-Niemeyer): each row's exact percentage is floored to 2 decimals,
+     * then the leftover hundredths are handed out one cent at a time to the
+     * rows with the largest fractional remainder, so the rounded values
+     * always sum to exactly 100.00 regardless of how the amounts divide.
+     * Ties in remainder are broken by original row order.
+     */
+    private List<CategoryBreakdown> distributePercentages(
+            List<TransactionRepository.CategoryTotal> totals, BigDecimal grandTotal) {
+        int rowCount = totals.size();
+        BigDecimal[] flooredPercentages = new BigDecimal[rowCount];
+        BigDecimal[] remainders = new BigDecimal[rowCount];
+        BigDecimal flooredSum = BigDecimal.ZERO;
+        for (int i = 0; i < rowCount; i++) {
+            BigDecimal exactPercentage = totals.get(i).getTotal()
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(grandTotal, 10, RoundingMode.HALF_UP);
+            BigDecimal floored = exactPercentage.setScale(2, RoundingMode.FLOOR);
+            flooredPercentages[i] = floored;
+            remainders[i] = exactPercentage.subtract(floored);
+            flooredSum = flooredSum.add(floored);
+        }
+        int shortfallCents = BigDecimal.valueOf(100).subtract(flooredSum)
+                .movePointRight(2)
+                .setScale(0, RoundingMode.HALF_UP)
+                .intValueExact();
+
+        Integer[] rowsByRemainderDesc = IntStream.range(0, rowCount).boxed().toArray(Integer[]::new);
+        Arrays.sort(rowsByRemainderDesc, Comparator
+                .<Integer, BigDecimal>comparing(i -> remainders[i]).reversed()
+                .thenComparing(Comparator.naturalOrder()));
+
+        BigDecimal centAdjustment = new BigDecimal("0.01");
+        for (int rank = 0; rank < shortfallCents; rank++) {
+            int row = rowsByRemainderDesc[rank];
+            flooredPercentages[row] = flooredPercentages[row].add(centAdjustment);
+        }
+
+        List<CategoryBreakdown> breakdown = new ArrayList<>(rowCount);
+        for (int i = 0; i < rowCount; i++) {
+            breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
+                    flooredPercentages[i]));
+        }
+        return breakdown;
+    }
+
+    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage) {
+    }
+
+    /** One currency's figures for the ledger summary strip. */
+    public record CurrencySummary(String currency, BigDecimal income, BigDecimal expense, long count) {
+    }
+
+    private Category resolveCategory(TransactionType type, String categoryName) {
+        if (type == TransactionType.INCOME) {
+            return null;
+        }
+        if (categoryName == null || categoryName.isBlank()) {
+            throw new IllegalArgumentException("category is required for an expense");
+        }
+        return categoryNormalizer.resolve(categoryName);
+    }
+}

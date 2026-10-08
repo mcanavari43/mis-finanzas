@@ -1,0 +1,63 @@
+package com.misfinanzas.expensetracker.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+
+/**
+ * A free-form expense category, suggested by the receipt extraction
+ * pipeline (or typed by the user) and reused across transactions.
+ *
+ * <p>{@code normalizedKey} is the case/accent/whitespace-insensitive
+ * identity used to silently merge near-duplicate category names
+ * (e.g. "Super" and "Supermercado"). Normalization logic itself lives
+ * in the service layer (CategoryNormalizer, later phase); this entity
+ * only stores and enforces uniqueness on the resulting key.
+ */
+@Entity
+@Table(name = "categories", uniqueConstraints = @UniqueConstraint(columnNames = "normalized_key"))
+public class Category {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String displayName;
+
+    @Column(name = "normalized_key", nullable = false, unique = true)
+    private String normalizedKey;
+
+    protected Category() {
+        // JPA
+    }
+
+    public Category(String displayName, String normalizedKey) {
+        this.displayName = displayName;
+        this.normalizedKey = normalizedKey;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public String getNormalizedKey() {
+        return normalizedKey;
+    }
+
+    public void setNormalizedKey(String normalizedKey) {
+        this.normalizedKey = normalizedKey;
+    }
+}

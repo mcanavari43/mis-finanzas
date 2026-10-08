@@ -1,0 +1,196 @@
+/*
+ * Small progressive enhancements. Every page works without this script.
+ */
+(function () {
+    'use strict';
+
+    // Ask for confirmation before submitting forms that carry data-confirm
+    // (e.g. deleting a transaction). The form still posts normally.
+    document.addEventListener('submit', function (event) {
+        var message = event.target.getAttribute('data-confirm');
+        if (message && !window.confirm(message)) {
+            event.preventDefault();
+        }
+    });
+
+    // Show the chosen receipt file name inside the upload drop zone and, on
+    // the upload form, submit right away: no extra "Extract" tap needed.
+    document.addEventListener('change', function (event) {
+        var input = event.target;
+        if (!input.matches || !input.matches('input[type="file"]')) {
+            return;
+        }
+        var hasFile = !!(input.files && input.files.length);
+        var form = input.form;
+        var label = form && form.querySelector('[data-file-name]');
+        if (label) {
+            label.textContent = hasFile ? input.files[0].name : '';
+        }
+        // A cancelled picker can fire "change" with no file: do nothing then.
+        if (!hasFile || !form || !form.hasAttribute('data-loading-form')) {
+            return;
+        }
+        if (typeof form.requestSubmit === 'function') {
+            // Fires "submit", so the loading overlay and double-submit guard run.
+            form.requestSubmit();
+        } else if (form.getAttribute('aria-busy') !== 'true') {
+            setLoading(form, true);
+            form.submit();
+        }
+    });
+
+    // Loading state for the receipt upload: extraction can take 5-15s, so
+    // block double submits and show a progress overlay that announces itself.
+    var SLOW_MESSAGE_DELAY_MS = 5000;
+    var slowMessageTimer = null;
+
+    function setLoading(form, loading) {
+        var button = form.querySelector('[data-loading-button]');
+        var overlay = form.querySelector('[data-loading-overlay]');
+        var message = form.querySelector('[data-loading-message]');
+        form.setAttribute('aria-busy', loading ? 'true' : 'false');
+        if (button) {
+            button.disabled = loading;
+            button.classList.toggle('is-loading', loading);
+        }
+        if (overlay) {
+            overlay.hidden = !loading;
+        }
+        window.clearTimeout(slowMessageTimer);
+        slowMessageTimer = null;
+        if (!message) {
+            return;
+        }
+        if (!loading) {
+            message.textContent = '';
+            return;
+        }
+        // Set the text after unhiding so the live region announces it.
+        message.textContent = message.getAttribute('data-message') || '';
+        slowMessageTimer = window.setTimeout(function () {
+            message.textContent = message.getAttribute('data-slow-message') || message.textContent;
+        }, SLOW_MESSAGE_DELAY_MS);
+    }
+
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (event.defaultPrevented || !form.hasAttribute || !form.hasAttribute('data-loading-form')) {
+            return;
+        }
+        // "submit" only fires after native validation passed; still require a file.
+        var file = form.querySelector('input[type="file"]');
+        if (file && (!file.files || file.files.length === 0)) {
+            return;
+        }
+        if (form.getAttribute('aria-busy') === 'true') {
+            event.preventDefault();
+            return;
+        }
+        setLoading(form, true);
+    });
+
+    // Back/forward cache (iPhone Safari) restores the page as it was left:
+    // reset any upload form so the overlay is not stuck.
+    window.addEventListener('pageshow', function (event) {
+        var forms = document.querySelectorAll('[data-loading-form]');
+        for (var i = 0; i < forms.length; i++) {
+            setLoading(forms[i], false);
+            // Clear the restored file so picking the same photo again still
+            // fires "change" and auto-submits.
+            if (event.persisted) {
+                var file = forms[i].querySelector('input[type="file"]');
+                var name = forms[i].querySelector('[data-file-name]');
+                if (file) {
+                    file.value = '';
+                }
+                if (name) {
+                    name.textContent = '';
+                }
+            }
+        }
+    });
+
+    // Doughnut chart for the dashboard category breakdown. Colors come from
+    // the CSS custom properties so the chart follows light/dark mode.
+    function cssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function chartPalette() {
+        var colors = [];
+        for (var i = 1; i <= 8; i++) {
+            colors.push(cssVar('--chart-' + i));
+        }
+        return colors;
+    }
+
+    function initCategoryChart() {
+        var canvas = document.getElementById('categoryChart');
+        var data = null;
+        try {
+            // JSON in an HTML-escaped data attribute: no inline script, so a strict CSP holds.
+            data = canvas ? JSON.parse(canvas.getAttribute('data-breakdown') || '[]') : null;
+        } catch (e) {
+            data = null;
+        }
+        if (!canvas || !window.Chart || !Array.isArray(data) || data.length === 0) {
+            return;
+        }
+        var palette = chartPalette();
+        var chart = new window.Chart(canvas, {
+            type: 'doughnut',
+            data: {
+                labels: data.map(function (entry) { return entry.categoryName; }),
+                datasets: [{
+                    data: data.map(function (entry) { return entry.percentage; }),
+                    backgroundColor: data.map(function (_, i) { return palette[i % palette.length]; }),
+                    borderColor: cssVar('--surface'),
+                    borderWidth: 3,
+                    hoverOffset: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                cutout: '68%',
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function (context) {
+                                return ' ' + context.label + ': ' + context.parsed + '%';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        var scheme = window.matchMedia('(prefers-color-scheme: dark)');
+        var onSchemeChange = function () {
+            var colors = chartPalette();
+            var dataset = chart.data.datasets[0];
+            dataset.backgroundColor = data.map(function (_, i) { return colors[i % colors.length]; });
+            dataset.borderColor = cssVar('--surface');
+            chart.update();
+        };
+        if (scheme.addEventListener) {
+            scheme.addEventListener('change', onSchemeChange);
+        } else if (scheme.addListener) {
+            scheme.addListener(onSchemeChange);
+        }
+    }
+
+    // Budget progress bars: widths set through the CSSOM, which a CSP without
+    // 'unsafe-inline' styles allows (inline style attributes it would block).
+    function initProgressBars() {
+        var bars = document.querySelectorAll('.progress-fill[data-percent]');
+        for (var i = 0; i < bars.length; i++) {
+            var percent = Math.max(0, Math.min(100, parseInt(bars[i].getAttribute('data-percent'), 10) || 0));
+            bars[i].style.width = percent + '%';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', initCategoryChart);
+    document.addEventListener('DOMContentLoaded', initProgressBars);
+})();

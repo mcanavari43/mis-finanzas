@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Mis Finanzas">
+  <!-- Source for the PNG app icons (rendered by an equivalent java.awt program). -->
+  <rect width="512" height="512" rx="112" fill="#4b45d6"/>
+  <circle cx="256" cy="256" r="150" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#4b45d6" stroke-width="12"/>
+  <rect x="190" y="264" width="36" height="52" rx="6" fill="#4b45d6"/>
+  <rect x="238" y="232" width="36" height="84" rx="6" fill="#4b45d6"/>
+  <rect x="286" y="200" width="36" height="116" rx="6" fill="#4b45d6"/>
+</svg>

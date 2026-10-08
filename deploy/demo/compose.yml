@@ -1,0 +1,47 @@
+# Public demo of Mis Finanzas: demo.finanzas.omnigestion.app
+#
+#   docker compose -f deploy/demo/compose.yml up -d --build
+#
+# Host nginx terminates TLS and proxies to 127.0.0.1:9200 (see
+# deploy/nginx/). Port 9201 is reserved for the future real instance.
+name: mis-finanzas-demo
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: mis-finanzas:demo
+    container_name: mis-finanzas-demo
+    restart: unless-stopped
+    ports:
+      # Loopback only: reachable solely through the host nginx.
+      - "127.0.0.1:9200:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      # Inside the container the app must listen on all interfaces so the
+      # published port works; the host side stays bound to 127.0.0.1 above.
+      SERVER_ADDRESS: 0.0.0.0
+      # In-memory database: the demo is wiped and reseeded every night (and on
+      # every restart), so there is nothing worth persisting and no volume.
+      SPRING_DATASOURCE_URL: "jdbc:h2:mem:demo;DB_CLOSE_DELAY=-1"
+      TZ: Europe/Madrid
+      DEMO_RESET_CRON: "0 0 4 * * *"
+      DEMO_RESET_ZONE: Europe/Madrid
+      # Optional public repository link in the banner (https only). The repo is
+      # private for now, so it stays empty.
+      APP_REPO_URL: ""
+      # No receipt API keys here on purpose: the demo profile never reads receipts.
+    mem_limit: 768m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,168 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+@WebMvcTest(DashboardController.class)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@Import({PinnedClockConfig.class, ToneCopy.class, CookieTonePreferenceResolver.class})
+class DashboardControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private TransactionService transactionService;
+
+    @MockBean
+    private com.misfinanzas.expensetracker.service.InsightsService insightsService;
+
+    @Test
+    void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
+        YearMonth currentMonth = PinnedClockConfig.CURRENT_MONTH;
+        LocalDate from = currentMonth.atDay(1);
+        LocalDate to = currentMonth.atEndOfMonth();
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(from, to, "EUR")).thenReturn(new BigDecimal("1500.00"));
+        when(transactionService.expenseTotal(from, to, "EUR")).thenReturn(new BigDecimal("300.00"));
+        when(transactionService.categoryBreakdown(from, to, "EUR")).thenReturn(List.of(
+                new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
+                        new BigDecimal("100.00"))));
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("dashboard"))
+                .andExpect(model().attribute("selectedCurrency", "EUR"))
+                .andExpect(model().attribute("incomeTotal", new BigDecimal("1500.00")))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("300.00")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Supermercado")));
+    }
+
+    @Test
+    void dashboard_usesExplicitPeriodParam_whenGiven() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(from, to, "EUR")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(from, to, "EUR")).thenReturn(new BigDecimal("42.00"));
+        when(transactionService.categoryBreakdown(from, to, "EUR")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("42.00")));
+    }
+
+    @Test
+    void dashboard_scopesTotalsToRequestedCurrency_andLinksOtherCurrenciesPreservingPeriod() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("EUR", "USD"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(new BigDecimal("900.00"));
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06").param("currency", " usd "))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "USD"))
+                .andExpect(model().attribute("currencies", List.of("EUR", "USD")))
+                .andExpect(model().attribute("incomeTotal", new BigDecimal("900.00")))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("70.00")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2026-06&amp;currency=EUR")));
+    }
+
+    @Test
+    void dashboard_defaultsToMostUsedCurrency_whenPeriodHasNoEurRows() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("USD", "GBP"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "USD"))
+                .andExpect(model().attribute("expenseTotal", new BigDecimal("70.00")));
+    }
+
+    @Test
+    void resolveCurrency_appliesDefaultsAndIgnoresMalformedParam() {
+        assertThat(DashboardController.resolveCurrency(null, List.of())).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "EUR"))).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "GBP"))).isEqualTo("USD");
+        assertThat(DashboardController.resolveCurrency("eurx", List.of("GBP"))).isEqualTo("GBP");
+        assertThat(DashboardController.resolveCurrency("chf", List.of())).isEqualTo("CHF");
+        assertThat(DashboardController.resolveCurrency("usd", List.of("GBP", "USD"))).isEqualTo("USD");
+    }
+
+    @Test
+    void resolveCurrency_ignoresRequestedCurrencyNotUsedInPeriod() {
+        // e.g. hidden input carries USD from a previous month into an EUR-only month
+        assertThat(DashboardController.resolveCurrency("USD", List.of("EUR"))).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency("USD", List.of("GBP", "CHF"))).isEqualTo("GBP");
+    }
+
+    @Test
+    void dashboard_showsNoExpensesMessage_whenBreakdownIsEmpty() throws Exception {
+        when(transactionService.currenciesInPeriod(any(), any())).thenReturn(List.of());
+        when(transactionService.incomeTotal(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionService.categoryBreakdown(any(), any(), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay gastos en este período.")));
+    }
+
+    @Test
+    void dashboard_exposesBalanceAndAdjacentPeriodLinks() throws Exception {
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 1, 31);
+        when(transactionService.currenciesInPeriod(from, to)).thenReturn(List.of("USD"));
+        when(transactionService.incomeTotal(from, to, "USD")).thenReturn(new BigDecimal("900.00"));
+        when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("1070.50"));
+        when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("period", "2026-01").param("currency", "USD"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("balance", new BigDecimal("-170.50")))
+                .andExpect(model().attribute("currentPeriod", "2026-01"))
+                .andExpect(model().attribute("previousPeriod", "2025-12"))
+                .andExpect(model().attribute("nextPeriod", "2026-02"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2025-12&amp;currency=USD")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/dashboard?period=2026-02&amp;currency=USD")));
+    }
+
+    @Test
+    void balance_subtractsExpenseFromIncome_treatingMissingTotalsAsZero() {
+        assertThat(DashboardController.balance(new BigDecimal("10.00"), new BigDecimal("2.50")))
+                .isEqualByComparingTo("7.50");
+        assertThat(DashboardController.balance(null, new BigDecimal("3.00"))).isEqualByComparingTo("-3.00");
+        assertThat(DashboardController.balance(new BigDecimal("4.00"), null)).isEqualByComparingTo("4.00");
+    }
+}

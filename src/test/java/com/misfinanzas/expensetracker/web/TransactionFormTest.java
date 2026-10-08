@@ -1,0 +1,78 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TransactionFormTest {
+
+    @Test
+    void fromTransaction_copiesAllFieldsForEditing() {
+        Category category = new Category("Supermercado", "supermercado");
+        Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"),
+                "EUR", LocalDate.of(2026, 6, 10), "Mercadona", category);
+
+        TransactionForm form = TransactionForm.fromTransaction(transaction);
+
+        assertThat(form.getType()).isEqualTo(TransactionType.EXPENSE);
+        assertThat(form.getAmount()).isEqualByComparingTo("42.50");
+        assertThat(form.getCurrency()).isEqualTo("EUR");
+        assertThat(form.getDate()).isEqualTo(LocalDate.of(2026, 6, 10));
+        assertThat(form.getConcept()).isEqualTo("Mercadona");
+        assertThat(form.getCategory()).isEqualTo("Supermercado");
+    }
+
+    @Test
+    void fromTransaction_leavesCategoryNull_forIncome() {
+        Transaction transaction = new Transaction(TransactionType.INCOME, new BigDecimal("1500.00"),
+                "EUR", LocalDate.of(2026, 6, 1), "Salary", null);
+
+        TransactionForm form = TransactionForm.fromTransaction(transaction);
+
+        assertThat(form.getType()).isEqualTo(TransactionType.INCOME);
+        assertThat(form.getCategory()).isNull();
+    }
+
+    @Test
+    void setCurrency_trimsAndUppercases() {
+        TransactionForm form = new TransactionForm();
+
+        form.setCurrency("  usd ");
+
+        assertThat(form.getCurrency()).isEqualTo("USD");
+    }
+
+    @Test
+    void currency_mustBeExactlyThreeLetters() {
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            for (String invalid : new String[] {"EURO", "EU", "", "E1R", "€"}) {
+                TransactionForm form = validForm();
+                form.setCurrency(invalid);
+                assertThat(validator.validateProperty(form, "currency"))
+                        .as("currency '%s' must be rejected", invalid)
+                        .isNotEmpty();
+            }
+            TransactionForm form = validForm();
+            form.setCurrency("gbp");
+            assertThat(validator.validateProperty(form, "currency")).isEmpty();
+        }
+    }
+
+    private static TransactionForm validForm() {
+        TransactionForm form = new TransactionForm();
+        form.setAmount(new BigDecimal("1.00"));
+        form.setDate(LocalDate.of(2026, 6, 1));
+        form.setConcept("Test");
+        return form;
+    }
+}

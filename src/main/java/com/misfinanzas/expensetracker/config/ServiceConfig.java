@@ -1,0 +1,65 @@
+package com.misfinanzas.expensetracker.config;
+
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.service.BudgetService;
+import com.misfinanzas.expensetracker.service.CategoryNormalizer;
+import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.time.Clock;
+import java.util.Arrays;
+
+/**
+ * Registers the plain (non-annotated) application services as Spring beans.
+ *
+ * <p>{@link CategoryNormalizer} and {@link TransactionService} are
+ * deliberately framework-agnostic classes (constructor injection only, no
+ * {@code @Service} annotation) so they stay easily unit-testable with plain
+ * Mockito, as established in PR3. This configuration is the only place that
+ * wires them into the Spring context for the web layer to consume.
+ */
+@Configuration
+public class ServiceConfig {
+
+    /** The application clock; tests pin it to make "current month" logic deterministic. */
+    @Bean
+    public Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    @Bean
+    public CategoryNormalizer categoryNormalizer(CategoryRepository categoryRepository) {
+        return new CategoryNormalizer(categoryRepository);
+    }
+
+    @Bean
+    public BudgetService budgetService(CategoryBudgetRepository budgetRepository,
+                                       CategoryRepository categoryRepository) {
+        return new BudgetService(budgetRepository, categoryRepository);
+    }
+
+    /**
+     * {@code insights.discretionary-categories}: category names (matched by
+     * normalized key) that the insights may suggest cutting back on.
+     * Essentials such as Vivienda, Suministros, Supermercado or Salud are
+     * deliberately left out of the default.
+     */
+    @Bean
+    public InsightsService insightsService(TransactionRepository transactionRepository,
+                                           CategoryBudgetRepository budgetRepository,
+                                           @Value("${insights.discretionary-categories:"
+                                                   + "Restaurantes,Ocio,Ropa,Suscripciones}") String discretionary) {
+        return new InsightsService(transactionRepository, budgetRepository, Arrays.asList(discretionary.split(",")));
+    }
+
+    @Bean
+    public TransactionService transactionService(TransactionRepository transactionRepository,
+                                                  CategoryNormalizer categoryNormalizer) {
+        return new TransactionService(transactionRepository, categoryNormalizer);
+    }
+}

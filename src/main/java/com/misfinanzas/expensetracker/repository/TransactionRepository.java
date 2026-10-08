@@ -1,0 +1,197 @@
+package com.misfinanzas.expensetracker.repository;
+
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+public interface TransactionRepository extends JpaRepository<Transaction, Long> {
+
+    /**
+     * All transactions for the ledger, newest first; same-day rows are
+     * ordered by id so the most recently entered one comes first.
+     */
+    List<Transaction> findAllByOrderByDateDescIdDesc();
+
+    /**
+     * Ledger rows within a date range (inclusive), newest first; same-day
+     * rows ordered by id so the most recently entered one comes first.
+     */
+    List<Transaction> findByDateBetweenOrderByDateDescIdDesc(LocalDate from, LocalDate to);
+
+    /**
+     * Per currency and type totals and row counts within a date range. Backs
+     * the ledger summary strip; amounts are never summed across currencies.
+     */
+    @Query("""
+            SELECT t.currency AS currency, t.type AS type,
+                   COALESCE(SUM(t.amount), 0) AS total, COUNT(t) AS count
+            FROM Transaction t
+            WHERE t.date BETWEEN :from AND :to
+            GROUP BY t.currency, t.type
+            """)
+    List<CurrencyTypeTotal> sumByCurrencyAndTypeInPeriod(@Param("from") LocalDate from,
+                                                         @Param("to") LocalDate to);
+
+    /**
+     * Total amount for a given type (EXPENSE or INCOME) and currency within a
+     * date range, inclusive on both ends. Backs the dashboard's period
+     * income/expense totals. Scoped to a single currency because amounts are
+     * never converted or summed across currencies. Returns zero (never null)
+     * when there are no matching rows.
+     */
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0)
+            FROM Transaction t
+            WHERE t.type = :type
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            """)
+    BigDecimal sumAmountByTypeAndPeriod(@Param("type") TransactionType type,
+                                         @Param("currency") String currency,
+                                         @Param("from") LocalDate from,
+                                         @Param("to") LocalDate to);
+
+    /**
+     * Per-category expense totals for one currency within a date range. Backs
+     * the dashboard's category percentage breakdown. Only EXPENSE transactions
+     * are included; INCOME has no category.
+     */
+    @Query("""
+            SELECT t.category.id AS categoryId,
+                   t.category.displayName AS categoryName,
+                   COALESCE(SUM(t.amount), 0) AS total
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            GROUP BY t.category.id, t.category.displayName
+            """)
+    List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("currency") String currency,
+                                                      @Param("from") LocalDate from,
+                                                      @Param("to") LocalDate to);
+
+    /**
+     * Distinct currencies used by any transaction within a date range, most
+     * used first (ties broken alphabetically). Backs the dashboard's currency
+     * selector.
+     */
+    @Query("""
+            SELECT t.currency
+            FROM Transaction t
+            WHERE t.date BETWEEN :from AND :to
+            GROUP BY t.currency
+            ORDER BY COUNT(t) DESC, t.currency ASC
+            """)
+    List<String> findCurrenciesByPeriod(@Param("from") LocalDate from,
+                                        @Param("to") LocalDate to);
+
+    /**
+     * Expense totals per category and calendar month for one currency within
+     * a date range. Backs the monthly insights (current month, previous month
+     * and trailing average) without loading individual rows.
+     */
+    @Query("""
+            SELECT t.category.id AS categoryId,
+                   t.category.displayName AS categoryName,
+                   t.category.normalizedKey AS categoryKey,
+                   YEAR(t.date) AS year,
+                   MONTH(t.date) AS month,
+                   COALESCE(SUM(t.amount), 0) AS total
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            GROUP BY t.category.id, t.category.displayName, t.category.normalizedKey, YEAR(t.date), MONTH(t.date)
+            """)
+    List<CategoryMonthTotal> sumExpensesByCategoryAndMonth(@Param("currency") String currency,
+                                                           @Param("from") LocalDate from,
+                                                           @Param("to") LocalDate to);
+
+    /**
+     * Expense totals and row counts per (case-insensitive) concept and
+     * calendar month for one currency within a date range. Backs
+     * recurring-charge detection; the result is bounded by distinct concepts
+     * times months.
+     */
+    @Query("""
+            SELECT LOWER(TRIM(t.concept)) AS conceptKey,
+                   MIN(t.concept) AS concept,
+                   YEAR(t.date) AS year,
+                   MONTH(t.date) AS month,
+                   COALESCE(SUM(t.amount), 0) AS total,
+                   COUNT(t) AS count
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+              AND t.date BETWEEN :from AND :to
+            GROUP BY LOWER(TRIM(t.concept)), YEAR(t.date), MONTH(t.date)
+            """)
+    List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("currency") String currency,
+                                                         @Param("from") LocalDate from,
+                                                         @Param("to") LocalDate to);
+
+    /** Date of the first expense ever recorded in a currency, or null when there is none. */
+    @Query("""
+            SELECT MIN(t.date)
+            FROM Transaction t
+            WHERE t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
+              AND t.currency = :currency
+            """)
+    LocalDate findEarliestExpenseDate(@Param("currency") String currency);
+
+    /** The five largest single expenses in one currency within a date range. */
+    List<Transaction> findTop5ByTypeAndCurrencyAndDateBetweenOrderByAmountDescIdDesc(
+            TransactionType type, String currency, LocalDate from, LocalDate to);
+
+    interface CategoryMonthTotal {
+        Long getCategoryId();
+
+        String getCategoryName();
+
+        String getCategoryKey();
+
+        Integer getYear();
+
+        Integer getMonth();
+
+        BigDecimal getTotal();
+    }
+
+    interface ConceptMonthTotal {
+        String getConceptKey();
+
+        String getConcept();
+
+        Integer getYear();
+
+        Integer getMonth();
+
+        BigDecimal getTotal();
+
+        Long getCount();
+    }
+
+    interface CurrencyTypeTotal {
+        String getCurrency();
+
+        TransactionType getType();
+
+        BigDecimal getTotal();
+
+        Long getCount();
+    }
+
+    interface CategoryTotal {
+        Long getCategoryId();
+
+        String getCategoryName();
+
+        BigDecimal getTotal();
+    }
+}

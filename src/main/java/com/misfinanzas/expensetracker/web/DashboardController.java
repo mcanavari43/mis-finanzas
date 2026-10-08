@@ -1,0 +1,139 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * Renders the dashboard: period income/expense totals and the expense
+ * category percentage breakdown (spec: "Period Income vs. Expense Totals",
+ * "Category Percentage Breakdown").
+ *
+ * <p>Amounts are never converted or summed across currencies, so every
+ * figure on the page is scoped to one selected currency. The currencies
+ * present in the period are offered as selectable options.
+ */
+@Controller
+public class DashboardController {
+
+    private static final Logger log = LoggerFactory.getLogger(DashboardController.class);
+
+    static final String DEFAULT_CURRENCY = "EUR";
+    private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
+
+    private final TransactionService transactionService;
+    private final ObjectMapper objectMapper;
+    private final InsightsService insightsService;
+    private final ToneCopy toneCopy;
+    private final TonePreferenceResolver tonePreferenceResolver;
+    private final Clock clock;
+
+    public DashboardController(TransactionService transactionService, ObjectMapper objectMapper,
+                               InsightsService insightsService, ToneCopy toneCopy,
+                               TonePreferenceResolver tonePreferenceResolver, Clock clock) {
+        this.transactionService = transactionService;
+        this.objectMapper = objectMapper;
+        this.insightsService = insightsService;
+        this.toneCopy = toneCopy;
+        this.tonePreferenceResolver = tonePreferenceResolver;
+        this.clock = clock;
+    }
+
+    @GetMapping("/dashboard")
+    public String dashboard(@RequestParam(required = false) String period,
+                            @RequestParam(required = false) String currency,
+                            HttpServletRequest request, Locale locale, Model model) {
+        PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
+        List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
+        String selectedCurrency = resolveCurrency(currency, currencies);
+        log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", LogSanitizer.clean(period),
+                LogSanitizer.clean(currency),
+                resolved.from(), resolved.to(), selectedCurrency);
+        List<TransactionService.CategoryBreakdown> breakdown =
+                transactionService.categoryBreakdown(resolved.from(), resolved.to(), selectedCurrency);
+
+        BigDecimal incomeTotal = transactionService.incomeTotal(resolved.from(), resolved.to(), selectedCurrency);
+        BigDecimal expenseTotal = transactionService.expenseTotal(resolved.from(), resolved.to(), selectedCurrency);
+        YearMonth month = YearMonth.from(resolved.from());
+
+        model.addAttribute("period", period);
+        model.addAttribute("currentPeriod", month.toString());
+        model.addAttribute("previousPeriod", month.minusMonths(1).toString());
+        model.addAttribute("nextPeriod", month.plusMonths(1).toString());
+        model.addAttribute("periodStart", resolved.from());
+        model.addAttribute("currencies", currencies);
+        model.addAttribute("selectedCurrency", selectedCurrency);
+        model.addAttribute("incomeTotal", incomeTotal);
+        model.addAttribute("expenseTotal", expenseTotal);
+        model.addAttribute("balance", balance(incomeTotal, expenseTotal));
+        model.addAttribute("breakdown", breakdown);
+        model.addAttribute("breakdownJson", toJson(breakdown));
+        model.addAttribute("insightSummary", insightSummary(month, selectedCurrency, currencies, request, locale));
+        return "dashboard";
+    }
+
+    /**
+     * An explicit, well-formed {@code currency} param wins when the period
+     * uses it or has no rows at all. A currency the period does not use
+     * (e.g. carried over by the period form's hidden input from another
+     * month) is ignored, so the default rule applies: EUR when the period
+     * has EUR rows or no rows, else the period's most-used currency.
+     */
+    static String resolveCurrency(String requested, List<String> currenciesInPeriod) {
+        if (requested != null) {
+            String normalized = requested.trim().toUpperCase(Locale.ROOT);
+            if (CURRENCY_CODE.matcher(normalized).matches()
+                    && (currenciesInPeriod.isEmpty() || currenciesInPeriod.contains(normalized))) {
+                return normalized;
+            }
+        }
+        if (currenciesInPeriod.isEmpty() || currenciesInPeriod.contains(DEFAULT_CURRENCY)) {
+            return DEFAULT_CURRENCY;
+        }
+        return currenciesInPeriod.get(0);
+    }
+
+    /** Income minus expense for the selected currency; a missing total counts as zero. */
+    static BigDecimal balance(BigDecimal incomeTotal, BigDecimal expenseTotal) {
+        BigDecimal income = incomeTotal != null ? incomeTotal : BigDecimal.ZERO;
+        BigDecimal expense = expenseTotal != null ? expenseTotal : BigDecimal.ZERO;
+        return income.subtract(expense);
+    }
+
+    /** The month's first insight highlight in the chosen tone, or null when there is none. */
+    private String insightSummary(YearMonth month, String currency, List<String> currencies,
+                                  HttpServletRequest request, Locale locale) {
+        if (currencies.isEmpty()) {
+            return null;
+        }
+        InsightsService.MonthlyInsights insights = insightsService.insights(month, currency);
+        if (insights == null || insights.highlights().isEmpty()) {
+            return null;
+        }
+        return toneCopy.text(insights.highlights().getFirst(), tonePreferenceResolver.resolve(request), month,
+                locale);
+    }
+
+    private String toJson(List<TransactionService.CategoryBreakdown> breakdown) {
+        try {
+            return objectMapper.writeValueAsString(breakdown);
+        } catch (JsonProcessingException e) {
+            return "[]";
+        }
+    }
+}

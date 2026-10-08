@@ -1,0 +1,202 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.extraction.ExtractionResult;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
+import com.misfinanzas.expensetracker.service.TransactionService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+@WebMvcTest(ReceiptController.class)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+class ReceiptControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private ReceiptExtractor receiptExtractor;
+
+    @MockBean
+    private CategoryRepository categoryRepository;
+
+    @MockBean
+    private TransactionService transactionService;
+
+    @Test
+    void getUpload_rendersUploadForm() throws Exception {
+        mockMvc.perform(get("/upload"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"));
+    }
+
+    @Test
+    void getUpload_rendersAccessibleLoadingOverlayWithLocalizedMessages() throws Exception {
+        mockMvc.perform(get("/upload"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("data-loading-form aria-busy=\"false\""),
+                        org.hamcrest.Matchers.containsString("data-loading-button"),
+                        org.hamcrest.Matchers.containsString("data-loading-overlay hidden"),
+                        org.hamcrest.Matchers.containsString("role=\"status\" aria-live=\"polite\""),
+                        org.hamcrest.Matchers.containsString("data-message=\"Leyendo tu recibo…\""),
+                        org.hamcrest.Matchers.containsString(
+                                "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""),
+                        org.hamcrest.Matchers.containsString("Saca o elige una foto del recibo y se lee automáticamente."),
+                        org.hamcrest.Matchers.containsString("<script src=\"/js/early.js\"></script>"))));
+    }
+
+    @Test
+    void postUpload_prefillsConfirmForm_whenExtractionSucceeds() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
+        ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),
+                LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true);
+        when(receiptExtractor.extract(any(), eq("image/jpeg"), eq(List.of("Supermercado")))).thenReturn(result);
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("42.5")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"2026-06-10\"")));
+    }
+
+    @Test
+    void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completa los datos manualmente.")));
+    }
+
+    @Test
+    void postConfirm_persistsAsExpense_onlyOnExplicitConfirm() throws Exception {
+        mockMvc.perform(post("/confirm")
+                        .param("amount", "42.50")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-10")
+                        .param("concept", "Mercadona")
+                        .param("category", "Supermercado"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado")));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenContentTypeIsNotImage() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.pdf", "application/pdf", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenImageFormatIsNotSupportedByExtractor() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.heic", "image/heic", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+        // No extraction attempt (only the cheap isDisabled() availability check).
+        verify(receiptExtractor, never()).extract(any(), any(), any());
+    }
+
+    @Test
+    void postUpload_passesActualContentTypeToExtractor() throws Exception {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(receiptExtractor).extract(any(), eq("image/png"), eq(List.of()));
+    }
+
+    @Test
+    void postUpload_rendersUploadFormWithError_whenFileIsEmpty() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[0]);
+
+        mockMvc.perform(multipart("/upload").file(file))
+                .andExpect(status().isOk())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(
+                        org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+    }
+
+    @Test
+    void postUpload_degradesGracefully_whenReadingPhotoThrowsIOException() throws IOException {
+        MultipartFile brokenFile = mock(MultipartFile.class);
+        when(brokenFile.isEmpty()).thenReturn(false);
+        when(brokenFile.getContentType()).thenReturn("image/jpeg");
+        when(brokenFile.getBytes()).thenThrow(new IOException("disk read error"));
+
+        ReceiptController controller = new ReceiptController(receiptExtractor, categoryRepository,
+                transactionService);
+        org.springframework.ui.Model model = new org.springframework.ui.ExtendedModelMap();
+
+        String view = controller.upload(brokenFile, model);
+
+        org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
+        org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
+        // No extraction attempt (only the cheap isDisabled() availability check).
+        verify(receiptExtractor, never()).extract(any(), any(), any());
+    }
+
+    @Test
+    void postConfirm_rejectsBlankCategory_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/confirm")
+                        .param("amount", "42.50")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-10")
+                        .param("concept", "Mercadona")
+                        .param("category", ""))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"));
+
+        verify(transactionService, never()).save(any(), any());
+    }
+}

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page page-narrow">
+    <section class="card empty-state error-state">
+        <svg class="error-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z"/></svg>
+        <h1 th:text="#{error.heading}">Error</h1>
+        <p th:text="${errorMessageKey != null} ? #{${errorMessageKey}} : #{error.generic}">Something went wrong.</p>
+        <div class="actions">
+            <a class="button button-primary" th:href="@{/dashboard}" th:text="#{error.backLink}">Back to dashboard</a>
+        </div>
+    </section>
+</main>
+</body>
+</html>
