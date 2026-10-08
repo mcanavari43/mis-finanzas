@@ -1,0 +1,66 @@
+# CI: build and run every test. This workflow is the merge gate; the AI
+# review (ai-review.yml) is advisory only.
+name: CI
+
+on:
+  # Every PR, whatever its base: chained PRs target a tracker branch or the
+  # previous PR's branch, not main, and still need the full suite (including
+  # the real-PostgreSQL integration tests). Deploys only follow pushes to main.
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: CI only reads the repository.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the superseded run. Runs on main are never
+# cancelled, because deploy.yml waits for each one to succeed (workflow_run).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Temurin 22 with the Maven cache
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '22'
+          cache: maven
+
+      - name: Build and run all tests
+        run: ./mvnw -B verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: surefire-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  deploy-script:
+    name: VPS deploy script
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - name: shellcheck
+        run: shellcheck deploy/vps/deploy.sh deploy/vps/test-deploy.sh
+
+      - name: Validation, deploy and rollback tests
+        run: bash deploy/vps/test-deploy.sh

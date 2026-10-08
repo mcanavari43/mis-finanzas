@@ -1,0 +1,140 @@
+# Build once, push to GHCR, auto-deploy to dev (the public demo), then STOP.
+# Prod is deployed only by hand with deploy-prod.yml.
+#
+# Why workflow_run instead of a test job inside this workflow:
+# ci.yml already runs the full test suite on every push to main. Repeating it
+# here would run the tests twice per merge. workflow_run starts only after the
+# CI run for that push succeeded, and the image is built from exactly the
+# commit CI tested (workflow_run.head_sha), not whatever main points at now.
+# Caveat: workflow_run always uses this file as it is on the default branch.
+#
+# Environments: dev and prod are referenced below so deployments show up in
+# the repo's Environments view. On a PRIVATE repo on the Free plan, environment
+# secrets and protection rules ("required reviewers", wait timer) are not
+# available, so the secrets used here are REPOSITORY secrets for now. Once the
+# repo is public (or on a paid plan): Settings -> Environments -> prod ->
+# Required reviewers -> add yourself, and optionally move VPS_* into the
+# environments. See deploy/README.md, "CI/CD".
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# Deploys queue instead of cancelling each other (a half-finished deploy is
+# worse than a late one).
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/mcanavari43/mis-finanzas
+
+jobs:
+  build:
+    name: Build and push image
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - name: Compute the image tag
+        id: vars
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected sha: $HEAD_SHA"; exit 1; }
+          echo "tag=sha-${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the tested commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          # git context: labels carry the checked-out (tested) commit.
+          context: git
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.tag }}
+            type=raw,value=main
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-dev:
+    name: Deploy to dev (public demo)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: dev
+      url: https://demo.finanzas.omnigestion.app
+    # packages: read lets this job's short-lived GITHUB_TOKEN pull from GHCR on
+    # the VPS. The token expires when the job ends; no PAT lives on the VPS.
+    permissions:
+      packages: read
+    steps:
+      - name: Deploy over SSH (pinned host key)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for v in VPS_HOST SSH_KEY KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          # The VPS forced command ignores everything except "deploy <env> <tag>".
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "finanzas-deploy@$VPS_HOST" "deploy dev $TAG"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
