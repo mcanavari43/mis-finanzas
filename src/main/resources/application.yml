@@ -127,6 +127,12 @@ insights:
 # Optional public repository link shown in the demo banner (https only).
 app:
   repo-url: ${APP_REPO_URL:}
+  # First admin, created only while the users table is empty (ignored once any
+  # account exists, and in the demo profile). Both must be set; the password
+  # must meet the password policy (12-64 characters, not a common password).
+  admin:
+    email: ${APP_ADMIN_EMAIL:}
+    password: ${APP_ADMIN_PASSWORD:}
 
 # Only the health endpoint is exposed (used by the container HEALTHCHECK);
 # it reports UP/DOWN without details.
