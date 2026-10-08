@@ -54,6 +54,12 @@ public class DashboardController {
         this.clock = clock;
     }
 
+    // The bare domain has no page of its own: land on the dashboard.
+    @GetMapping("/")
+    public String root() {
+        return "redirect:/dashboard";
+    }
+
     @GetMapping("/dashboard")
     public String dashboard(@RequestParam(required = false) String period,
                             @RequestParam(required = false) String currency,
