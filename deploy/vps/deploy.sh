@@ -100,7 +100,7 @@ log "env=$ENV_NAME tag=$TAG previous=${previous_tag:-none} compose=$COMPOSE_FILE
 # they never persist even if `docker logout` fails.
 DOCKER_CONFIG="$(mktemp -d)"
 export DOCKER_CONFIG
-# shellcheck disable=SC2329  # invoked by the EXIT trap below
+# shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap below (code differs by shellcheck version)
 cleanup() {
   docker logout "$REGISTRY" >/dev/null 2>&1 || true
   rm -rf "$DOCKER_CONFIG"
