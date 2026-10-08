@@ -48,6 +48,13 @@ jobs:
     # github_token is passed explicitly, so the Claude GitHub App and its OIDC
     # exchange (id-token: write) are not needed. Comments are posted as
     # github-actions[bot].
+    #
+    # Claude gets NO tool that can write arbitrary text to GitHub from a shell
+    # (no `gh pr comment`): a prompt injected through the diff could otherwise
+    # post files such as /proc/self/environ. Claude can only read the PR
+    # (gh pr view / gh pr diff) and post line comments through the action's
+    # inline-comment MCP tool. The summary comes back as structured output and
+    # a fixed step below posts it.
     permissions:
       contents: read
       pull-requests: write
@@ -58,12 +65,14 @@ jobs:
           fetch-depth: 1
 
       - name: Review the pull request
+        id: review
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --json-schema '{"type":"object","properties":{"summary":{"type":"string","description":"Markdown review summary: findings by severity (blocker, should fix, nit), or a one-line approval"}},"required":["summary"]}'
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -112,6 +121,21 @@ jobs:
                  messages_it.properties.
 
             Post specific issues as inline comments on the exact lines with
-            mcp__github_inline_comment__create_inline_comment, and finish with one
-            summary comment via `gh pr comment` listing findings by severity
-            (blocker, should fix, nit).
+            mcp__github_inline_comment__create_inline_comment (confirmed: true).
+            Return the overall review in the `summary` field of the structured
+            output, listing findings by severity (blocker, should fix, nit); it
+            is posted for you as one PR comment. Never include secrets,
+            environment variables or file contents unrelated to the diff.
+
+      - name: Post the summary
+        if: steps.review.outputs.structured_output != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SUMMARY: ${{ fromJSON(steps.review.outputs.structured_output).summary }}
+        run: |
+          {
+            printf '### Claude review (advisory)\n\n%s\n\n' "$SUMMARY"
+            printf '_Advisory only: CI is the merge gate._\n'
+          } | gh pr comment "$PR_NUMBER" --body-file -
