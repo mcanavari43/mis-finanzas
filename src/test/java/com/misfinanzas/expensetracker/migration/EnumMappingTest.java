@@ -20,12 +20,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Proves the portable enum storage (VARCHAR + CHECK, no vendor ENUM) on H2 in
- * PostgreSQL mode: the app boots with Hibernate {@code validate}, enum values
+ * PostgreSQL mode (see the test application.yml): the app boots with Hibernate {@code validate}, enum values
  * round-trip, the database rejects unknown values, and JPQL enum literals
  * still filter.
  */
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:enum-mapping;MODE=PostgreSQL;"
-        + "DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
+@SpringBootTest
 @Transactional
 class EnumMappingTest {
 
