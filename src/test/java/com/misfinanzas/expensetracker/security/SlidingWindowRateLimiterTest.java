@@ -109,17 +109,50 @@ class SlidingWindowRateLimiterTest {
     }
 
     @Test
-    void aNewKeyFailsClosedWhenTheTableIsFullButKnownKeysKeepWorking() {
+    void aKeyWithoutEventsIsNeverBlockedEvenWhenTheTableIsFull() {
         SlidingWindowRateLimiter small = new SlidingWindowRateLimiter(clock, 3);
-        for (String key : new String[]{"a", "b", "c"}) {
-            small.record(key, WINDOW);
+        for (int i = 0; i < 50; i++) {
+            small.record("attacker-" + i, WINDOW);
         }
 
-        assertThat(small.isBlocked("brand-new", 5, WINDOW)).isTrue();
-        small.record("brand-new", WINDOW);
-        assertThat(small.trackedKeys()).isEqualTo(3);
-        assertThat(small.isBlocked("a", 5, WINDOW)).isFalse();
+        assertThat(small.isBlocked("legitimate", 1, WINDOW)).isFalse();
+        assertThat(small.trackedKeys()).isEqualTo(3); // memory stays bounded
+    }
+
+    @Test
+    void aFloodEvictsTheLeastRecentlyUpdatedKeysAndKeepsTheRecentOnes() {
+        SlidingWindowRateLimiter small = new SlidingWindowRateLimiter(clock, 3);
         small.record("a", WINDOW);
+        small.record("b", WINDOW);
+        small.record("c", WINDOW);
+        small.record("a", WINDOW); // a is now the most recently updated
+
+        small.record("d", WINDOW); // evicts b, the least recently updated
+
         assertThat(small.isBlocked("a", 2, WINDOW)).isTrue();
+        assertThat(small.isBlocked("b", 1, WINDOW)).isFalse();
+        assertThat(small.isBlocked("c", 1, WINDOW)).isTrue();
+        assertThat(small.isBlocked("d", 1, WINDOW)).isTrue();
+    }
+
+    @Test
+    void checkingAKeySweepsExpiredEntriesEvenWithoutNewFailures() {
+        record("old-1", 1);
+        record("old-2", 1);
+        clock.advance(Duration.ofMinutes(20));
+
+        limiter.isBlocked("anything", 5, WINDOW);
+
+        assertThat(limiter.trackedKeys()).isZero();
+    }
+
+    @Test
+    void theDefaultBoundHoldsUnderAHugeFlood() {
+        SlidingWindowRateLimiter bounded = new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
+        for (int i = 0; i < 25_000; i++) {
+            bounded.record("k" + i, WINDOW);
+        }
+
+        assertThat(bounded.trackedKeys()).isEqualTo(SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
 }

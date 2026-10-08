@@ -5,18 +5,19 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * In-memory sliding-window counter driven by a {@link Clock}. Single instance
  * only: state is lost on restart and not shared between nodes.
  *
- * <p>Memory is bounded: once {@code maxKeys} keys are tracked, a key that is
- * not tracked yet counts as blocked and is not recorded (fail closed), so a
- * flood of distinct keys cannot grow the table without limit. Stale keys are
- * swept at most once a minute, piggybacking on {@link #record}.
+ * <p>Memory is bounded without ever blocking a key that has no events of its
+ * own: when more than {@code maxKeys} keys are tracked, the least recently
+ * updated one is evicted. The cost of a flood of distinct keys is therefore
+ * that older counters are forgotten, never that new keys are refused. Expired
+ * keys are also swept (at most once a minute) from both {@link #record} and
+ * {@link #isBlocked}, so the table drains on its own when failures stop.
  */
 public class SlidingWindowRateLimiter implements RateLimiter {
 
@@ -29,65 +30,66 @@ public class SlidingWindowRateLimiter implements RateLimiter {
     }
 
     private final Clock clock;
-    private final int maxKeys;
-    private final ConcurrentMap<String, Events> events = new ConcurrentHashMap<>();
-    private final AtomicReference<Instant> nextSweep;
+    private final Map<String, Events> events;
+    private Instant nextSweep;
 
     public SlidingWindowRateLimiter(Clock clock, int maxKeys) {
         this.clock = clock;
-        this.maxKeys = maxKeys;
-        this.nextSweep = new AtomicReference<>(clock.instant().plus(SWEEP_EVERY));
-    }
-
-    @Override
-    public boolean isBlocked(String key, int limit, Duration window) {
-        Events entry = events.get(key);
-        if (entry == null) {
-            return events.size() >= maxKeys;
-        }
-        synchronized (entry) {
-            prune(entry, window);
-            return entry.times.size() >= limit;
-        }
-    }
-
-    @Override
-    public void record(String key, Duration window) {
-        Instant now = clock.instant();
-        Instant due = nextSweep.get();
-        if (!now.isBefore(due) && nextSweep.compareAndSet(due, now.plus(SWEEP_EVERY))) {
-            sweep();
-        }
-        Events entry = events.get(key);
-        if (entry == null) {
-            if (events.size() >= maxKeys) {
-                return;
+        this.events = new LinkedHashMap<>() {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Events> eldest) {
+                return size() > maxKeys;
             }
-            entry = events.computeIfAbsent(key, k -> new Events());
-        }
-        synchronized (entry) {
-            entry.window = window.compareTo(entry.window) > 0 ? window : entry.window;
-            entry.times.addLast(now);
-        }
+        };
+        this.nextSweep = clock.instant().plus(SWEEP_EVERY);
     }
 
     @Override
-    public void clear(String key) {
+    public synchronized boolean isBlocked(String key, int limit, Duration window) {
+        sweepIfDue();
+        Events entry = events.get(key);
+        if (entry == null) {
+            return false;
+        }
+        prune(entry, window);
+        return entry.times.size() >= limit;
+    }
+
+    @Override
+    public synchronized void record(String key, Duration window) {
+        sweepIfDue();
+        Events entry = events.remove(key); // re-inserted below, so it becomes the most recently updated
+        if (entry == null) {
+            entry = new Events();
+        }
+        entry.window = window.compareTo(entry.window) > 0 ? window : entry.window;
+        entry.times.addLast(clock.instant());
+        events.put(key, entry);
+    }
+
+    @Override
+    public synchronized void clear(String key) {
         events.remove(key);
     }
 
     /** Drops every key whose events have all left their window. */
-    void sweep() {
-        events.entrySet().removeIf(e -> {
-            synchronized (e.getValue()) {
-                prune(e.getValue(), e.getValue().window);
-                return e.getValue().times.isEmpty();
-            }
+    synchronized void sweep() {
+        events.values().removeIf(entry -> {
+            prune(entry, entry.window);
+            return entry.times.isEmpty();
         });
     }
 
-    int trackedKeys() {
+    synchronized int trackedKeys() {
         return events.size();
+    }
+
+    private void sweepIfDue() {
+        Instant now = clock.instant();
+        if (!now.isBefore(nextSweep)) {
+            nextSweep = now.plus(SWEEP_EVERY);
+            sweep();
+        }
     }
 
     private void prune(Events entry, Duration window) {
