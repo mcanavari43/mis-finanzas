@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
@@ -20,6 +21,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -64,7 +67,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                 "Supermercado", "EUR", 0.92, true));
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
 
-        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(model().attribute("unreadableNotice", false))
@@ -77,7 +80,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(prefilled.getCategory()).isEqualTo("Supermercado");
         assertThat(transactionRepository.findAll()).isEmpty();
 
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("amount", "42.50")
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
@@ -100,7 +103,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
 
-        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(model().attribute("unreadableNotice", true))
@@ -115,7 +118,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         // Extraction failure is never a dead end (spec: "Extraction Failure
         // Fallback") — the same confirm screen renders empty, and the user
         // fills it manually; it saves like any normal expense.
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("amount", "15.00")
                         .param("currency", "EUR")
                         .param("date", "2026-06-11")

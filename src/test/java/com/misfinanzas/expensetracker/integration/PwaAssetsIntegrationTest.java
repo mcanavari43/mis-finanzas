@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,9 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Static PWA assets go through the full filter chain (including
- * SameOriginWriteFilter) and must be served to plain GETs, and every page
- * head must reference them.
+ * Static PWA assets go through the full security chain and must be served
+ * to anonymous GETs, and every page head must reference them.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -52,7 +53,7 @@ class PwaAssetsIntegrationTest {
     void everyPage_hasExactlyOneHeadAndOneMainNavigation() throws Exception {
         for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
                 "/transactions/new"}) {
-            String html = mockMvc.perform(get(path)).andExpect(status().isOk())
+            String html = mockMvc.perform(get(path).with(user(TestUsers.principal(1)))).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             org.assertj.core.api.Assertions.assertThat(html.split("<head>", -1)).as(path).hasSize(2);
             org.assertj.core.api.Assertions.assertThat(html.split("class=\"tabbar\"", -1)).as(path).hasSize(2);
@@ -63,7 +64,7 @@ class PwaAssetsIntegrationTest {
     void everyPage_worksUnderASelfOnlyCsp_withoutInlineScriptsOrStyles() throws Exception {
         for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
                 "/transactions/new"}) {
-            String html = mockMvc.perform(get(path)).andExpect(status().isOk())
+            String html = mockMvc.perform(get(path).with(user(TestUsers.principal(1)))).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             org.assertj.core.api.Assertions.assertThat(html).as(path)
                     .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>")
@@ -75,7 +76,7 @@ class PwaAssetsIntegrationTest {
 
     @Test
     void pageHead_linksManifestIconsAndIosWebAppMeta() throws Exception {
-        mockMvc.perform(get("/upload"))
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("viewport-fit=cover"),

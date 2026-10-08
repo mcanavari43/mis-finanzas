@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -51,7 +53,7 @@ class DashboardControllerTest {
                 new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
                         new BigDecimal("100.00"))));
 
-        mockMvc.perform(get("/dashboard"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("dashboard"))
                 .andExpect(model().attribute("selectedCurrency", "EUR"))
@@ -69,7 +71,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(from, to, "EUR")).thenReturn(new BigDecimal("42.00"));
         when(transactionService.categoryBreakdown(from, to, "EUR")).thenReturn(List.of());
 
-        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("expenseTotal", new BigDecimal("42.00")));
     }
@@ -83,7 +85,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
         when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
 
-        mockMvc.perform(get("/dashboard").param("period", "2026-06").param("currency", " usd "))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", " usd "))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("selectedCurrency", "USD"))
                 .andExpect(model().attribute("currencies", List.of("EUR", "USD")))
@@ -102,7 +104,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("70.00"));
         when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
 
-        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("selectedCurrency", "USD"))
                 .andExpect(model().attribute("expenseTotal", new BigDecimal("70.00")));
@@ -132,7 +134,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(transactionService.categoryBreakdown(any(), any(), any())).thenReturn(List.of());
 
-        mockMvc.perform(get("/dashboard"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay gastos en este período.")));
     }
@@ -146,7 +148,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(from, to, "USD")).thenReturn(new BigDecimal("1070.50"));
         when(transactionService.categoryBreakdown(from, to, "USD")).thenReturn(List.of());
 
-        mockMvc.perform(get("/dashboard").param("period", "2026-01").param("currency", "USD"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-01").param("currency", "USD"))
                 .andExpect(status().isOk())
                 .andExpect(model().attribute("balance", new BigDecimal("-170.50")))
                 .andExpect(model().attribute("currentPeriod", "2026-01"))

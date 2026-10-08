@@ -12,14 +12,14 @@ import java.sql.Statement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Runs every migration on a fresh in-memory H2 database and probes V3's constraints. */
+/** Runs the migrations up to V3 on a fresh in-memory H2 database and probes V3's constraints. */
 class CategoryBudgetsMigrationTest {
 
     private static final String URL = "jdbc:h2:mem:CategoryBudgetsMigrationTest;DB_CLOSE_DELAY=-1";
 
     @Test
     void v3_createsCategoryBudgetsWithForeignKeyUniquePairAndPositiveLimit() throws Exception {
-        var result = Flyway.configure().dataSource(URL, "sa", "").load().migrate();
+        var result = Flyway.configure().dataSource(URL, "sa", "").target("3").load().migrate();
         assertThat(result.targetSchemaVersion).isEqualTo("3");
 
         try (Connection connection = DriverManager.getConnection(URL, "sa", "");

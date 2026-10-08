@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.domain.Transaction;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Locale;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -73,7 +75,7 @@ class InsightsPageIntegrationTest {
         Message overBudget = new Message(Message.OVER_BUDGET, "Supermercado", "Supermercado", 113,
                 new BigDecimal("400.00"), "EUR", new BigDecimal("50.00"));
 
-        mockMvc.perform(get("/insights").param("period", "2026-06").param("currency", "EUR"))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", "EUR"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("Análisis del mes"),
@@ -91,7 +93,7 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(normal(aboveAverage)).contains("Restaurantes", "80%");
         org.assertj.core.api.Assertions.assertThat(normal(overBudget)).contains("Supermercado");
 
-        mockMvc.perform(get("/dashboard").param("period", "2026-06"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(content().string(allOf(
                         containsString("href=\"/insights?period=2026-06&amp;currency=EUR\""),
                         containsString(html(normal(aboveAverage))))));
@@ -112,12 +114,12 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(angry).isNotEqualTo(normal(aboveAverage)).contains("80%");
 
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("tone", "angry");
-        mockMvc.perform(get("/insights").param("period", "2026-06").param("currency", "EUR").cookie(cookie))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", "EUR").cookie(cookie))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString(html(angry)),
                         containsString("aria-pressed=\"true\">&#x1F92C;"))));
-        mockMvc.perform(get("/dashboard").param("period", "2026-06").cookie(cookie))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06").cookie(cookie))
                 .andExpect(content().string(containsString(html(angry))));
     }
 
@@ -142,7 +144,7 @@ class InsightsPageIntegrationTest {
 
     @Test
     void insightsPage_rendersEmptyMonthWithoutErrors() throws Exception {
-        mockMvc.perform(get("/insights").param("period", "1999-01"))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "1999-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("No hay presupuestos en EUR.")));
     }

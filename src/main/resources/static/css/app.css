@@ -216,6 +216,18 @@ svg {
     border-radius: 8px;
 }
 
+.logout-form {
+    margin: 0;
+}
+
+.remember-me {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap);
+    font-size: 0.95rem;
+}
+
 .locale-switch {
     display: inline-flex;
     padding: 3px;
