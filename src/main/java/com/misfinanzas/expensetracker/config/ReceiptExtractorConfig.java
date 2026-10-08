@@ -103,9 +103,15 @@ public class ReceiptExtractorConfig {
     /**
      * Request factory with adapter-specific timeouts. A shorter read timeout
      * makes an overloaded model fail fast so the fallback chain can move on.
+     *
+     * <p>Uses the HttpURLConnection-based factory on purpose: its read timeout
+     * always surfaces as a {@code SocketTimeoutException} (wrapped in
+     * {@code ResourceAccessException}), which the fallback chain treats as
+     * retryable. The JDK HttpClient factory cancels the exchange instead, and
+     * on Linux that escapes as a raw {@code CancellationException}.
      */
     static ClientHttpRequestFactory timeoutRequestFactory(Duration connectTimeout, Duration readTimeout) {
-        return ClientHttpRequestFactoryBuilder.detect().build(ClientHttpRequestFactorySettings.defaults()
+        return ClientHttpRequestFactoryBuilder.simple().build(ClientHttpRequestFactorySettings.defaults()
                 .withConnectTimeout(connectTimeout)
                 .withReadTimeout(readTimeout));
     }
