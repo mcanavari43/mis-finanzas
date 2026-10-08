@@ -1,0 +1,108 @@
+package com.misfinanzas.expensetracker.config;
+
+import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.security.PasswordPolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Creates the first account, using plain JDBC so it can run right after the
+ * migrations, before JPA is up.
+ *
+ * <ul>
+ *   <li>Normal profiles: the admin named by {@code APP_ADMIN_EMAIL} /
+ *       {@code APP_ADMIN_PASSWORD}, and only while the users table is empty.
+ *       Without both variables nothing is created and a warning is logged;
+ *       startup is never blocked by their absence. A variable that is set but
+ *       invalid (malformed email, password breaking the policy) fails startup
+ *       without echoing the password.</li>
+ *   <li>Demo profile: the demo user (nobody can log in as it: its password is
+ *       random and discarded), created once.</li>
+ * </ul>
+ */
+public class UserBootstrap {
+
+    /** Login name of the account the demo profile signs every visitor in as. */
+    public static final String DEMO_EMAIL = "demo@demo.invalid";
+
+    private static final Logger log = LoggerFactory.getLogger(UserBootstrap.class);
+    private static final String INSERT =
+            "INSERT INTO users (email, password_hash, role, enabled, created_at) VALUES (?, ?, ?, TRUE, ?)";
+
+    private final String adminEmail;
+    private final String adminPassword;
+    private final boolean demo;
+    private final PasswordEncoder encoder;
+    private final Clock clock;
+    private final PasswordPolicy policy = PasswordPolicy.bundled();
+
+    public UserBootstrap(String adminEmail, String adminPassword, boolean demo, PasswordEncoder encoder, Clock clock) {
+        this.adminEmail = adminEmail == null ? "" : adminEmail.strip().toLowerCase(Locale.ROOT);
+        this.adminPassword = adminPassword == null ? "" : adminPassword;
+        this.demo = demo;
+        this.encoder = encoder;
+        this.clock = clock;
+    }
+
+    public void createInitialUsersIfEmpty(JdbcTemplate jdbc) {
+        if (demo) {
+            createDemoUserIfMissing(jdbc);
+            return;
+        }
+        // The demo row does not count: a database that only holds it still needs its admin.
+        Integer existing = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email <> ?", Integer.class,
+                DEMO_EMAIL);
+        if (existing != null && existing > 0) {
+            if (!adminEmail.isEmpty() || !adminPassword.isEmpty()) {
+                log.warn("APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are set but accounts already exist: they are ignored.");
+            }
+            return;
+        }
+        if (adminEmail.isEmpty() && adminPassword.isEmpty()) {
+            log.warn("No users exist and APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are not set: nobody can log in."
+                    + " Set both and restart to create the first admin.");
+            return;
+        }
+        if (adminEmail.isEmpty() || adminPassword.isEmpty()) {
+            log.warn("No users exist and only one of APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD is set: no admin created.");
+            return;
+        }
+        createAdmin(jdbc);
+    }
+
+    private void createAdmin(JdbcTemplate jdbc) {
+        if (!adminEmail.matches("[^@\\s]+@[^@\\s]+") || adminEmail.length() > 254) {
+            throw new IllegalStateException("APP_ADMIN_EMAIL is not a valid email address");
+        }
+        List<PasswordPolicy.Violation> violations = policy.check(adminPassword, adminEmail);
+        if (!violations.isEmpty()) {
+            throw new IllegalStateException("APP_ADMIN_PASSWORD does not meet the password policy: " + violations);
+        }
+        insert(jdbc, adminEmail, adminPassword, UserRole.ADMIN);
+        log.info("Created the first admin account from APP_ADMIN_EMAIL");
+    }
+
+    private void createDemoUserIfMissing(JdbcTemplate jdbc) {
+        Integer present = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Integer.class, DEMO_EMAIL);
+        if (present != null && present > 0) {
+            return;
+        }
+        byte[] random = new byte[32];
+        new SecureRandom().nextBytes(random);
+        insert(jdbc, DEMO_EMAIL, Base64.getUrlEncoder().withoutPadding().encodeToString(random), UserRole.USER);
+        log.info("Created the demo user");
+    }
+
+    private void insert(JdbcTemplate jdbc, String email, String password, UserRole role) {
+        jdbc.update(INSERT, email, encoder.encode(password), role.name(), OffsetDateTime.now(clock));
+    }
+}
