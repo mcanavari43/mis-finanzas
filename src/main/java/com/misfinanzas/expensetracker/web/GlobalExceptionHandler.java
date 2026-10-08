@@ -8,6 +8,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.NoSuchElementException;
 
@@ -33,6 +34,16 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public String handleNotFound(NoSuchElementException ex, Model model) {
         log.warn("Resource not found: {}", ex.getMessage());
+        model.addAttribute("errorMessageKey", "error.notFound");
+        return "error";
+    }
+
+    // Unmapped paths (typos, bots probing): same localized page as a missing
+    // transaction. The path is request-controlled and noisy, so it isn't logged.
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public String handleNoResource(NoResourceFoundException ex, Model model) {
+        log.debug("No handler or static resource for request");
         model.addAttribute("errorMessageKey", "error.notFound");
         return "error";
     }
