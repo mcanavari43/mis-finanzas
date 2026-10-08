@@ -146,4 +146,102 @@ class PortableSchemaPostgresIT {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_users_role");
     }
+
+    // ---------- V5 tenant ownership on a real PostgreSQL (one violation per test) ----------
+
+    private long secondUserId() {
+        return Owners.create(userRepository, "second@example.com");
+    }
+
+    private long categoryOf(long owner, String key) {
+        jdbc.update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES (?, ?, ?)", key, key, owner);
+        return jdbc.queryForObject("SELECT id FROM categories WHERE user_id = ? AND normalized_key = ?", Long.class,
+                owner, key);
+    }
+
+    @Test
+    void aTransactionMayReferenceACategoryOfItsOwnUser() {
+        long category = categoryOf(userId, "food");
+
+        jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, category_id, user_id, created_at,
+                                          updated_at)
+                VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, ?, now(), now())
+                """, category, userId);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE user_id = ?", Integer.class, userId))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aTransactionCannotReferenceAnotherUsersCategory() {
+        long theirCategory = categoryOf(secondUserId(), "food");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, category_id, user_id, created_at,
+                                          updated_at)
+                VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, ?, now(), now())
+                """, theirCategory, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_transactions_category_owner");
+    }
+
+    @Test
+    void aBudgetCannotReferenceAnotherUsersCategory() {
+        long theirCategory = categoryOf(secondUserId(), "food");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)
+                VALUES (?, 'EUR', 10, ?)
+                """, theirCategory, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_category_budgets_category_owner");
+    }
+
+    @Test
+    void theSameCategoryNameIsAllowedForDifferentUsers() {
+        categoryOf(userId, "food");
+        categoryOf(secondUserId(), "food");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE normalized_key = 'food'",
+                Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void aCategoryNameIsUniquePerUser() {
+        categoryOf(userId, "food");
+
+        assertThatThrownBy(() -> categoryOf(userId, "food"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_categories_user_key");
+    }
+
+    @Test
+    void budgetsAreUniquePerUserCategoryAndCurrency() {
+        long category = categoryOf(userId, "food");
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
+                + " VALUES (?, 'EUR', 10, ?)", category, userId);
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit,"
+                + " user_id) VALUES (?, 'EUR', 20, ?)", category, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_category_budgets_user_category_currency");
+    }
+
+    @Test
+    void everyFinancialRowMustHaveAnOwner() {
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO categories (display_name, normalized_key) VALUES ('NoOwner', 'noowner')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void usersToneDefaultsToNormalAndIsGuardedByACheck() {
+        assertThat(jdbc.queryForObject("SELECT tone FROM users WHERE id = ?", String.class, userId))
+                .isEqualTo("normal");
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET tone = 'furious' WHERE id = ?", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_tone");
+    }
 }
