@@ -1,0 +1,78 @@
+# Manual prod deploy: pick an image tag that deploy.yml already built and
+# pushed (sha-<shortsha>, usually one already running on dev).
+#
+# Approval gate: environment "required reviewers" are only available on PUBLIC
+# repositories on the Free plan (or on paid plans). While the repo is private
+# and free, only someone who can run workflows can trigger this, and that is
+# the only gate. Once the repo is public: Settings -> Environments -> prod ->
+# Required reviewers -> add yourself, and Deployment branches -> "Selected
+# branches" -> main. See deploy/README.md, "CI/CD".
+#
+# The VPS refuses prod until deploy/prod/compose.yml exists there (it arrives
+# with the multi-user work).
+name: Deploy prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (sha-<7..40 hex>, as pushed by the Deploy workflow)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy-prod:
+    name: Deploy to prod
+    # Only from main, so the workflow file itself has been reviewed and merged.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: prod
+    permissions:
+      packages: read
+    steps:
+      - name: Validate the image tag
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "::error::image_tag must match ^sha-[0-9a-f]{7,40}\$"
+            exit 1
+          fi
+
+      - name: Deploy over SSH (pinned host key)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          TAG: ${{ inputs.image_tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for v in VPS_HOST SSH_KEY KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" | ssh \
+            -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "finanzas-deploy@$VPS_HOST" "deploy prod $TAG"
+
+      - name: Remove the SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
