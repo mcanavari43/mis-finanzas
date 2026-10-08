@@ -2,12 +2,17 @@ package com.misfinanzas.expensetracker.security;
 
 import com.misfinanzas.expensetracker.support.TestUsers;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.session.SessionInformation;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class SessionRevokerTest {
@@ -33,7 +38,7 @@ class SessionRevokerTest {
         assertThat(expired("ana-1")).isTrue();
         assertThat(expired("ana-2")).isTrue();
         assertThat(expired("ben-1")).isFalse();
-        verify(tokens).removeUserTokens(ana.getUsername());
+        verify(tokens, times(2)).removeUserTokens(ana.getUsername());
         verify(tokens, never()).removeUserTokens(ben.getUsername());
     }
 
@@ -46,13 +51,35 @@ class SessionRevokerTest {
 
         assertThat(expired("ana-1")).isTrue();
         assertThat(expired("ana-2")).isFalse();
-        verify(tokens).removeUserTokens(ana.getUsername());
+        verify(tokens, times(2)).removeUserTokens(ana.getUsername());
     }
 
     @Test
     void aUserWithoutSessionsStillLosesItsRememberMeTokens() {
         revoker.revokeAll(ana.getUserId(), ana.getUsername(), null);
 
-        verify(tokens).removeUserTokens(ana.getUsername());
+        verify(tokens, times(2)).removeUserTokens(ana.getUsername());
+    }
+
+    @Test
+    void aSessionThatAppearsWhileRevokingIsCaughtBySecondPass() {
+        AtomicBoolean raced = new AtomicBoolean();
+        SessionRegistryImpl racy = new SessionRegistryImpl() {
+            @Override
+            public List<SessionInformation> getAllSessions(Object principal, boolean includeExpired) {
+                List<SessionInformation> sessions = super.getAllSessions(principal, includeExpired);
+                if (raced.compareAndSet(false, true)) {
+                    registerNewSession("late", ana); // a login that was in flight while the account was disabled
+                }
+                return sessions;
+            }
+        };
+        racy.registerNewSession("ana-1", ana);
+
+        new SessionRevoker(racy, tokens).revokeAll(ana.getUserId(), ana.getUsername(), null);
+
+        assertThat(racy.getSessionInformation("ana-1").isExpired()).isTrue();
+        assertThat(racy.getSessionInformation("late").isExpired()).isTrue();
+        verify(tokens, times(2)).removeUserTokens(ana.getUsername());
     }
 }
