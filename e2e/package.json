@@ -1,0 +1,12 @@
+{
+  "name": "mis-finanzas-e2e",
+  "private": true,
+  "description": "Playwright end-to-end checks run by the Pipeline workflow against a deployed instance.",
+  "type": "commonjs",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

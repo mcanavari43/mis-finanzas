@@ -1,0 +1,88 @@
+import { test, expect } from '../console-guard';
+import { test as plainTest } from '@playwright/test';
+
+// The public demo (Spring profile `demo`) needs no login: it currently runs an
+// interim permitAll security chain. Once multi-user lands, the demo profile
+// signs visitors in automatically, so these checks stay login-free in demo.
+//
+// Selectors use roles and labels from messages_es.properties (default locale es).
+
+test.describe('demo', () => {
+  test('dashboard loads with the demo banner and the category chart', async ({ page, consoleErrors }) => {
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/dashboard$/);
+
+    await expect(page.getByRole('note').filter({ hasText: 'Demo con datos ficticios' })).toBeVisible();
+
+    const chart = page.getByRole('img', { name: 'Gastos por categoría' });
+    await expect(chart).toBeVisible();
+    // Chart.js (vendored, CSP script-src 'self') attached a chart to the canvas.
+    await page.waitForFunction(() => {
+      const w = window as unknown as { Chart?: { getChart(el: Element | null): unknown } };
+      return !!w.Chart && !!w.Chart.getChart(document.getElementById('categoryChart'));
+    });
+    const box = await chart.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(0);
+    expect(box?.height ?? 0).toBeGreaterThan(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('a manual expense appears in the ledger', async ({ page, consoleErrors }) => {
+    const runId = process.env.GITHUB_RUN_ID ?? `local-${Date.now()}`;
+    const concept = `E2E ${runId} ${test.info().project.name}`;
+    const today = new Date().toISOString().slice(0, 10);
+
+    await page.goto('/transactions/new?type=EXPENSE');
+    await page.getByLabel('Importe').fill('1.23');
+    await page.getByLabel('Fecha').fill(today);
+    await page.getByLabel('Concepto/comercio').fill(concept);
+    // Category is required for an expense; a free-text category is created on demand.
+    await page.getByLabel('Categoría').fill('E2E');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+
+    await expect(page).toHaveURL(/\/transactions(\?|$)/);
+    await expect(page.getByRole('heading', { name: 'Movimientos', level: 1 })).toBeVisible();
+    const item = page.getByRole('listitem').filter({ hasText: concept });
+    await expect(item).toBeVisible();
+    await expect(item).toContainText(/1[.,]23/);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('the tone selector switches to angry and back to normal', async ({ page, consoleErrors }) => {
+    await page.goto('/insights');
+    const tones = page.getByRole('group', { name: 'Tono de los comentarios' });
+    const angry = tones.getByRole('button', { name: 'Tono enfadado' });
+    const normal = tones.getByRole('button', { name: 'Tono normal' });
+
+    await angry.click();
+    await expect(page).toHaveURL(/\/insights/);
+    await expect(angry).toHaveAttribute('aria-pressed', 'true');
+    await expect(angry).toHaveText('\u{1F92C}');
+    await expect(normal).toHaveAttribute('aria-pressed', 'false');
+
+    await normal.click();
+    await expect(normal).toHaveAttribute('aria-pressed', 'true');
+    await expect(angry).toHaveAttribute('aria-pressed', 'false');
+    expect(consoleErrors).toEqual([]);
+  });
+});
+
+// Plain test: a 404 page legitimately logs "Failed to load resource" in the console.
+plainTest.describe('demo headers and errors', () => {
+  plainTest('the main document carries the security headers', async ({ page }) => {
+    const response = await page.goto('/dashboard');
+    expect(response?.status()).toBe(200);
+    const headers = response!.headers();
+    expect(headers['content-security-policy']).toContain("default-src 'self'");
+    expect(headers['content-security-policy']).toContain("script-src 'self'");
+    expect(headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  plainTest('an unknown path returns the localized not-found page', async ({ page }) => {
+    const response = await page.goto('/no-such-page');
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole('heading', { name: 'Error', level: 1 })).toBeVisible();
+    await expect(page.getByText('El recurso solicitado no existe.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Volver al panel' })).toBeVisible();
+  });
+});
