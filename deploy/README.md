@@ -635,8 +635,11 @@ script (12.3).
 
 ### 13.1 Basic-auth password file
 
-Generate the password in Bitwarden and keep it there; type it only at the
-`htpasswd` prompt. `-B` stores a bcrypt hash.
+Generate the password with Bitwarden's generator, **at least 16 characters**
+(random, not a passphrase you reuse anywhere), and keep it there; type it
+only at the `htpasswd` prompt. `-B` stores a bcrypt hash. Basic auth is the
+only lock on real data until the multi-user login lands, so a short or reused
+password is not acceptable here.
 
 ```bash
 sudo apt-get install -y apache2-utils
@@ -702,6 +705,48 @@ In the editor, inside the `listen 443 ssl` server block only: delete the old
 between the BEGIN and END markers of
 `deploy/nginx/finanzas.omnigestion.app.conf`. Leave every certbot line alone.
 If `nginx -t` fails, restore the backup and reload.
+
+The pasted block sends this vhost's errors, including every failed
+basic-auth attempt, to `/var/log/nginx/finanzas.error.log`, and limits
+`location /` to 30 requests per minute per IP (burst 20; a cold page load
+needs at most 5).
+
+**fail2ban** bans an IP after repeated wrong passwords, using the stock
+`nginx-http-auth` filter on that log only. Install it if `fail2ban-client`
+is missing (`sudo apt-get install -y fail2ban`), then:
+
+```bash
+sudo tee /etc/fail2ban/jail.d/finanzas-basic-auth.local >/dev/null <<'EOF'
+# Interim personal instance: wrong basic-auth passwords on finanzas.omnigestion.app.
+[finanzas-basic-auth]
+enabled  = true
+filter   = nginx-http-auth
+# The stock filter (default mode) matches only unknown users and password
+# mismatches, never the credential-less first request every browser makes,
+# so normal visits are not counted.
+port     = http,https
+logpath  = /var/log/nginx/finanzas.error.log
+backend  = auto
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+# Repeat offenders are banned for longer each time, up to a week.
+bantime.increment = true
+bantime.maxtime   = 1w
+EOF
+sudo fail2ban-client -t                    # configuration OK
+sudo systemctl restart fail2ban
+sudo fail2ban-client status finanzas-basic-auth
+```
+
+Check it end to end: one wrong password from your phone (mobile data, not
+your home IP), then:
+
+```bash
+sudo fail2ban-regex /var/log/nginx/finanzas.error.log nginx-http-auth   # "Failures: ... matched"
+sudo fail2ban-client status finanzas-basic-auth                          # "Total failed: 1"
+sudo fail2ban-client set finanzas-basic-auth unbanip <ip>                # if you lock yourself out
+```
 
 ### 13.5 Verify
 
