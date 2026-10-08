@@ -57,6 +57,7 @@ jobs:
         run: |
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected sha: $HEAD_SHA"; exit 1; }
           echo "tag=sha-${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Check out the tested commit
         uses: actions/checkout@v7
@@ -78,12 +79,16 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          # git context: labels carry the checked-out (tested) commit.
-          context: git
+          # workflow context: the git context needs a branch and fails on the
+          # detached checkout of the tested commit. The revision label is set
+          # explicitly so the image still points at exactly that commit.
+          context: workflow
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=${{ steps.vars.outputs.tag }}
             type=raw,value=main
+          labels: |
+            org.opencontainers.image.revision=${{ steps.vars.outputs.sha }}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
