@@ -319,7 +319,7 @@ PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge 
 push to main ──► Pipeline (one chained graph):
 
   Unit tests ─────────┐
-  PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod ─► E2E prod
+  PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod
   Deploy script tests ┘                                                  (skipped unless enabled)
 
 manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
@@ -342,8 +342,7 @@ Pipeline jobs:
 | Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
 | Deploy dev (demo) | Build image | Environment `dev`; SSH `deploy dev sha-<shortsha>`. Concurrency group `deploy-dev`: never overlaps another dev deploy |
 | E2E dev | Deploy dev | Playwright (`e2e/`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
-| Deploy prod | E2E dev | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml` |
-| E2E prod | Deploy prod | Same matrix against https://finanzas.omnigestion.app, READ-ONLY: health and the login page. Skipped whenever Deploy prod is skipped |
+| Deploy prod | E2E dev | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
 
 Run the E2E checks locally (Node 20+):
 
@@ -524,7 +523,7 @@ Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
 | Repository variable | Value |
 |---|---|
-| `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" and "E2E prod" jobs. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
+| `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" job. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
 
 Set it only after step 1 above (required reviewers on `prod`), so the job
 waits for your approval: Settings → Secrets and variables → Actions →
@@ -598,6 +597,10 @@ public: Settings → Rules → Rulesets → New branch ruleset:
   merges land close together, the older image can be deployed last. Check
   `/var/lib/mis-finanzas-deploy/dev.tag` against the latest commit on `main`,
   and re-run the newest Pipeline run's "Deploy dev (demo)" job if they differ.
+- **Prod deploys from the Pipeline stay off.** Keep `PROD_PIPELINE_ENABLED`
+  unset until the `prod` environment can have required reviewers (a public
+  repo or a paid plan). Without them, every push to `main` that passes E2E
+  dev would deploy prod with nobody approving it.
 - **E2E against a moving target.** E2E dev tests whatever the demo serves when
   it runs. If a newer run deploys in between, the older run tests the newer
   image.
