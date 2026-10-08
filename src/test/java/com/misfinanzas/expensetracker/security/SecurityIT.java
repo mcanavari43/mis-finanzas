@@ -70,7 +70,8 @@ class SecurityIT {
 
     // ---- tiny HTTP helpers -------------------------------------------------
 
-    private record Reply(int status, String location, String body, List<String> setCookies) {
+    private record Reply(int status, String location, String body, List<String> setCookies,
+                         java.net.http.HttpHeaders headers) {
         Map<String, String> cookies() {
             Map<String, String> jar = new LinkedHashMap<>();
             for (String header : setCookies) {
@@ -120,7 +121,7 @@ class SecurityIT {
         }
         HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         return new Reply(response.statusCode(), response.headers().firstValue("Location").orElse(null),
-                response.body(), new ArrayList<>(response.headers().allValues("Set-Cookie")));
+                response.body(), new ArrayList<>(response.headers().allValues("Set-Cookie")), response.headers());
     }
 
     /** Opens /login, then submits the form; returns the login reply and the cookie jar to reuse. */
@@ -258,6 +259,16 @@ class SecurityIT {
 
         assertThat(reply.status()).isEqualTo(302);
         assertThat(reply.location()).isEqualTo("https://finanzas.example.org/login");
+    }
+
+    @Test
+    void responsesCarrySecurityHeaders() throws Exception {
+        Reply page = get("/login", Map.of());
+
+        assertThat(page.headers().firstValue("X-Frame-Options")).hasValue("DENY");
+        assertThat(page.headers().firstValue("Referrer-Policy")).hasValue("same-origin");
+        assertThat(page.headers().firstValue("Content-Security-Policy")).hasValue("default-src 'self'");
+        assertThat(page.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
     }
 
     @Test
