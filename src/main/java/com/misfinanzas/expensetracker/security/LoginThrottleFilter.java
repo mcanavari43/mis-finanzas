@@ -9,7 +9,11 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Locale;
 
 /**
@@ -36,9 +40,22 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
         this.limiter = limiter;
     }
 
-    /** Counter key for one email from one address; the email is normalized like the login does. */
+    /**
+     * Counter key for one email from one address. The email is normalized like
+     * the login does and then hashed, so a client-controlled value of any size
+     * (a form post can be megabytes) costs a fixed-size key.
+     */
     public static String emailKey(String email, String remoteAddress) {
-        return "login:" + normalize(email) + "|" + remoteAddress;
+        return "login:" + sha256Hex(normalize(email)) + "|" + remoteAddress;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e); // SHA-256 is mandatory in every JRE
+        }
     }
 
     public static String ipKey(String remoteAddress) {

@@ -357,6 +357,16 @@ class SecurityIT {
     }
 
     @Test
+    void aFloodOfAttackerKeysNeverLocksOutALegitimateUser() throws Exception {
+        for (int i = 0; i < 12_000; i++) {
+            rateLimiter.record(LoginThrottleFilter.emailKey("attacker" + i + "@example.com", "203.0.113." + (i % 250)),
+                    LoginThrottleFilter.WINDOW);
+        }
+
+        assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
+    }
+
+    @Test
     void aSuccessfulLoginRecordsWhenItHappened() throws Exception {
         assertThat(users.findByEmail(EMAIL).orElseThrow().getLastLoginAt()).isNull();
 
