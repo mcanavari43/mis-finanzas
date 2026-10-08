@@ -259,6 +259,32 @@ class TransactionServiceTest {
         assertThat(breakdown.get(2).percentage()).isEqualByComparingTo("33.33");
     }
 
+    @Test
+    void edit_loadsTheTransactionByIdAndUserBeforeSaving() {
+        Transaction existing = new Transaction(USER, TransactionType.INCOME, new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Old", null);
+        when(transactionRepository.findByIdAndUserId(1L, USER)).thenReturn(Optional.of(existing));
+        when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        new TransactionService(transactionRepository, categoryNormalizer).edit(USER, 1L, new TransactionCommand(
+                new BigDecimal("12.00"), "EUR", LocalDate.of(2026, 6, 2), "New", null));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionRepository);
+        order.verify(transactionRepository).findByIdAndUserId(1L, USER);
+        order.verify(transactionRepository).save(existing);
+        org.mockito.Mockito.verifyNoMoreInteractions(transactionRepository);
+    }
+
+    @Test
+    void delete_goesOnlyThroughTheScopedDelete() {
+        when(transactionRepository.deleteByIdAndUserId(7L, USER)).thenReturn(1);
+
+        new TransactionService(transactionRepository, categoryNormalizer).delete(USER, 7L);
+
+        verify(transactionRepository).deleteByIdAndUserId(7L, USER);
+        org.mockito.Mockito.verifyNoMoreInteractions(transactionRepository);
+    }
+
     private record FakeCategoryTotal(Long categoryId, String categoryName,
                                       BigDecimal total) implements CategoryTotal {
         @Override

@@ -22,7 +22,11 @@ import java.util.Optional;
  */
 public interface TransactionRepository extends Repository<Transaction, Long> {
 
-    /** Inserts or updates; the owner was fixed when the entity was created or loaded scoped. */
+    /**
+     * Inserts or updates. This method has no userId: the entity must have been
+     * created with its owner or loaded through a userId-scoped lookup
+     * ({@link #findByIdAndUserId}) before it is saved, never fetched by a bare id.
+     */
     Transaction save(Transaction transaction);
 
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);

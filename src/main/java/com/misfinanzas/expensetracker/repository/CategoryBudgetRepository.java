@@ -18,8 +18,17 @@ import java.util.Optional;
  */
 public interface CategoryBudgetRepository extends Repository<CategoryBudget, Long> {
 
+    /**
+     * Inserts or updates. This method has no userId: the entity must have been
+     * created with its owner or loaded through {@link #findByIdAndUserId} before it is saved.
+     */
     CategoryBudget save(CategoryBudget budget);
 
+    /**
+     * Deletes the given entity. This method has no userId: only pass an entity
+     * that was loaded through {@link #findByIdAndUserId}, never one built from
+     * a request id.
+     */
     void delete(CategoryBudget budget);
 
     Optional<CategoryBudget> findByIdAndUserId(Long id, Long userId);

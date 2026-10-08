@@ -16,6 +16,11 @@ import java.util.Optional;
  */
 public interface CategoryRepository extends Repository<Category, Long> {
 
+    /**
+     * Inserts or updates. This method has no userId: the entity must have been
+     * created with its owner or loaded through a userId-scoped lookup
+     * ({@link #findByIdAndUserId}, {@link #findByUserIdAndNormalizedKey}) before it is saved.
+     */
     Category save(Category category);
 
     Optional<Category> findByIdAndUserId(Long id, Long userId);
