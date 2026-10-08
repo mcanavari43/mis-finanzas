@@ -48,3 +48,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  deploy-script:
+    name: VPS deploy script
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - name: shellcheck
+        run: shellcheck deploy/vps/deploy.sh deploy/vps/test-deploy.sh
+
+      - name: Validation, deploy and rollback tests
+        run: bash deploy/vps/test-deploy.sh
