@@ -29,6 +29,8 @@ exit 0
 EOF
 cat >"$WORK/bin/curl" <<'EOF'
 #!/usr/bin/env bash
+printf '%s
+' "${@: -1}" >>"$STUB_DIR/curl.urls"
 running="$(cat "$STUB_DIR/running" 2>/dev/null || true)"
 if [[ -n "$running" && " ${STUB_UNHEALTHY:-} " != *" $running "* ]]; then
   echo '{"status":"UP"}'
@@ -48,6 +50,12 @@ new_case() {
   mkdir -p "$CASE/app/deploy/demo" "$CASE/state" "$CASE/stub"
   : >"$CASE/app/deploy/demo/compose.yml"
   : >"$CASE/stub/docker.calls"
+}
+
+# with_prod_compose: also provide deploy/prod/compose.yml in the current case.
+with_prod_compose() {
+  mkdir -p "$CASE/app/deploy/prod"
+  : >"$CASE/app/deploy/prod/compose.yml"
 }
 
 # run_deploy <ssh command> <stdin> -> sets RC and OUT
@@ -139,6 +147,44 @@ check "  ... logs out at the end" bash -c "tail -n 1 '$CASE/stub/docker.calls' |
 check "  ... records the deployed tag" grep -qx "$GOOD_SHA" "$CASE/state/dev.tag"
 check "  ... never writes the token to the log" bash -c "! grep -q '$TOKEN_LINE' '$CASE/log/deploy.log'"
 check "  ... logs the run" grep -q "SUCCESS: dev is healthy on $GOOD_SHA" "$CASE/log/deploy.log"
+check "  ... health-checks the dev port 9200" grep -qx "http://127.0.0.1:9200/actuator/health" "$CASE/stub/curl.urls"
+
+# ---------- prod: the personal instance ----------
+new_case
+with_prod_compose
+run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "deploys prod once deploy/prod/compose.yml exists" rc_is 0
+check "  ... runs the prod compose file with IMAGE_TAG" grep -q "^compose -f $CASE/app/deploy/prod/compose.yml up -d --no-build --pull never|IMAGE_TAG=$GOOD_SHA" "$CASE/stub/docker.calls"
+check "  ... never touches the demo compose file" bash -c "! grep -q 'deploy/demo/compose.yml' '$CASE/stub/docker.calls'"
+check "  ... health-checks the prod port 9201" grep -qx "http://127.0.0.1:9201/actuator/health" "$CASE/stub/curl.urls"
+check "  ... records the tag under prod, not dev" bash -c "grep -qx '$GOOD_SHA' '$CASE/state/prod.tag' && [[ ! -e '$CASE/state/dev.tag' ]]"
+
+new_case
+with_prod_compose
+printf '%s
+' "$PREV_SHA" >"$CASE/state/prod.tag"
+printf '%s
+' "sha-2222222" >"$CASE/state/dev.tag"
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "rolls prod back to its own previous tag" rc_is 6
+check "  ... using the prod tag, not the dev one" grep -q "^compose -f $CASE/app/deploy/prod/compose.yml .*|IMAGE_TAG=$PREV_SHA" "$CASE/stub/docker.calls"
+check "  ... keeps the prod tag recorded" grep -qx "$PREV_SHA" "$CASE/state/prod.tag"
+
+# The Pipeline has no browser E2E for prod: this health wait is its only
+# check, so an unhealthy prod must always end in a non-zero exit.
+new_case
+with_prod_compose
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "fails an unhealthy first prod deploy (no rollback target)" rc_is 5
+check "  ... records no prod tag" bash -c "[[ ! -e '$CASE/state/prod.tag' ]]"
+
+new_case
+with_prod_compose
+printf '%s
+' "$PREV_SHA" >"$CASE/state/prod.tag"
+STUB_UNHEALTHY="$GOOD_SHA $PREV_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "fails when prod and its rollback are both unhealthy" rc_is 7
+check "  ... still logs out" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep -q '^logout ghcr.io'"
 
 # ---------- failed health check with a previous tag: roll back ----------
 new_case

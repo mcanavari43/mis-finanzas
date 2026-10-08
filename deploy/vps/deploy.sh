@@ -13,6 +13,9 @@
 #
 #   deploy <dev|prod> sha-<7..40 lowercase hex>
 #
+#   dev  -> deploy/demo/compose.yml, health on 127.0.0.1:9200 (public demo)
+#   prod -> deploy/prod/compose.yml, health on 127.0.0.1:9201 (personal instance)
+#
 # stdin carries two lines, never stored on disk outside a per-run temp dir:
 #   1. the GitHub username to log in to GHCR with (github.actor)
 #   2. the short-lived GITHUB_TOKEN of the workflow run (packages: read)
@@ -66,7 +69,7 @@ readonly COMPOSE_FILE="$APP_DIR/deploy/$COMPOSE_DIR/compose.yml"
 
 if [[ ! -f "$COMPOSE_FILE" ]]; then
   if [[ "$ENV_NAME" == "prod" ]]; then
-    die "refusing to deploy prod: $COMPOSE_FILE does not exist yet. The prod instance (127.0.0.1:9201) arrives with the multi-user work." 3
+    die "refusing to deploy prod: $COMPOSE_FILE does not exist yet. Pull main into $APP_DIR first (deploy/README.md, \"Personal instance (interim)\")." 3
   fi
   die "compose file not found: $COMPOSE_FILE" 3
 fi

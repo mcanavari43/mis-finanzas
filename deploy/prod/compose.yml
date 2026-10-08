@@ -1,0 +1,77 @@
+# Interim personal instance of Mis Finanzas: finanzas.omnigestion.app
+#
+# Single-user, no app login: the host nginx puts HTTP basic auth in front of
+# it (deploy/nginx/finanzas.omnigestion.app.conf). It runs until the
+# multi-user work replaces it; see deploy/README.md, "Personal instance
+# (interim)", including the data export to do BEFORE that upgrade.
+#
+# CI/CD: deploy/vps/deploy.sh runs, with IMAGE_TAG=sha-<shortsha>:
+#
+#   IMAGE_TAG=sha-abc1234 docker compose -f deploy/prod/compose.yml up -d --no-build --pull never
+#
+# Local-build fallback (no registry access needed):
+#
+#   IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+#
+# Host nginx terminates TLS and proxies to 127.0.0.1:9201.
+name: mis-finanzas-prod
+
+services:
+  app:
+    # Used only by `up --build` (the local fallback above).
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ghcr.io/mcanavari43/mis-finanzas:${IMAGE_TAG:-main}
+    container_name: mis-finanzas-prod
+    restart: unless-stopped
+    ports:
+      # Loopback only: reachable solely through the host nginx.
+      - "127.0.0.1:9201:8080"
+    # Receipt-reading keys (OPENROUTER_API_KEY, GEMINI_API_KEY,
+    # RECEIPT_EXTRACTOR_PROVIDER), one per line. Created by hand on the VPS
+    # with chmod 600; gitignored by the `.env` pattern. Never commit it.
+    env_file: ./.env
+    environment:
+      # DEFAULT profile on purpose: not `demo`, and not `prod`, which is
+      # reserved for the multi-user PostgreSQL profile coming with that work.
+      #
+      # Inside the container the app must listen on all interfaces so the
+      # published port works; the host side stays bound to 127.0.0.1 above.
+      SERVER_ADDRESS: 0.0.0.0
+      # Behind nginx (TLS): X-Forwarded-Proto/Host/Port drive redirects, the
+      # same-origin check and Secure cookies.
+      FORWARD_HEADERS_STRATEGY: framework
+      # Real data: an H2 file on the named volume below.
+      SPRING_DATASOURCE_URL: "jdbc:h2:file:/data/expenses"
+      TZ: Europe/Madrid
+      # Nightly online backup to /data/backups (03:30 Madrid, newest 14 kept).
+      APP_BACKUP_ENABLED: "true"
+      APP_BACKUP_DIR: /data/backups
+      APP_BACKUP_CRON: "0 30 3 * * *"
+      APP_BACKUP_ZONE: Europe/Madrid
+      APP_BACKUP_KEEP: "14"
+      APP_REPO_URL: ""
+    volumes:
+      # The only writable path besides /tmp; owned by the app user (uid 10001)
+      # because the image creates /data with that owner.
+      - finanzas-data:/data
+    # Runs as the image's non-root `app` user; the image HEALTHCHECK probes
+    # /actuator/health.
+    mem_limit: 768m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  finanzas-data:
+    name: mis-finanzas-prod-data

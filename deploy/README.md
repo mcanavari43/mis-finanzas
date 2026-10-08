@@ -1,8 +1,9 @@
 # Deploying the public demo
 
 Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
-fictitious data that resets every night. The future real (multi-user)
-instance is a separate deployment and is **not** covered here.
+fictitious data that resets every night. The interim personal instance on
+https://finanzas.omnigestion.app is in section 13; the future multi-user
+instance is not covered here.
 
 ## What you get
 
@@ -10,7 +11,7 @@ instance is a separate deployment and is **not** covered here.
 |---|---|
 | Container `mis-finanzas-demo` (profile `demo`, in-memory H2, no API keys) | `deploy/demo/compose.yml` |
 | Published port | `127.0.0.1:9200` (loopback only) |
-| Reserved port for the future real instance | `127.0.0.1:9201`, do not use it for anything else |
+| Port of the personal instance (section 13) | `127.0.0.1:9201`, do not use it for anything else |
 | nginx server block | `deploy/nginx/demo.finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-demo-ratelimit.conf` |
 
@@ -57,7 +58,7 @@ Set it again in every new shell session, or add the line to `~/.bashrc`.
 docker --version && docker compose version
 nginx -v
 certbot --version
-# Port 9200 (demo) must be free; 9201 stays reserved for the real instance.
+# Port 9200 (demo) must be free; 9201 belongs to the personal instance (section 13).
 sudo ss -ltnp | grep -E ':(9200|9201)\b' || echo "9200/9201 free"
 # conf.d must be included in the http block (true on stock Ubuntu nginx).
 grep -n 'conf.d/\*.conf' /etc/nginx/nginx.conf
@@ -552,8 +553,9 @@ settings → **Manage Actions access** and give the repository Read access.
 
 ### 12.9 Deploy to prod
 
-Only after the multi-user work adds `deploy/prod/compose.yml` (port 9201).
-Until then the VPS refuses with a clear message.
+Prod is the interim personal instance (section 13, port 9201). The VPS
+refuses prod with a clear message until its checkout contains
+`deploy/prod/compose.yml`.
 
 **From the Pipeline** (once the repo is public and `prod` has required
 reviewers): set the repository variable, then every push to `main` that
@@ -602,10 +604,201 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 - **E2E against a moving target.** E2E dev tests whatever the demo serves when
   it runs. If a newer run deploys in between, the older run tests the newer
   image.
+- **Personal-instance backups are neither offsite nor encrypted.** The
+  nightly H2 zips (13.7) sit on the VPS disk, next to the database, in
+  plain form. Copying them off the box is manual for now; encrypt any copy
+  that leaves the server (for example with `age` or `gpg`) and keep the key
+  outside the VPS.
 - **Logging.** `deploy.sh` writes to `/var/log/mis-finanzas-deploy/deploy.log`,
   which the deploy user owns and can therefore edit. Runs are not sent to
   syslog/journald, so there is no tamper-resistant audit trail yet, and the
   log has no rotation (add a logrotate rule if it grows).
+
+## 13. Personal instance (interim)
+
+A real, single-user instance for personal use on
+**https://finanzas.omnigestion.app**, until the multi-user work replaces it.
+The app has no login yet, so nginx puts **HTTP basic auth** in front of it.
+
+| Piece | Where |
+|---|---|
+| Container `mis-finanzas-prod` (DEFAULT profile, H2 file on a volume) | `deploy/prod/compose.yml` |
+| Published port | `127.0.0.1:9201` (loopback only) |
+| Data volume | `mis-finanzas-prod-data`, mounted at `/data` (`/data/expenses.mv.db`) |
+| Nightly backups | `/data/backups/expenses-<yyyyMMdd-HHmm>.zip`, 03:30 Madrid, newest 14 kept |
+| Receipt API keys | `deploy/prod/.env` on the VPS only (gitignored) |
+| nginx blocks for the existing certbot vhost | `deploy/nginx/finanzas.omnigestion.app.conf` |
+| nginx rate-limit zone (http context) | `deploy/nginx/finanzas-personal-ratelimit.conf` |
+
+The profile is the default one on purpose: not `demo`, and not `prod`, which
+is reserved for the multi-user PostgreSQL profile. Deploys over CI use the
+same forced command as the demo: `deploy prod sha-<shortsha>` (12.9).
+
+Run everything on the VPS as your sudo user, after this change is merged and
+pulled into `/opt/mis-finanzas` (12.1), and after reinstalling the deploy
+script (12.3).
+
+### 13.1 Basic-auth password file
+
+Generate the password with Bitwarden's generator, **at least 16 characters**
+(random, not a passphrase you reuse anywhere), and keep it there; type it
+only at the `htpasswd` prompt. `-B` stores a bcrypt hash. Basic auth is the
+only lock on real data until the multi-user login lands, so a short or reused
+password is not acceptable here.
+
+```bash
+sudo apt-get install -y apache2-utils
+sudo htpasswd -B -c /etc/nginx/.htpasswd-finanzas <user>
+sudo chown root:www-data /etc/nginx/.htpasswd-finanzas
+sudo chmod 640 /etc/nginx/.htpasswd-finanzas   # nginx (www-data) can read it, others cannot
+```
+
+### 13.2 Receipt API keys
+
+Create the file empty and owned by the deploy user (compose reads it as the
+user that runs `docker compose`), then fill it in an editor. Never paste the
+keys into a chat, an issue or a commit.
+
+```bash
+cd /opt/mis-finanzas
+sudo install -m 600 -o finanzas-deploy -g finanzas-deploy /dev/null deploy/prod/.env
+sudoedit deploy/prod/.env
+```
+
+Contents (all optional; without keys, uploads fall back to manual entry):
+
+```
+RECEIPT_EXTRACTOR_PROVIDER=openrouter
+OPENROUTER_API_KEY=...
+GEMINI_API_KEY=...
+```
+
+### 13.3 Start the container
+
+Either build on the VPS from the checkout:
+
+```bash
+cd /opt/mis-finanzas
+sudo -u finanzas-deploy env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+```
+
+or deploy an image the Pipeline already pushed (12.9):
+
+```bash
+gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-<shortsha>
+```
+
+Health (from the VPS, which bypasses basic auth):
+
+```bash
+curl -fsS http://127.0.0.1:9201/actuator/health                        # {"status":"UP"}
+docker inspect --format '{{.State.Health.Status}}' mis-finanzas-prod   # healthy
+```
+
+### 13.4 nginx
+
+```bash
+cd /opt/mis-finanzas
+sudo install -o root -g root -m 644 deploy/nginx/finanzas-personal-ratelimit.conf /etc/nginx/conf.d/
+sudo cp /etc/nginx/sites-available/finanzas /root/finanzas.vhost.bak
+sudoedit /etc/nginx/sites-available/finanzas
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+In the editor, inside the `listen 443 ssl` server block only: delete the old
+`location / { proxy_pass http://localhost:8095; ... }` and paste the lines
+between the BEGIN and END markers of
+`deploy/nginx/finanzas.omnigestion.app.conf`. Leave every certbot line alone.
+If `nginx -t` fails, restore the backup and reload.
+
+The pasted block sends this vhost's errors, including every failed
+basic-auth attempt, to `/var/log/nginx/finanzas.error.log`, and limits
+`location /` to 30 requests per minute per IP (burst 20; a cold page load
+needs at most 5).
+
+**fail2ban** bans an IP after repeated wrong passwords, using the stock
+`nginx-http-auth` filter on that log only. Install it if `fail2ban-client`
+is missing (`sudo apt-get install -y fail2ban`), then:
+
+```bash
+sudo tee /etc/fail2ban/jail.d/finanzas-basic-auth.local >/dev/null <<'EOF'
+# Interim personal instance: wrong basic-auth passwords on finanzas.omnigestion.app.
+[finanzas-basic-auth]
+enabled  = true
+filter   = nginx-http-auth
+# The stock filter (default mode) matches only unknown users and password
+# mismatches, never the credential-less first request every browser makes,
+# so normal visits are not counted.
+port     = http,https
+logpath  = /var/log/nginx/finanzas.error.log
+backend  = auto
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+# Repeat offenders are banned for longer each time, up to a week.
+bantime.increment = true
+bantime.maxtime   = 1w
+EOF
+sudo fail2ban-client -t                    # configuration OK
+sudo systemctl restart fail2ban
+sudo fail2ban-client status finanzas-basic-auth
+```
+
+Check it end to end: one wrong password from your phone (mobile data, not
+your home IP), then:
+
+```bash
+sudo fail2ban-regex /var/log/nginx/finanzas.error.log nginx-http-auth   # "Failures: ... matched"
+sudo fail2ban-client status finanzas-basic-auth                          # "Total failed: 1"
+sudo fail2ban-client set finanzas-basic-auth unbanip <ip>                # if you lock yourself out
+```
+
+### 13.5 Verify
+
+```bash
+U=https://finanzas.omnigestion.app
+curl -s -o /dev/null -w '%{http_code}\n' "$U/dashboard"                    # 401
+curl -s -o /dev/null -w '%{http_code}\n' -u <user> "$U/dashboard"          # 200 (prompts for the password)
+curl -s -o /dev/null -w '%{http_code}\n' "$U/manifest.webmanifest"         # 200 without credentials
+curl -s -o /dev/null -w '%{http_code}\n' "$U/icons/apple-touch-icon.png"   # 200 without credentials
+curl -sI "$U/dashboard" | grep -i -E 'strict-transport|content-security|x-content-type'
+```
+
+### 13.6 Install on the iPhone
+
+Safari → https://finanzas.omnigestion.app → enter the basic-auth user and
+password → Share → **Add to Home Screen**. The manifest and icons are public,
+so the install picks up the name and the icon.
+
+Known behaviour: the home-screen app keeps its own session, separate from
+Safari, and does not store basic-auth credentials permanently. Expect a
+password prompt on first launch and again whenever iOS has evicted the app
+from memory (after some time in the background, or a restart). This has not
+been tested on a device. The multi-user login (with remember-me) replaces
+basic auth later.
+
+### 13.7 Backups
+
+The app writes a consistent online backup every night (H2 `BACKUP TO`). The
+zips live on the same disk as the database and are not encrypted (12.11), so
+also copy them off the box and encrypt the copy, for example weekly from
+your PC:
+
+```bash
+ssh <you>@<VPS_HOST> 'sudo tar -C /var/lib/docker/volumes/mis-finanzas-prod-data/_data -cf - backups' > finanzas-backups-$(date +%Y%m%d).tar
+```
+
+Restore: stop the container, unzip `expenses.mv.db` from a backup into the
+volume (ownership `10001:10001`), start it again.
+
+### 13.8 Before the multi-user upgrade
+
+The multi-user work rewrites `V1__initial_schema.sql`, so its Flyway checksum
+changes and that image will refuse to start on this database. **Before**
+deploying any multi-user image here, export the H2 data with the S7 export
+runbook from the multi-user work (not in this repository yet), and take a
+fresh manual backup. Leave `PROD_PIPELINE_ENABLED` unset while this instance
+runs, so nothing deploys to it by accident.
 
 ## Notes
 
