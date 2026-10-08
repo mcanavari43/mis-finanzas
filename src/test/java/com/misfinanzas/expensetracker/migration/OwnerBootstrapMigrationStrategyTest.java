@@ -341,4 +341,20 @@ class OwnerBootstrapMigrationStrategyTest {
         assertThat(output.getAll()).contains("on@example.com").doesNotContain("secret-hash")
                 .doesNotContain("off@example.com");
     }
+
+    @Test
+    void aDisabledLowestIdAdminDoesNotOwnTheData() {
+        Db db = databaseAtV4WithData();
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('off@example.com', 'x', 'ADMIN', FALSE, NOW())");
+        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('on@example.com', 'x', 'ADMIN', TRUE, NOW())");
+
+        strategy("", "", false).migrate(db.flyway());
+
+        long enabledId = db.jdbc().queryForObject("SELECT id FROM users WHERE email = 'on@example.com'", Long.class);
+        assertThat(countOwnedBy(db, "transactions", enabledId)).isEqualTo(2);
+        assertThat(countOwnedBy(db, "categories", enabledId)).isEqualTo(2);
+        assertThat(countOwnedBy(db, "category_budgets", enabledId)).isEqualTo(1);
+    }
 }

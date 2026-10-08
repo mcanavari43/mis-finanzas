@@ -1,17 +1,17 @@
 -- Tenant ownership: every financial row belongs to one user, and the database
 -- (not only the application) rejects a row that points at another user's
--- category. Existing rows are handed to the owner, the first ADMIN, which the
+-- category. Existing rows are handed to the owner, the lowest-id ENABLED admin, which the
 -- OwnerBootstrapMigrationStrategy creates BEFORE this migration runs. When rows
--- exist but there is no admin, SET NOT NULL below fails loudly (the strategy
+-- exist but there is no enabled admin, SET NOT NULL below fails loudly (the strategy
 -- checks first, so the schema is never left half-migrated on H2).
 
 ALTER TABLE categories ADD COLUMN user_id BIGINT;
 ALTER TABLE transactions ADD COLUMN user_id BIGINT;
 ALTER TABLE category_budgets ADD COLUMN user_id BIGINT;
 
-UPDATE categories SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN') WHERE user_id IS NULL;
-UPDATE transactions SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN') WHERE user_id IS NULL;
-UPDATE category_budgets SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN') WHERE user_id IS NULL;
+UPDATE categories SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN' AND enabled = TRUE) WHERE user_id IS NULL;
+UPDATE transactions SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN' AND enabled = TRUE) WHERE user_id IS NULL;
+UPDATE category_budgets SET user_id = (SELECT MIN(id) FROM users WHERE role = 'ADMIN' AND enabled = TRUE) WHERE user_id IS NULL;
 
 ALTER TABLE categories ALTER COLUMN user_id SET NOT NULL;
 ALTER TABLE transactions ALTER COLUMN user_id SET NOT NULL;
