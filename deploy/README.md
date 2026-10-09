@@ -853,6 +853,39 @@ would lock everyone out together. Sessions, remember-me revocation and the
 throttle counters live in memory: single instance only, and they reset on
 restart (sessions do not survive a restart anyway).
 
+### 13.10 Master key for the users' AI keys (APP_MASTER_KEY)
+
+Each user can store their own receipt-reading API key (OpenRouter or Gemini)
+in the app's settings page. Those keys are encrypted with AES-256-GCM using a
+master key that lives only in the environment. **Outside the demo profile the
+app refuses to start without a valid `APP_MASTER_KEY`**, which includes this
+instance (default profile): add it to `deploy/prod/.env` **before** deploying
+any image that includes the AI settings, or the container exits at startup
+with a message pointing back to this section.
+
+Generate it once, on the VPS or your machine (it must be the base64 of
+exactly 32 random bytes):
+
+```bash
+openssl rand -base64 32
+```
+
+Store it in two places and nowhere else:
+
+1. `deploy/prod/.env` on the VPS (same file as 13.2, mode 600), as one line:
+   `APP_MASTER_KEY=<the generated value>`. Never paste it into a chat, an
+   issue or a commit.
+2. Bitwarden (a secure note), so a rebuilt VPS can be given the same key.
+
+Warning: **if the key is lost or changed, every stored AI key becomes
+unrecoverable.** Each user then has to enter their key again in the settings
+page (the app treats an undecryptable key as "no key", so uploads fall back to
+manual entry). Financial data (transactions, categories, budgets) and the
+accounts are not encrypted with this key and are unaffected. Do not rotate it
+casually, and keep it out of the backups of the data volume.
+
+The demo does not use it (it never stores a key).
+
 ## Notes
 
 - **Security posture.** Several measures limit what the public instance can
