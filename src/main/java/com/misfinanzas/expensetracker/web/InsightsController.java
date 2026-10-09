@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.InsightsService.MonthlyInsights;
 import com.misfinanzas.expensetracker.service.TransactionService;
@@ -38,14 +39,15 @@ public class InsightsController {
     }
 
     @GetMapping("/insights")
-    public String insights(@RequestParam(required = false) String period,
+    public String insights(@CurrentUserId long userId,
+                           @RequestParam(required = false) String period,
                            @RequestParam(required = false) String currency,
                            HttpServletRequest request, Locale locale, Model model) {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         YearMonth month = YearMonth.from(resolved.from());
-        List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
+        List<String> currencies = transactionService.currenciesInPeriod(userId, resolved.from(), resolved.to());
         String selectedCurrency = DashboardController.resolveCurrency(currency, currencies);
-        MonthlyInsights insights = insightsService.insights(month, selectedCurrency);
+        MonthlyInsights insights = insightsService.insights(userId, month, selectedCurrency);
         Tone tone = tonePreferenceResolver.resolve(request);
 
         model.addAttribute("currentPeriod", month.toString());

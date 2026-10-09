@@ -1,11 +1,9 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.support.TestUsers;
-import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
-import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.junit.jupiter.api.Test;
@@ -48,9 +46,6 @@ class ReceiptControllerTest {
 
     @MockBean
     private ReceiptExtractor receiptExtractor;
-
-    @MockBean
-    private CategoryRepository categoryRepository;
 
     @MockBean
     private TransactionService transactionService;
@@ -99,7 +94,7 @@ class ReceiptControllerTest {
 
     @Test
     void postUpload_prefillsConfirmForm_whenExtractionSucceeds() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
+        when(transactionService.categoryNames(1L)).thenReturn(List.of("Supermercado"));
         ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),
                 LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true);
         when(receiptExtractor.extract(any(), eq("image/jpeg"), eq(List.of("Supermercado")))).thenReturn(result);
@@ -115,7 +110,7 @@ class ReceiptControllerTest {
 
     @Test
     void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(transactionService.categoryNames(1L)).thenReturn(List.of());
         when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
 
@@ -137,7 +132,7 @@ class ReceiptControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
-        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
                 new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado")));
     }
 
@@ -167,7 +162,7 @@ class ReceiptControllerTest {
 
     @Test
     void postUpload_passesActualContentTypeToExtractor() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of());
+        when(transactionService.categoryNames(1L)).thenReturn(List.of());
         when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", "fake".getBytes());
 
@@ -196,11 +191,10 @@ class ReceiptControllerTest {
         when(brokenFile.getContentType()).thenReturn("image/jpeg");
         when(brokenFile.getBytes()).thenThrow(new IOException("disk read error"));
 
-        ReceiptController controller = new ReceiptController(receiptExtractor, categoryRepository,
-                transactionService);
+        ReceiptController controller = new ReceiptController(receiptExtractor, transactionService);
         org.springframework.ui.Model model = new org.springframework.ui.ExtendedModelMap();
 
-        String view = controller.upload(brokenFile, model);
+        String view = controller.upload(1L, brokenFile, model);
 
         org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
         org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
@@ -219,6 +213,30 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(transactionService, never()).save(any(), any());
+        verify(transactionService, never()).save(org.mockito.ArgumentMatchers.anyLong(), any(), any());
+    }
+
+    @Test
+    void postUpload_sendsOnlyTheCallersCategoriesToTheExtractor() throws Exception {
+        when(transactionService.categoryNames(2L)).thenReturn(List.of("Zapatos"));
+        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", "fake".getBytes());
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk());
+
+        verify(receiptExtractor).extract(any(), eq("image/png"), eq(List.of("Zapatos")));
+        verify(transactionService, never()).categoryNames(1L);
+    }
+
+    @Test
+    void postConfirm_savesUnderTheAuthenticatedUser() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(2)))
+                        .param("amount", "1.00").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Dia").param("category", "Zapatos"))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(2L), eq(TransactionType.EXPENSE), any());
+        verify(transactionService, never()).save(eq(1L), any(), any());
     }
 }

@@ -33,7 +33,8 @@ class CurrencyCaseMigrationTest {
                            ('INCOME', 1.00, ' gb', DATE '2026-06-03', 'C', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                     """);
 
-            Flyway.configure().dataSource(URL, "sa", "").load().migrate();
+            // Up to V4 only: the tenant-ownership migration (V5) needs an owner, which this V2 test has none of.
+            Flyway.configure().dataSource(URL, "sa", "").target("4").load().migrate();
 
             List<String> currencies = new ArrayList<>();
             try (ResultSet rs = statement.executeQuery("SELECT currency FROM transactions ORDER BY id")) {

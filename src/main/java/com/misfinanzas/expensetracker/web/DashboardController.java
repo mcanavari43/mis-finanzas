@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -61,20 +62,21 @@ public class DashboardController {
     }
 
     @GetMapping("/dashboard")
-    public String dashboard(@RequestParam(required = false) String period,
+    public String dashboard(@CurrentUserId long userId,
+                            @RequestParam(required = false) String period,
                             @RequestParam(required = false) String currency,
                             HttpServletRequest request, Locale locale, Model model) {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
-        List<String> currencies = transactionService.currenciesInPeriod(resolved.from(), resolved.to());
+        List<String> currencies = transactionService.currenciesInPeriod(userId, resolved.from(), resolved.to());
         String selectedCurrency = resolveCurrency(currency, currencies);
         log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", LogSanitizer.clean(period),
                 LogSanitizer.clean(currency),
                 resolved.from(), resolved.to(), selectedCurrency);
         List<TransactionService.CategoryBreakdown> breakdown =
-                transactionService.categoryBreakdown(resolved.from(), resolved.to(), selectedCurrency);
+                transactionService.categoryBreakdown(userId, resolved.from(), resolved.to(), selectedCurrency);
 
-        BigDecimal incomeTotal = transactionService.incomeTotal(resolved.from(), resolved.to(), selectedCurrency);
-        BigDecimal expenseTotal = transactionService.expenseTotal(resolved.from(), resolved.to(), selectedCurrency);
+        BigDecimal incomeTotal = transactionService.incomeTotal(userId, resolved.from(), resolved.to(), selectedCurrency);
+        BigDecimal expenseTotal = transactionService.expenseTotal(userId, resolved.from(), resolved.to(), selectedCurrency);
         YearMonth month = YearMonth.from(resolved.from());
 
         model.addAttribute("period", period);
@@ -89,7 +91,7 @@ public class DashboardController {
         model.addAttribute("balance", balance(incomeTotal, expenseTotal));
         model.addAttribute("breakdown", breakdown);
         model.addAttribute("breakdownJson", toJson(breakdown));
-        model.addAttribute("insightSummary", insightSummary(month, selectedCurrency, currencies, request, locale));
+        model.addAttribute("insightSummary", insightSummary(userId, month, selectedCurrency, currencies, request, locale));
         return "dashboard";
     }
 
@@ -122,12 +124,12 @@ public class DashboardController {
     }
 
     /** The month's first insight highlight in the chosen tone, or null when there is none. */
-    private String insightSummary(YearMonth month, String currency, List<String> currencies,
+    private String insightSummary(long userId, YearMonth month, String currency, List<String> currencies,
                                   HttpServletRequest request, Locale locale) {
         if (currencies.isEmpty()) {
             return null;
         }
-        InsightsService.MonthlyInsights insights = insightsService.insights(month, currency);
+        InsightsService.MonthlyInsights insights = insightsService.insights(userId, month, currency);
         if (insights == null || insights.highlights().isEmpty()) {
             return null;
         }

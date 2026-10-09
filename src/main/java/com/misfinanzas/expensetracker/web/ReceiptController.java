@@ -1,10 +1,9 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
-import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.validation.Valid;
@@ -35,13 +34,10 @@ public class ReceiptController {
     private static final Logger log = LoggerFactory.getLogger(ReceiptController.class);
 
     private final ReceiptExtractor receiptExtractor;
-    private final CategoryRepository categoryRepository;
     private final TransactionService transactionService;
 
-    public ReceiptController(ReceiptExtractor receiptExtractor, CategoryRepository categoryRepository,
-                              TransactionService transactionService) {
+    public ReceiptController(ReceiptExtractor receiptExtractor, TransactionService transactionService) {
         this.receiptExtractor = receiptExtractor;
-        this.categoryRepository = categoryRepository;
         this.transactionService = transactionService;
     }
 
@@ -51,7 +47,7 @@ public class ReceiptController {
     }
 
     @PostMapping("/upload")
-    public String upload(@RequestParam("photo") MultipartFile photo, Model model) {
+    public String upload(@CurrentUserId long userId, @RequestParam("photo") MultipartFile photo, Model model) {
         if (receiptExtractor.isDisabled()) {
             // Scanning is off (e.g. the public demo): go straight to manual entry.
             return "redirect:/transactions/new?type=EXPENSE";
@@ -71,9 +67,7 @@ public class ReceiptController {
             return renderUnreadableFallback(model);
         }
 
-        List<String> knownCategories = categoryRepository.findAll().stream()
-                .map(Category::getDisplayName)
-                .toList();
+        List<String> knownCategories = transactionService.categoryNames(userId);
         ExtractionResult result = receiptExtractor.extract(bytes, photo.getContentType(), knownCategories);
 
         model.addAttribute("form", toForm(result));
@@ -99,15 +93,15 @@ public class ReceiptController {
     }
 
     @PostMapping("/confirm")
-    public String confirm(@Valid @ModelAttribute("form") TransactionForm form, BindingResult bindingResult,
-                           Model model) {
+    public String confirm(@CurrentUserId long userId, @Valid @ModelAttribute("form") TransactionForm form,
+                          BindingResult bindingResult, Model model) {
         FormValidation.requireCategoryForExpense(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected receipt confirmation due to validation errors: {}", bindingResult.getFieldErrors());
             model.addAttribute("formAction", "/confirm");
             return "confirm";
         }
-        transactionService.save(TransactionType.EXPENSE, toCommand(form));
+        transactionService.save(userId, TransactionType.EXPENSE, toCommand(form));
         log.info("Receipt confirmed and saved as expense: concept={}", LogSanitizer.clean(form.getConcept()));
         return "redirect:/dashboard";
     }

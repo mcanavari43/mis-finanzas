@@ -17,32 +17,43 @@ import jakarta.persistence.UniqueConstraint;
  * (e.g. "Super" and "Supermercado"). Normalization logic itself lives
  * in the service layer (CategoryNormalizer, later phase); this entity
  * only stores and enforces uniqueness on the resulting key.
+ *
+ * <p>Categories belong to one user and are unique per user: two users may
+ * both have "Supermercado".
  */
 @Entity
-@Table(name = "categories", uniqueConstraints = @UniqueConstraint(columnNames = "normalized_key"))
+@Table(name = "categories", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "normalized_key"}))
 public class Category {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private Long userId;
+
     @Column(nullable = false)
     private String displayName;
 
-    @Column(name = "normalized_key", nullable = false, unique = true)
+    @Column(name = "normalized_key", nullable = false)
     private String normalizedKey;
 
     protected Category() {
         // JPA
     }
 
-    public Category(String displayName, String normalizedKey) {
+    public Category(Long userId, String displayName, String normalizedKey) {
+        this.userId = userId;
         this.displayName = displayName;
         this.normalizedKey = normalizedKey;
     }
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public String getDisplayName() {

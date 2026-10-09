@@ -1,5 +1,8 @@
 package com.misfinanzas.expensetracker.integration;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.misfinanzas.expensetracker.support.Owners;
+import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
@@ -57,25 +60,35 @@ class InsightsPageIntegrationTest {
     private ReceiptExtractor receiptExtractor;
 
     private void expense(LocalDate date, String amount, String concept, Category category) {
-        transactionRepository.save(new Transaction(TransactionType.EXPENSE, new BigDecimal(amount), "EUR", date,
+        transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal(amount), "EUR", date,
                 concept, category));
+    }
+
+    @Autowired
+    private UserRepository userRepository;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "owner@example.com");
     }
 
     @Test
     void insightsPage_showsHighlightsCutBacksAndBudgetStatesWithTextLabels() throws Exception {
-        Category restaurants = categoryRepository.save(new Category("Restaurantes", "restaurantes"));
-        Category food = categoryRepository.save(new Category("Supermercado", "supermercado"));
+        Category restaurants = categoryRepository.save(new Category(userId, "Restaurantes", "restaurantes"));
+        Category food = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
         expense(LocalDate.of(2026, 5, 10), "100.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 10), "180.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 12), "450.00", "Mercadona", food);
-        budgetRepository.save(new CategoryBudget(food, "EUR", new BigDecimal("400.00")));
-        budgetRepository.save(new CategoryBudget(restaurants, "EUR", new BigDecimal("200.00")));
+        budgetRepository.save(new CategoryBudget(userId, food, "EUR", new BigDecimal("400.00")));
+        budgetRepository.save(new CategoryBudget(userId, restaurants, "EUR", new BigDecimal("200.00")));
 
         Message aboveAverage = new Message(Message.ABOVE_AVERAGE, "Restaurantes", "Restaurantes", 80);
         Message overBudget = new Message(Message.OVER_BUDGET, "Supermercado", "Supermercado", 113,
                 new BigDecimal("400.00"), "EUR", new BigDecimal("50.00"));
 
-        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", "EUR"))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString("Análisis del mes"),
@@ -93,7 +106,7 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(normal(aboveAverage)).contains("Restaurantes", "80%");
         org.assertj.core.api.Assertions.assertThat(normal(overBudget)).contains("Supermercado");
 
-        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(userId))).param("period", "2026-06"))
                 .andExpect(content().string(allOf(
                         containsString("href=\"/insights?period=2026-06&amp;currency=EUR\""),
                         containsString(html(normal(aboveAverage))))));
@@ -101,7 +114,7 @@ class InsightsPageIntegrationTest {
 
     @Test
     void angryTone_rendersTheAngryVariantOnInsightsAndDashboard() throws Exception {
-        Category restaurants = categoryRepository.save(new Category("Restaurantes", "restaurantes"));
+        Category restaurants = categoryRepository.save(new Category(userId, "Restaurantes", "restaurantes"));
         expense(LocalDate.of(2026, 5, 10), "100.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 10), "180.00", "VIPS", restaurants);
         Message aboveAverage = new Message(Message.ABOVE_AVERAGE, "Restaurantes", "Restaurantes", 80);
@@ -114,12 +127,12 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(angry).isNotEqualTo(normal(aboveAverage)).contains("80%");
 
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("tone", "angry");
-        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", "EUR").cookie(cookie))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR").cookie(cookie))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString(html(angry)),
                         containsString("aria-pressed=\"true\">&#x1F92C;"))));
-        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06").cookie(cookie))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(userId))).param("period", "2026-06").cookie(cookie))
                 .andExpect(content().string(containsString(html(angry))));
     }
 
@@ -144,7 +157,7 @@ class InsightsPageIntegrationTest {
 
     @Test
     void insightsPage_rendersEmptyMonthWithoutErrors() throws Exception {
-        mockMvc.perform(get("/insights").with(user(TestUsers.principal(1))).param("period", "1999-01"))
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "1999-01"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("No hay presupuestos en EUR.")));
     }
