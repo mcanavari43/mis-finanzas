@@ -75,4 +75,26 @@ class UserRepositoryTest {
     void persistentLoginsTableExistsForRememberMe() {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM persistent_logins", Integer.class)).isZero();
     }
+
+    @Test
+    void toneDefaultsToNormal_andIsUpdatedForThatUserOnly() {
+        long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+        long bob = users.saveAndFlush(new User("bob@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+        assertThat(users.findToneById(ana)).contains("normal");
+
+        assertThat(users.updateTone(ana, "angry")).isEqualTo(1);
+
+        assertThat(users.findToneById(ana)).contains("angry");
+        assertThat(users.findToneById(bob)).contains("normal");
+        assertThat(users.findToneById(987_654L)).isEmpty();
+    }
+
+    @Test
+    void anUnknownToneIsRejectedByTheCheckConstraint() {
+        long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+
+        assertThatThrownBy(() -> users.updateTone(ana, "furious"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_tone");
+    }
 }

@@ -126,13 +126,14 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(angryKey).matches("insight\\.aboveAverage\\.angry\\.[1-8]");
         org.assertj.core.api.Assertions.assertThat(angry).isNotEqualTo(normal(aboveAverage)).contains("80%");
 
-        jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("tone", "angry");
-        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR").cookie(cookie))
+        // The signed-in user's tone comes from users.tone (the cookie only serves the demo and anonymous cases).
+        userRepository.updateTone(userId, "angry");
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(
                         containsString(html(angry)),
                         containsString("aria-pressed=\"true\">&#x1F92C;"))));
-        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(userId))).param("period", "2026-06").cookie(cookie))
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(userId))).param("period", "2026-06"))
                 .andExpect(content().string(containsString(html(angry))));
     }
 
