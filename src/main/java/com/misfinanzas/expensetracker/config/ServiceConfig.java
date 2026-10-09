@@ -3,6 +3,9 @@ package com.misfinanzas.expensetracker.config;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
+import com.misfinanzas.expensetracker.security.SecretCipher;
+import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
@@ -10,6 +13,7 @@ import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 import java.time.Clock;
 import java.util.Arrays;
@@ -61,5 +65,13 @@ public class ServiceConfig {
     public TransactionService transactionService(TransactionRepository transactionRepository,
                                                   CategoryNormalizer categoryNormalizer) {
         return new TransactionService(transactionRepository, categoryNormalizer);
+    }
+
+    /** Per-user AI keys. No cipher exists in the demo profile, so neither does this service. */
+    @Bean
+    @Profile("!demo")
+    public AiSettingsService aiSettingsService(UserAiSettingsRepository repository, SecretCipher cipher,
+                                               Clock clock) {
+        return new AiSettingsService(repository, cipher, clock);
     }
 }

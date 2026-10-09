@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{settings.heading}">Settings</h1>
+
+    <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}}">Saved.</p>
+
+    <form class="card form" th:action="@{/settings/ai}" method="post" th:object="${form}" novalidate
+          autocomplete="off">
+        <h2 class="card-title" th:text="#{settings.ai.heading}">Receipt reading</h2>
+        <p class="muted" th:text="#{settings.ai.intro}">Pick a provider and paste your API key.</p>
+        <p class="muted" th:if="${maskedKey == null}" th:text="#{settings.ai.noKey}">No key saved.</p>
+        <p th:if="${maskedKey != null}">
+            <span th:text="#{settings.ai.current}">Saved key:</span>
+            <code th:text="${maskedKey}">&bull;&bull;&bull;&bull;1234</code>
+        </p>
+        <div class="field" th:classappend="${#fields.hasErrors('provider')} ? 'has-error'">
+            <label class="field-label" for="provider" th:text="#{settings.ai.provider}">Provider</label>
+            <select id="provider" class="input" th:field="*{provider}">
+                <option th:each="p : ${providers}" th:value="${p.name()}"
+                        th:text="#{'settings.ai.provider.' + ${p.name()}}">OpenRouter</option>
+            </select>
+            <span class="fieldError" th:if="${#fields.hasErrors('provider')}" th:text="#{settings.ai.providerRequired}">
+                Error</span>
+        </div>
+        <div class="field" th:classappend="${#fields.hasErrors('apiKey')} ? 'has-error'">
+            <label class="field-label" for="apiKey" th:text="#{settings.ai.key}">API key</label>
+            <!-- Write-only: no value attribute, ever. A blank field keeps the saved key. -->
+            <input id="apiKey" class="input" type="password" name="apiKey" autocomplete="new-password"
+                   autocapitalize="off" spellcheck="false" maxlength="256"/>
+            <span class="muted" th:if="${maskedKey != null}" th:text="#{settings.ai.keepHint}">
+                Leave empty to keep the saved key.</span>
+            <span class="fieldError" th:if="${#fields.hasErrors('apiKey')}" th:errors="*{apiKey}">Error</span>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{settings.ai.save}">Save</button>
+        </div>
+    </form>
+
+    <form class="card form" th:if="${maskedKey != null}" th:action="@{/settings/ai/delete}" method="post"
+          th:attr="data-confirm=#{settings.ai.removeConfirm}">
+        <button class="button button-danger-ghost" type="submit" th:text="#{settings.ai.remove}">Remove key</button>
+    </form>
+</main>
+</body>
+</html>

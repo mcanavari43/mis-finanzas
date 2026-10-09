@@ -75,6 +75,9 @@ class DemoProfileIntegrationTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private org.springframework.context.ApplicationContext applicationContext;
+
+    @Autowired
     private ReceiptExtractor receiptExtractor;
 
     @Autowired
@@ -218,6 +221,21 @@ class DemoProfileIntegrationTest {
             "/reset"})
     void theAccountRoutesDoNotExistInTheDemo(String path) throws Exception {
         mockMvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/settings/ai", "/settings/ai/delete"})
+    void theAiSettingsWritesDoNotExistInTheDemo(String path) throws Exception {
+        mockMvc.perform(post(path).with(csrf()).param("provider", "GEMINI").param("apiKey", "abcdefgh12345678"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theDemoHasNoCipherBeanAndNeedsNoMasterKey() {
+        assertThat(applicationContext.getBeanNamesForType(com.misfinanzas.expensetracker.security.SecretCipher.class))
+                .isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.AiSettingsService.class)).isEmpty();
     }
 
     @Test

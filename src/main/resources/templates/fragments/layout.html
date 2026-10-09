@@ -47,6 +47,8 @@
                th:classappend="${#locale.language == 'it'} ? 'is-active'"
                th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
         </nav>
+        <a class="button button-ghost" th:href="@{/settings}" th:unless="${demoMode}"
+           sec:authorize="isAuthenticated()" th:text="#{nav.settings}">Settings</a>
         <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->
         <form class="logout-form" th:action="@{/logout}" method="post" th:unless="${demoMode}"
               sec:authorize="isAuthenticated()">
