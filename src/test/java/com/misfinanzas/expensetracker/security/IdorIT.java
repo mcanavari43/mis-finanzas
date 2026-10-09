@@ -106,6 +106,9 @@ class IdorIT {
             probe("link a budget to B's category by id", HttpMethod.POST,
                     "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"));
 
+    /** Routes with a path variable that is not a resource id (a language code), so nothing to attack by id. */
+    static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}");
+
     static Stream<Probe> idRouteProbes() {
         return PROBES.stream();
     }
@@ -283,6 +286,7 @@ class IdorIT {
     @Test
     void everyControllerRouteWithAnIdPathVariableIsAttackedByThisSuite() {
         Set<String> routes = new TreeSet<>();
+        Set<String> allowListed = new TreeSet<>();
         for (Map.Entry<RequestMappingInfo, HandlerMethod> entry : handlerMapping.getHandlerMethods().entrySet()) {
             if (!entry.getValue().getBeanType().getPackageName().startsWith("com.misfinanzas")) {
                 continue;
@@ -291,7 +295,9 @@ class IdorIT {
             Set<org.springframework.web.bind.annotation.RequestMethod> methods = entry.getKey()
                     .getMethodsCondition().getMethods();
             for (String pattern : patterns) {
-                if (hasIdVariable(pattern)) {
+                if (NON_RESOURCE_ROUTES.contains(pattern)) {
+                    allowListed.add(pattern);
+                } else if (hasPathVariable(pattern)) {
                     assertThat(methods).as("route %s must declare its HTTP method", pattern).isNotEmpty();
                     methods.forEach(method -> routes.add(method + " " + pattern));
                 }
@@ -300,22 +306,25 @@ class IdorIT {
         Set<String> covered = new TreeSet<>();
         PROBES.forEach(probe -> covered.add(probe.routeKey()));
 
-        assertThat(routes).as("routes with an {id}, found through RequestMappingHandlerMapping").isNotEmpty();
+        assertThat(routes).as("routes with a path variable, found through RequestMappingHandlerMapping").isNotEmpty();
+        assertThat(allowListed).as("the allow-list must not name routes that are gone")
+                .isEqualTo(new TreeSet<>(NON_RESOURCE_ROUTES));
         assertThat(covered)
-                .as("every {id} route must be in IdorIT.PROBES, and PROBES must not name routes that are gone")
+                .as("every route with a path variable must be in IdorIT.PROBES (or NON_RESOURCE_ROUTES), and PROBES must not name routes that are gone")
                 .isEqualTo(routes);
     }
 
     @Test
-    void theGuardRecognisesIdVariablesByName() {
-        assertThat(hasIdVariable("/transactions/{id}/edit")).isTrue();
-        assertThat(hasIdVariable("/things/{thingId}")).isTrue();
-        assertThat(hasIdVariable("/locale/{lang}")).isFalse();
-        assertThat(hasIdVariable("/transactions/new")).isFalse();
+    void theGuardRecognisesAnyPathVariable() {
+        assertThat(hasPathVariable("/transactions/{id}/edit")).isTrue();
+        assertThat(hasPathVariable("/things/{thingId}")).isTrue();
+        assertThat(hasPathVariable("/x/{uuid}")).isTrue();
+        assertThat(hasPathVariable("/x/{ref:[a-z]+}")).isTrue();
+        assertThat(hasPathVariable("/transactions/new")).isFalse();
     }
 
-    private static boolean hasIdVariable(String pattern) {
-        return java.util.regex.Pattern.compile("\\{(?:id|\\w+Id)(?::[^}]*)?}").matcher(pattern).find();
+    private static boolean hasPathVariable(String pattern) {
+        return pattern.contains("{");
     }
 
     // ---- helpers --------------------------------------------------------------------------
