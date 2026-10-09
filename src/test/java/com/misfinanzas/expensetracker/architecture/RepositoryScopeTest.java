@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -39,8 +40,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class RepositoryScopeTest {
 
-    private static final List<Class<?>> FINANCIAL_REPOSITORIES =
-            List.of(TransactionRepository.class, CategoryRepository.class, CategoryBudgetRepository.class);
+    private static final List<Class<?>> TENANT_REPOSITORIES =
+            List.of(TransactionRepository.class, CategoryRepository.class, CategoryBudgetRepository.class,
+                    UserAiSettingsRepository.class);
     private static final Set<String> OWNED_BY_THE_ENTITY = Set.of("save", "delete");
     private static final Pattern WHERE_USER = Pattern.compile("\\buserId\\s*=\\s*:userId\\b");
 
@@ -79,7 +81,7 @@ class RepositoryScopeTest {
 
     @Test
     void financialRepositoriesExtendTheBareRepositoryAndInheritNothingUnscoped() {
-        for (Class<?> repository : FINANCIAL_REPOSITORIES) {
+        for (Class<?> repository : TENANT_REPOSITORIES) {
             assertThat(Repository.class).as(repository.getSimpleName()).isAssignableFrom(repository);
             assertThat(CrudRepository.class.isAssignableFrom(repository)).as(repository.getSimpleName() + " is CRUD")
                     .isFalse();
@@ -89,7 +91,7 @@ class RepositoryScopeTest {
 
     @Test
     void everyQueryMethodOfTheFinancialRepositoriesReallyFiltersByUser() {
-        for (Class<?> repository : FINANCIAL_REPOSITORIES) {
+        for (Class<?> repository : TENANT_REPOSITORIES) {
             assertThat(repository.getMethods()).as(repository.getSimpleName() + " has methods").isNotEmpty();
             assertThat(violations(repository)).as(repository.getSimpleName()).isEmpty();
         }
