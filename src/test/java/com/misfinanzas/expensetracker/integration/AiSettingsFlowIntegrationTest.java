@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:AiSettingsFlowIntegrationTest;DB_CLOSE_DELAY=-1",
         "logging.level.com.misfinanzas=TRACE",
-        "logging.level.org.springframework.web=DEBUG",
+        "logging.level.org.springframework.web=TRACE",
         "logging.level.org.springframework.security=DEBUG",
         "logging.level.org.hibernate.SQL=DEBUG",
         "logging.level.org.hibernate.orm.jdbc.bind=TRACE"})
@@ -129,7 +129,7 @@ class AiSettingsFlowIntegrationTest {
     @Test
     void replacingTheKeyKeepsASingleRow() throws Exception {
         saveKey(ana, "GEMINI", KEY);
-        saveKey(ana, "OPENROUTER", "or-ANOTHERKEY-4321");
+        saveKey(ana, "OPENROUTER", "or-ANOTHERKEY-ABCDEF-4321");
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_ai_settings WHERE user_id = ?", Integer.class,
                 ana)).isEqualTo(1);

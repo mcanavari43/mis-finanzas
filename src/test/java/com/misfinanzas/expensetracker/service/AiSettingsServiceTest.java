@@ -91,15 +91,15 @@ class AiSettingsServiceTest {
         UserAiSettings current = existing(5L, AiProvider.OPENROUTER, KEY);
         when(repository.findByUserId(5L)).thenReturn(Optional.of(current));
 
-        service.save(5L, AiProvider.GEMINI, "AIzaSyNEWKEY-0000");
+        service.save(5L, AiProvider.GEMINI, "AIzaSyNEWKEY-0000-ABCDEF");
 
         UserAiSettings row = savedRow();
         assertThat(row).isSameAs(current);
         assertThat(row.getProvider()).isEqualTo(AiProvider.GEMINI);
-        assertThat(row.getKeyHint()).isEqualTo("0000");
+        assertThat(row.getKeyHint()).isEqualTo("CDEF");
         assertThat(row.getUpdatedAt()).isEqualTo(NOW);
         assertThat(cipher.decrypt(row.getApiKeyCiphertext(), 5L, AiProvider.GEMINI).reveal())
-                .isEqualTo("AIzaSyNEWKEY-0000");
+                .isEqualTo("AIzaSyNEWKEY-0000-ABCDEF");
     }
 
     @Test
@@ -138,7 +138,7 @@ class AiSettingsServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"short", "has space inside-0123", "tab\tinside-01234", "ñandu-key-0123456", "x"})
+    @ValueSource(strings = {"short", "has space inside-0123456789", "tab\tinside-0123456789012", "\u00f1andu-key-0123456789012", "x", "nineteen-chars-1234"})
     void malformedKeysAreRejectedWithoutEchoingThem(String bad) {
         when(repository.findByUserId(5L)).thenReturn(Optional.empty());
 
@@ -148,6 +148,15 @@ class AiSettingsServiceTest {
                     assertThat(String.valueOf(e.getMessage())).doesNotContain(bad.trim());
                 });
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void aKeyOfExactlyTwentyCharactersIsTheShortestAccepted() {
+        when(repository.findByUserId(5L)).thenReturn(Optional.empty());
+
+        service.save(5L, AiProvider.GEMINI, "k".repeat(19) + "Z");
+
+        assertThat(savedRow().getKeyHint()).isEqualTo("kkkZ");
     }
 
     @Test

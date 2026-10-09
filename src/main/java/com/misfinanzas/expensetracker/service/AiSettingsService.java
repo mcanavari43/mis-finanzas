@@ -20,7 +20,8 @@ public class AiSettingsService {
 
     private static final Logger log = LoggerFactory.getLogger(AiSettingsService.class);
 
-    static final int MIN_KEY_LENGTH = 8;
+    /** Real provider keys are 39+ characters; 20+ keeps the 4-character hint a small fraction of the key. */
+    static final int MIN_KEY_LENGTH = 20;
     static final int MAX_KEY_LENGTH = 256;
     private static final int HINT_LENGTH = 4;
 
