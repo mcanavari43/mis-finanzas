@@ -28,8 +28,10 @@ services:
     ports:
       # Loopback only: reachable solely through the host nginx.
       - "127.0.0.1:9201:8080"
-    # Receipt-reading keys (OPENROUTER_API_KEY, GEMINI_API_KEY,
-    # RECEIPT_EXTRACTOR_PROVIDER), one per line. Created by hand on the VPS
+    # APP_MASTER_KEY (required: the app refuses to start without it; see
+    # deploy/README.md 13.10), the owner account (APP_ADMIN_EMAIL,
+    # APP_ADMIN_PASSWORD) and the receipt-reading keys (OPENROUTER_API_KEY,
+    # GEMINI_API_KEY, RECEIPT_EXTRACTOR_PROVIDER), one per line. Created by hand on the VPS
     # with chmod 600; gitignored by the `.env` pattern. Never commit it.
     env_file: ./.env
     environment:
