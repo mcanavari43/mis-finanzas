@@ -45,6 +45,10 @@ public class User {
 
     private Instant lastLoginAt;
 
+    /** The insights tone ({@code passive}, {@code normal}, {@code angry}); changed only through the repository. */
+    @Column(nullable = false, insertable = false, updatable = false, length = 16)
+    private String tone = "normal";
+
     protected User() {
         // JPA
     }
@@ -82,6 +86,10 @@ public class User {
 
     public Instant getLastLoginAt() {
         return lastLoginAt;
+    }
+
+    public String getTone() {
+        return tone;
     }
 
     @Override
