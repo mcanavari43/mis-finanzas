@@ -39,6 +39,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.misfinanzas.expensetracker.web.Tone;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
@@ -48,6 +50,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -190,6 +194,20 @@ class DemoProfileIntegrationTest {
     private List<Transaction> allDemoTransactions(long demoId) {
         return transactionRepository.findByUserIdAndDateBetweenOrderByDateDescIdDesc(demoId,
                 LocalDate.of(2000, 1, 1), LocalDate.of(2100, 1, 1));
+    }
+
+    @Test
+    void theToneStaysInTheVisitorsCookie_becauseEveryVisitorSharesTheDemoUser() throws Exception {
+        mockMvc.perform(post("/tone").with(csrf()).param("tone", "angry").param("returnTo", "/insights"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Set-Cookie", containsString("tone=angry")));
+
+        // A visitor without the cookie is not affected by the other visitor's choice.
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("tone", Tone.NORMAL));
+        mockMvc.perform(get("/dashboard").cookie(new jakarta.servlet.http.Cookie("tone", "passive")))
+                .andExpect(model().attribute("tone", Tone.PASSIVE));
     }
 
     @Test

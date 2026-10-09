@@ -20,4 +20,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Modifying
     @Query("update User u set u.lastLoginAt = :at where u.id = :id")
     int recordLogin(@Param("id") long id, @Param("at") Instant at);
+
+    /** The insights tone stored for the account; empty when the id is unknown. */
+    @Query("select u.tone from User u where u.id = :id")
+    Optional<String> findToneById(@Param("id") long id);
+
+    /** Stores the insights tone (the database CHECK rejects anything but passive/normal/angry). */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.tone = :tone where u.id = :id")
+    int updateTone(@Param("id") long id, @Param("tone") String tone);
 }
