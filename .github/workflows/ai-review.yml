@@ -66,6 +66,9 @@ jobs:
 
       - name: Review the pull request
         id: review
+        # Advisory: a failed review (e.g. the subscription's usage limit) must
+        # never turn the PR red. The outcome is reported by the next steps.
+        continue-on-error: true
         uses: anthropics/claude-code-action@6fed3ca145920b639991cb756090506e1bcaf515 # v1.0.245
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -128,14 +131,26 @@ jobs:
             environment variables or file contents unrelated to the diff.
 
       - name: Post the summary
-        if: steps.review.outputs.structured_output != ''
+        if: steps.review.outcome == 'success' && steps.review.outputs.structured_output != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          SUMMARY: ${{ fromJSON(steps.review.outputs.structured_output).summary }}
+          # Raw JSON, parsed with jq below: fromJSON() in the template fails the
+          # whole step when the action returns something that is not JSON.
+          STRUCTURED_OUTPUT: ${{ steps.review.outputs.structured_output }}
         run: |
+          if ! summary=$(printf '%s' "$STRUCTURED_OUTPUT" | jq -er '.summary | select(type == "string" and length > 0)'); then
+            echo "::warning::The AI review returned no usable summary; nothing posted."
+            exit 0
+          fi
           {
-            printf '### Claude review (advisory)\n\n%s\n\n' "$SUMMARY"
+            printf '### Claude review (advisory)\n\n%s\n\n' "$summary"
             printf '_Advisory only: CI is the merge gate._\n'
           } | gh pr comment "$PR_NUMBER" --body-file -
+
+      - name: Note an unavailable review
+        if: steps.review.outcome != 'success'
+        run: |
+          echo "::warning::The AI review could not run (for example the Claude usage limit was reached). It is advisory; CI is the merge gate."
+          echo "AI review unavailable for this run; see the step log. CI is the merge gate." >> "$GITHUB_STEP_SUMMARY"
