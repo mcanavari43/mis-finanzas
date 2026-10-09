@@ -79,6 +79,59 @@ public class UserBootstrap {
         createAdmin(jdbc);
     }
 
+    /**
+     * Runs after the staged migration to V4 and before the tenant-ownership
+     * migration, which gives every existing financial row to the lowest-id enabled admin.
+     *
+     * <ul>
+     *   <li>Normal profiles: rows without an enabled admin to own them stop startup
+     *       here, with the schema untouched (H2 DDL is not transactional, so
+     *       letting the migration fail halfway would leave it half-applied).
+     *       The demo row never counts as an owner.</li>
+     *   <li>Demo profile: its rows are fictitious and reseeded at startup, so
+     *       they are discarded instead of being handed to the demo user.</li>
+     * </ul>
+     */
+    public void prepareForTenantOwnership(JdbcTemplate jdbc) {
+        if (!hasFinancialRows(jdbc)) {
+            return;
+        }
+        if (demo) {
+            // Data-based guard: the profile flag alone must never be enough to wipe a real database.
+            Integer realAccounts = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email <> ?", Integer.class,
+                    DEMO_EMAIL);
+            if (realAccounts != null && realAccounts > 0) {
+                throw new IllegalStateException("The demo profile is active but this database holds a real account"
+                        + " and financial data. Refusing to discard anything: check SPRING_PROFILES_ACTIVE."
+                        + " Nothing was migrated.");
+            }
+            jdbc.update("DELETE FROM category_budgets");
+            jdbc.update("DELETE FROM transactions");
+            jdbc.update("DELETE FROM categories");
+            log.info("Discarded the previous demo data: it is reseeded for the demo user");
+            return;
+        }
+        List<String> owners = jdbc.queryForList(
+                "SELECT email FROM users WHERE role = ? AND enabled = TRUE ORDER BY id", String.class,
+                UserRole.ADMIN.name());
+        if (owners.isEmpty()) {
+            throw new IllegalStateException("The database holds financial data but no enabled admin account to own"
+                    + " it. Set APP_ADMIN_EMAIL and APP_ADMIN_PASSWORD (a valid email and a password that meets the"
+                    + " policy) and restart; see deploy/README.md section 13.2. Nothing was migrated.");
+        }
+        log.info("Existing financial data will be owned by the lowest-id enabled admin: {}", owners.get(0));
+    }
+
+    private static boolean hasFinancialRows(JdbcTemplate jdbc) {
+        for (String table : List.of("categories", "transactions", "category_budgets")) {
+            Integer rows = jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+            if (rows != null && rows > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void createAdmin(JdbcTemplate jdbc) {
         if (!adminEmail.matches("[^@\\s]+@[^@\\s]+") || adminEmail.length() > 254) {
             throw new IllegalStateException("APP_ADMIN_EMAIL is not a valid email address");
