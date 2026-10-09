@@ -90,6 +90,17 @@ class UserRepositoryTest {
     }
 
     @Test
+    void aUserLoadedEarlierDoesNotKeepAStaleToneAfterTheUpdate() {
+        long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+        User managed = users.findById(ana).orElseThrow();
+        assertThat(managed.getTone()).isEqualTo("normal");
+
+        users.updateTone(ana, "angry");
+
+        assertThat(users.findById(ana).orElseThrow().getTone()).isEqualTo("angry");
+    }
+
+    @Test
     void anUnknownToneIsRejectedByTheCheckConstraint() {
         long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
 

@@ -27,7 +27,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     /** Stores the insights tone (the database CHECK rejects anything but passive/normal/angry). */
     @Transactional
-    @Modifying
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update User u set u.tone = :tone where u.id = :id")
     int updateTone(@Param("id") long id, @Param("tone") String tone);
 }
