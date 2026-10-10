@@ -9,6 +9,7 @@ ante cualquier duda, manda la sección enlazada.
 |---|---|
 | Demo (`mis-finanzas-demo`) | `deploy/demo/compose.yml`, `127.0.0.1:9200`, https://demo.finanzas.omnigestion.app |
 | Producción (`mis-finanzas-prod`, base `mis-finanzas-prod-db`) | `deploy/prod/compose.yml`, `127.0.0.1:9201`, https://finanzas.omnigestion.app |
+| Staging (`mis-finanzas-staging`, base `mis-finanzas-staging-db`, solo datos de prueba) | `deploy/staging/compose.yml`, `127.0.0.1:9204`, https://staging.finanzas.omnigestion.app |
 | Checkout del repo | `/opt/mis-finanzas` |
 | Script de despliegue | `/opt/mis-finanzas-deploy/deploy.sh` (log: `/var/log/mis-finanzas-deploy/deploy.log`) |
 | Backups | `/var/backups/mis-finanzas` |
@@ -32,7 +33,7 @@ git log --oneline -1
 ```
 
 Los despliegues **no** hacen `git pull`: hay que hacerlo a mano cuando un merge cambie
-`deploy/demo/compose.yml` o `deploy/vps/deploy.sh` ([README 12.1](../deploy/README.md#121-switch-the-vps-checkout-to-main)).
+`deploy/demo/compose.yml`, `deploy/staging/compose.yml` o `deploy/vps/deploy.sh` ([README 12.1](../deploy/README.md#121-switch-the-vps-checkout-to-main)).
 
 ## Reinstalar deploy.sh (tras cambiarlo en `main`)
 
@@ -75,6 +76,8 @@ Fuentes: [README 8](../deploy/README.md#8-verify), [README 12.8](../deploy/READM
 - Web: pestaña **Actions** → la ejecución fallida → **Re-run failed jobs**.
 - CLI (en tu PC): `gh run rerun <id> --failed`
 - Si la demo quedó con una imagen vieja: comparar `dev.tag` con el último commit de `main` y relanzar el job "Deploy dev (demo)" de la ejecución más nueva ([README 12.11](../deploy/README.md#1211-known-limitations)).
+- Staging apagado en el Pipeline: sus jobs salen "skipped" mientras la variable `STAGING_ENABLED` no sea `true` ([README 15.7](../deploy/README.md#157-github-settings)).
+- Si falla "E2E staging": ver el log del job (no se sube informe, a propósito) y relanzar con **Re-run failed jobs**; los datos de prueba llevan el número de intento, así que no chocan.
 - Desplegar prod a mano: `gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234` ([README 12.9](../deploy/README.md#129-deploy-to-prod)).
 
 ## Demo: actualizar y volver atrás a mano
@@ -100,6 +103,43 @@ IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --no-build
 [README 9](../deploy/README.md#9-update-manual-fallback), [README 10](../deploy/README.md#10-roll-back).
 El rollback de producción está en [README 14.7](../deploy/README.md#147-rollback).
 
+## Staging
+
+```bash
+cd /opt/mis-finanzas
+# Salud, logs y tag desplegado
+curl -fsS http://127.0.0.1:9204/actuator/health; echo                 # {"status":"UP"}
+docker logs --tail=100 mis-finanzas-staging
+docker compose -f deploy/staging/compose.yml ps
+sudo cat /var/lib/mis-finanzas-deploy/staging.tag
+
+# Volver a una imagen anterior (deploy.sh ya lo hace solo si la nueva no arranca)
+sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+  docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+printf '%s\n' sha-<previous> | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+
+# Smoke check
+deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
+deploy/vps/smoke-check.sh staging http://127.0.0.1:9204                # en el VPS, sin nginx
+```
+
+Pausar los jobs de staging en el Pipeline (en tu PC):
+`gh variable set STAGING_ENABLED -R mcanavari43/mis-finanzas --body false` (y `--body true` para reactivarlos).
+
+Reiniciar los datos de staging (solo datos de prueba; es el **único** volumen que se borra a propósito,
+por su nombre, nunca con `down -v` ni `prune`):
+
+```bash
+cd /opt/mis-finanzas
+sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down
+docker volume rm mis-finanzas-staging-pgdata
+sudo -u finanzas-deploy env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
+  docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+```
+
+La app recrea el esquema y la cuenta de E2E desde `deploy/staging/.env`. Puesta en marcha,
+nginx/certbot, secretos de GitHub y desmontaje: [README 15](../deploy/README.md#15-staging).
+
 ## nginx
 
 ```bash
@@ -108,6 +148,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Si `nginx -t` falla, no recargar: restaurar la copia de seguridad del vhost.
 Las cabeceras de seguridad las envía la app; nginx solo añade `Permissions-Policy`
+(y `X-Robots-Tag: noindex, nofollow` en producción y staging)
 ([README 8.1](../deploy/README.md#81-apply-the-single-owner-headers-to-the-running-demo)).
 
 ## Backups
@@ -126,6 +167,7 @@ sudo find /var/backups/mis-finanzas -name 'finanzas-*.dump' -mmin -1560 | grep -
 cd /opt/mis-finanzas   # o cualquier checkout del repo
 deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
 deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
+deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
 ```
 
 En el VPS también sirve contra el contenedor directo (`prod http://127.0.0.1:9201`; se saltan

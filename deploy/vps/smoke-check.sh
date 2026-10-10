@@ -2,9 +2,10 @@
 # Smoke check of a running Mis Finanzas instance, from the outside. Read-only:
 # only GET requests, no credentials, nothing is created or changed.
 #
-#   deploy/vps/smoke-check.sh <demo|prod> <base-url>
+#   deploy/vps/smoke-check.sh <demo|staging|prod> <base-url>
 #
 #   deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
+#   deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
 #   deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
 #   deploy/vps/smoke-check.sh prod http://127.0.0.1:9201   # on the VPS, bypassing nginx
 #
@@ -16,6 +17,8 @@
 #         demo user); the login, registration, reset and settings routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); the
 #         dashboard sends an anonymous visitor to /login
+#   staging  the same as prod; over https, nginx's X-Robots-Tag must be present
+#         once and say noindex
 #   https (base-url starting with https://) the security headers (sent by the
 #         app, plus Permissions-Policy from nginx) are present exactly once,
 #         HSTS included, and plain http redirects to https (skipped for http://
@@ -25,14 +28,14 @@
 set -uo pipefail
 
 usage() {
-  echo "usage: ${0##*/} <demo|prod> <base-url>" >&2
+  echo "usage: ${0##*/} <demo|staging|prod> <base-url>" >&2
   exit 2
 }
 
 [[ $# -eq 2 ]] || usage
 readonly MODE="$1"
 BASE="$2"
-[[ "$MODE" == "demo" || "$MODE" == "prod" ]] || usage
+[[ "$MODE" == "demo" || "$MODE" == "staging" || "$MODE" == "prod" ]] || usage
 [[ "$BASE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || usage
 BASE="${BASE%/}"
 readonly BASE
@@ -99,6 +102,13 @@ if [[ "$BASE" == https://* ]]; then
     n="$(printf '%s\n' "$response" | grep -ci "^$header:" || true)"
     if [[ "$n" == "1" ]]; then ok "header $header present once"; else bad "header $header appears $n times (expected 1)"; fi
   done
+  if [[ "$MODE" == "staging" ]]; then
+    robots="$(printf '%s
+' "$response" | grep -i '^x-robots-tag:' || true)"
+    n="$(printf '%s' "$robots" | grep -ci '^x-robots-tag:' || true)"
+    if [[ "$n" == "1" ]]; then ok "header x-robots-tag present once"; else bad "header x-robots-tag appears $n times (expected 1)"; fi
+    if [[ "$robots" == *noindex* ]]; then ok "  ... and asks search engines not to index staging"; else bad "  ... but does not say noindex (${robots:-none})"; fi
+  fi
   if printf '%s\n' "$response" | grep -i '^strict-transport-security:' | grep -qiE 'includeSubDomains|preload'; then
     bad "HSTS must not carry includeSubDomains or preload"
   else

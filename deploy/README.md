@@ -4,7 +4,9 @@ Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
 fictitious data that resets every night. The interim personal instance on
 https://finanzas.omnigestion.app is in section 13, and the multi-user
 production stack that replaces it (PostgreSQL, the app's own login, the data
-migration and the rollback) is in section 14.
+migration and the rollback) is in section 14. Staging
+(https://staging.finanzas.omnigestion.app, a pre-production copy of that stack
+with test data) is in section 15.
 
 Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](../docs/machete-operaciones.md).
 
@@ -15,6 +17,7 @@ Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](
 | Container `mis-finanzas-demo` (profile `demo`, in-memory H2, no API keys) | `deploy/demo/compose.yml` |
 | Published port | `127.0.0.1:9200` (loopback only) |
 | Port of the production instance (sections 13 and 14) | `127.0.0.1:9201`, do not use it for anything else |
+| Port of staging (section 15) | `127.0.0.1:9204`, do not use it for anything else |
 | nginx server block | `deploy/nginx/demo.finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-demo-ratelimit.conf` |
 
@@ -361,9 +364,10 @@ PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge 
               └─► AI review: advisory comments, never blocks
 push to main ──► Pipeline (one chained graph):
 
-  Unit tests ─────────┐
-  PostgreSQL ITs ─────┼─► Build image ─► Deploy dev (demo) ─► E2E dev ─► Deploy prod
-  Deploy script tests ┘                                                  (skipped unless enabled)
+  Unit tests ─────────┐                ┌─► Deploy dev (demo) ─► E2E dev ─────┐
+  PostgreSQL ITs ─────┼─► Build image ─┤                                     ├─► Deploy prod
+  Deploy script tests ┘                └─► Deploy staging ─► E2E staging ────┘   (skipped unless enabled)
+                                           (skipped unless STAGING_ENABLED)
 
 manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
 ```
@@ -384,21 +388,29 @@ Pipeline jobs:
 | Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
 | Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
 | Deploy dev (demo) | Build image | Environment `dev`; SSH `deploy dev sha-<shortsha>`. Concurrency group `deploy-dev`: never overlaps another dev deploy |
-| E2E dev | Deploy dev | Playwright (`e2e/`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
-| Deploy prod | E2E dev | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
+| E2E dev | Deploy dev | Playwright (`e2e/tests/demo`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
+| Deploy staging | Build image | **Skipped unless the repository variable `STAGING_ENABLED` is `true`** (15.7). Environment `staging`; SSH `deploy staging sha-<shortsha>`, health on 127.0.0.1:9204, rollback to the previous staging tag on failure. Concurrency group `deploy-staging` |
+| E2E staging | Deploy staging | Playwright (`e2e/tests/staging`), same matrix, against https://staging.finanzas.omnigestion.app after health is UP and `/` redirects to `/login`. Signs in with `E2E_EMAIL` / `E2E_PASSWORD`; covers the dashboard chart, an expense added and deleted, settings, an invitation used by a new account (disabled afterwards), the lockout message and the security headers. List reporter only, no report upload (nothing produced with the credentials leaves the runner) |
+| Deploy prod | E2E dev (and E2E staging once `STAGING_ENABLED` is `true`) | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
 
-Run the E2E checks locally (Node 20+):
+Run the E2E checks locally (Node 20+). The target host picks the suite
+(`tests/demo` for the demo, `tests/staging` for anything else; `E2E_SUITE`
+overrides it):
 
 ```bash
 cd e2e
 npm ci
 npx playwright install chromium webkit
 E2E_BASE_URL=https://demo.finanzas.omnigestion.app npx playwright test tests/demo
+# Staging: the E2E account from Bitwarden, typed at the prompt so it stays out of the history.
+read -r -p 'E2E email: ' E2E_EMAIL; read -r -s -p 'E2E password: ' E2E_PASSWORD; echo
+E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
+  E2E_BASE_URL=https://staging.finanzas.omnigestion.app npx playwright test tests/staging
 ```
 
 On the VPS, GitHub Actions can do exactly one thing: run
 `/opt/mis-finanzas-deploy/deploy.sh` as the user `finanzas-deploy`, which
-accepts only `deploy <dev|prod> sha-<hex>`. The job's `GITHUB_TOKEN` (valid
+accepts only `deploy <dev|staging|prod> sha-<hex>`. The job's `GITHUB_TOKEN` (valid
 only while the job runs) is sent over stdin so the VPS can log in to GHCR,
 pull, and log out. No long-lived token is stored on the VPS. Prod is refused
 until `deploy/prod/compose.yml` exists.
@@ -540,6 +552,7 @@ so the Claude GitHub App is not needed).
 | `VPS_DEPLOY_SSH_KEY` | Private key from 12.4 |
 | `VPS_KNOWN_HOSTS` | `ssh-keyscan` line from 12.5 |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from 12.6 |
+| `E2E_EMAIL` / `E2E_PASSWORD` | Staging's E2E account (15.1, 15.7). Move them into the `staging` environment once environment secrets are available |
 
 `GITHUB_TOKEN` is provided by Actions; do not create it.
 
@@ -566,6 +579,7 @@ Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
 | Repository variable | Value |
 |---|---|
+| `STAGING_ENABLED` | `true` turns on the Pipeline's "Deploy staging" and "E2E staging" jobs. Set it only once the VPS side of section 15 exists (15.7). |
 | `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" job. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
 
 Set it only after step 1 above (required reviewers on `prod`), so the job
@@ -1388,6 +1402,303 @@ passes E2E dev to wait for your approval at "Deploy prod" (12.9, 12.11). The app
 signs people in itself now, so the interim-instance warning no longer applies,
 but the 12.11 reason (required reviewers need a public repo or a paid plan)
 still does.
+
+## 15. Staging
+
+A pre-production copy of the multi-user stack on
+**https://staging.finanzas.omnigestion.app**: the same image as prod, the `prod`
+profile, PostgreSQL, the app's own login. It holds **test data only**. Every
+merge to `main` deploys it and runs the browser E2E suite (`e2e/tests/staging`)
+against it while signed in as a dedicated E2E account. The demo (sections 1-11)
+keeps running next to it for now; it goes away in a later change.
+
+| Piece | Where |
+|---|---|
+| Containers `mis-finanzas-staging` (app) and `mis-finanzas-staging-db` (PostgreSQL 16, same digest as prod) | `deploy/staging/compose.yml` (compose project `mis-finanzas-staging`) |
+| Published port | `127.0.0.1:9204` (app only; PostgreSQL sits on an internal network) |
+| Database volume | `mis-finanzas-staging-pgdata` |
+| Settings and secrets | `deploy/staging/.env` on the VPS only (template: `deploy/staging/.env.example`) |
+| Memory | 512 MB (PostgreSQL) + 768 MB (app), like prod |
+| nginx | `deploy/nginx/staging.finanzas.omnigestion.app.conf` (site), `finanzas-staging-ratelimit.conf` (http context), plus prod's `finanzas-logging.conf` |
+| Deploy | `deploy staging sha-<shortsha>` through the same `deploy.sh`; state in `/var/lib/mis-finanzas-deploy/staging.tag` |
+| Smoke check | `deploy/vps/smoke-check.sh staging <base-url>` |
+| Pipeline | "Deploy staging" and "E2E staging", skipped until the repository variable `STAGING_ENABLED` is `true` |
+| Backups | none: test data only, and `backup-postgres.sh` only ever reads `mis-finanzas-prod-db` |
+
+Differences from prod, on purpose:
+
+- **Its own secrets.** Its own `POSTGRES_PASSWORD` and `APP_MASTER_KEY`; never
+  copy a prod value.
+- **The admin lines stay in `.env`.** `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD`
+  are the E2E account. They are only read while the database has no accounts,
+  so keeping them lets a wiped staging database recreate the account on its
+  next start (15.8).
+- **`X-Robots-Tag: noindex, nofollow`** from nginx, so search engines skip it.
+- **No basic auth**: the app's login protects it, and the E2E signs in through it.
+
+The ordered checklist (run it after this section's change is merged to `main`):
+
+1. 15.1 Generate the secrets into Bitwarden.
+2. 15.2 Update the VPS checkout and **reinstall `deploy.sh`** (the old one
+   rejects `deploy staging`); check memory.
+3. 15.3 Create `deploy/staging/.env` (mode 600, owner `finanzas-deploy`).
+4. 15.4 Start the stack the first time by hand and record its tag.
+5. 15.5 nginx site, then TLS with certbot, then the port-80 access-log line.
+6. 15.6 Smoke check; sign in once as the E2E account.
+7. 15.7 GitHub: the secrets `E2E_EMAIL` / `E2E_PASSWORD`, then `STAGING_ENABLED=true`.
+
+Rollback and removal: 15.8.
+
+### 15.1 Secrets (Bitwarden)
+
+Create one secure note "Mis Finanzas staging" with these fields **before** they
+go into any file. Generate the random ones on your PC (Git Bash) and paste them
+straight into Bitwarden:
+
+| Secret | How to get it | Notes |
+|---|---|---|
+| `POSTGRES_PASSWORD` | `openssl rand -hex 24` | Staging only. |
+| `APP_MASTER_KEY` | `openssl rand -base64 32` | Staging only, **never prod's**. Losing it only loses AI keys saved on staging. |
+| `APP_ADMIN_EMAIL` | a dedicated address, e.g. `e2e-admin@staging.finanzas.omnigestion.app` | The E2E account. The app sends no mail, so it does not need a mailbox. Not your real address. |
+| `APP_ADMIN_PASSWORD` | Bitwarden generator, 24+ characters | Policy: 12-64 characters, not common, not the email. Prefer letters and digits only; if it contains `$`, it must be wrapped in single quotes in `.env`. |
+
+The same email and password become the GitHub secrets `E2E_EMAIL` and
+`E2E_PASSWORD` in 15.7.
+
+### 15.2 Checkout, deploy script and memory
+
+```bash
+cd /opt/mis-finanzas
+git fetch origin && git checkout main && git pull --ff-only
+git log --oneline -1                                   # the merge that added deploy/staging/
+sudo install -o root -g root -m 755 deploy/vps/deploy.sh /opt/mis-finanzas-deploy/deploy.sh
+grep -c 'staging' /opt/mis-finanzas-deploy/deploy.sh   # > 0: the installed script knows staging
+free -m                                                # "available" must leave room for 512m + 768m
+docker stats --no-stream
+```
+
+The demo, prod and staging together stay under about 2.8 GB of limits; the VPS
+has about 5.6 GB available. If `available` is below 1.5 GB, stop here.
+
+### 15.3 Environment file
+
+```bash
+cd /opt/mis-finanzas
+test ! -e deploy/staging/.env || echo "STOP: deploy/staging/.env exists already; edit it instead"
+sudo install -m 600 -o finanzas-deploy -g finanzas-deploy deploy/staging/.env.example deploy/staging/.env
+sudoedit deploy/staging/.env       # replace every CHANGE_ME with the Bitwarden values
+sudo ls -l deploy/staging/.env     # -rw------- finanzas-deploy finanzas-deploy
+sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml config --quiet && echo "compose file OK"
+```
+
+`config --quiet` names any variable that is still missing. Values with a `$`
+must be wrapped in single quotes (`APP_ADMIN_PASSWORD='...'`), or compose tries
+to expand them.
+
+### 15.4 First start (by hand)
+
+Use the image the demo already runs (it is on the host, so nothing needs a
+registry login), and the pinned PostgreSQL image (compose runs with
+`--pull never`):
+
+```bash
+cd /opt/mis-finanzas
+TAG="$(sudo cat /var/lib/mis-finanzas-deploy/dev.tag)"; echo "$TAG"     # sha-<shortsha>
+docker image inspect "ghcr.io/mcanavari43/mis-finanzas:$TAG" --format '{{.Id}}'
+sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml pull postgres
+sudo -u finanzas-deploy env IMAGE_TAG="$TAG" \
+  docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+docker compose -f deploy/staging/compose.yml ps                         # both "healthy" after ~1 minute
+docker logs mis-finanzas-staging 2>&1 | grep 'Created the first admin account'
+curl -fsS http://127.0.0.1:9204/actuator/health; echo                   # {"status":"UP"}
+deploy/vps/smoke-check.sh staging http://127.0.0.1:9204                 # nginx checks skipped on http
+# Give deploy.sh a rollback target for the first pipeline deploy:
+printf '%s\n' "$TAG" | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+```
+
+The app creates the schema (Flyway) and the E2E account on this first start.
+If it does not come up, read `docker logs mis-finanzas-staging`: a missing or
+invalid value in `.env` stops it with a clear message.
+
+### 15.5 nginx and TLS
+
+Order: the site file first (port 80 only), then certbot, which needs that
+server block and edits **only that file**: it adds the 443 listener, the
+certificate and a separate port-80 redirect block, and touches no other vhost.
+Do not sign in to staging before TLS is in place.
+
+The guards stop if any of the files already exists, so nothing is overwritten.
+`finanzas-logging.conf` must already be installed (14.3):
+
+```bash
+cd /opt/mis-finanzas
+(
+  set -e
+  test -e /etc/nginx/conf.d/finanzas-logging.conf \
+    || { echo "ABORT: /etc/nginx/conf.d/finanzas-logging.conf is missing (README 14.3)"; exit 1; }
+  test ! -e /etc/nginx/conf.d/finanzas-staging-ratelimit.conf \
+    || { echo "ABORT: conf.d/finanzas-staging-ratelimit.conf exists; compare it by hand"; exit 1; }
+  test ! -e /etc/nginx/sites-available/staging.finanzas.omnigestion.app \
+    || { echo "ABORT: sites-available/staging.finanzas.omnigestion.app exists; compare it by hand"; exit 1; }
+  test ! -e /etc/nginx/sites-enabled/staging.finanzas.omnigestion.app \
+    || { echo "ABORT: sites-enabled/staging.finanzas.omnigestion.app exists; compare it by hand"; exit 1; }
+  sudo install -o root -g root -m 644 deploy/nginx/finanzas-staging-ratelimit.conf /etc/nginx/conf.d/
+  sudo install -o root -g root -m 644 deploy/nginx/staging.finanzas.omnigestion.app.conf \
+    /etc/nginx/sites-available/staging.finanzas.omnigestion.app
+  sudo ln -s /etc/nginx/sites-available/staging.finanzas.omnigestion.app \
+    /etc/nginx/sites-enabled/staging.finanzas.omnigestion.app
+  sudo nginx -t
+  sudo systemctl reload nginx
+)
+
+# Exactly ONE server block may claim the staging name (before certbot).
+sudo nginx -T 2>/dev/null | grep -c 'server_name staging.finanzas.omnigestion.app'          # 1
+curl -sS -o /dev/null -w '%{http_code}\n' http://staging.finanzas.omnigestion.app/actuator/health   # 200
+```
+
+If `nginx -t` fails, the subshell stops before the reload. Remove the symlink
+(`sudo rm /etc/nginx/sites-enabled/staging.finanzas.omnigestion.app`), run
+`sudo nginx -t` again and investigate.
+
+TLS (the DNS wildcard already points the name at the VPS):
+
+```bash
+sudo cp -a /etc/nginx/sites-available/staging.finanzas.omnigestion.app /root/staging.vhost.pre-certbot.bak
+sudo certbot --nginx -d staging.finanzas.omnigestion.app --redirect
+sudo nginx -t
+sudo certbot renew --dry-run
+sudo nginx -T 2>/dev/null | grep -c 'server_name staging.finanzas.omnigestion.app'          # 2
+```
+
+**Mandatory:** add the query-free access log to the port-80 redirect block
+certbot just created in `/etc/nginx/sites-available/staging.finanzas.omnigestion.app`
+(the block with `return 301` / `return 404`), so a plain-http request to a
+token link is not logged with its token:
+
+```
+    access_log /var/log/nginx/finanzas-staging.access.log finanzas_noquery;
+```
+
+```bash
+sudoedit /etc/nginx/sites-available/staging.finanzas.omnigestion.app
+sudo nginx -T 2>/dev/null | grep -c 'access_log /var/log/nginx/finanzas-staging.access.log finanzas_noquery;'   # 2
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+As for prod, `/var/log/nginx/finanzas-staging.error.log` can quote token links:
+treat it as sensitive.
+
+### 15.6 Smoke check
+
+From your PC or the VPS:
+
+```bash
+deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
+```
+
+Besides prod's checks (health, the app's login form, `/` → `/login`, no
+`/admin` or actuator endpoints for anonymous visitors, each security header
+once, HSTS without `includeSubDomains`, http → https), it requires
+`X-Robots-Tag` once and with `noindex`.
+
+Then sign in once in a browser with the E2E account, to be sure the Bitwarden
+values are the ones the app has. **Do not change that password in `/settings`**
+(the E2E would fail; if you do, update `.env`, Bitwarden and the GitHub secrets
+together).
+
+### 15.7 GitHub settings
+
+**PC**, with `gh` logged in. `gh secret set` prompts for the value, so it never
+lands in the shell history:
+
+```bash
+gh secret set E2E_EMAIL    -R mcanavari43/mis-finanzas    # the APP_ADMIN_EMAIL of staging
+gh secret set E2E_PASSWORD -R mcanavari43/mis-finanzas    # the APP_ADMIN_PASSWORD of staging
+gh variable set STAGING_ENABLED -R mcanavari43/mis-finanzas --body true
+gh secret list -R mcanavari43/mis-finanzas && gh variable list -R mcanavari43/mis-finanzas
+```
+
+Where the secrets live: the E2E job runs in the `staging` environment and reads
+an environment secret first, falling back to a repository secret of the same
+name. **While the repo is private on the Free plan, environment secrets are not
+available** (12.7), so the commands above create repository secrets, and GitHub
+creates the `staging` environment itself on the first run. Once the repo is
+public (or on a paid plan), move them into the environment and delete the
+repository copies; the workflow needs no change:
+
+```bash
+gh secret set E2E_EMAIL    -R mcanavari43/mis-finanzas --env staging
+gh secret set E2E_PASSWORD -R mcanavari43/mis-finanzas --env staging
+gh secret delete E2E_EMAIL -R mcanavari43/mis-finanzas && gh secret delete E2E_PASSWORD -R mcanavari43/mis-finanzas
+```
+
+Set `STAGING_ENABLED` **last**: from the next push to `main` the Pipeline runs
+Deploy staging → E2E staging next to the demo jobs, and, if
+`PROD_PIPELINE_ENABLED` is on, Deploy prod also waits for E2E staging. Check
+the first run on the VPS:
+
+```bash
+sudo tail -n 30 /var/log/mis-finanzas-deploy/deploy.log     # SUCCESS: staging is healthy on sha-...
+sudo cat /var/lib/mis-finanzas-deploy/staging.tag
+```
+
+What the E2E leaves behind: expenses are deleted at the end of each test;
+each run adds one disabled account `e2e+<run>-<attempt>-<project>-r<retry>@example.test`
+(the app has no account deletion) and a lockout entry for a throwaway address
+that expires on its own. Wipe everything with the data reset in 15.8 whenever
+it gets noisy.
+
+### 15.8 Rollback, pause and removal
+
+- **A bad image.** `deploy.sh` rolls staging back to the previous
+  `staging.tag` by itself when the new one never turns healthy, and fails the
+  job. By hand:
+
+  ```bash
+  cd /opt/mis-finanzas
+  sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+    docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+  printf '%s\n' sha-<previous> | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+  ```
+
+  Or re-run "Deploy staging" of an older Pipeline run (Actions → the run →
+  Re-run jobs). As for prod, an image older than the schema refuses to start;
+  on staging the simple way out is the data reset below.
+
+- **Pause the Pipeline's staging jobs** (they are skipped, the demo and prod
+  jobs keep working):
+
+  ```bash
+  gh variable set STAGING_ENABLED -R mcanavari43/mis-finanzas --body false
+  ```
+
+- **Reset staging's data** (test data only; this is the one place a volume may
+  be removed on purpose, and only this one, named explicitly; never `down -v`
+  or `prune`):
+
+  ```bash
+  cd /opt/mis-finanzas
+  sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down
+  docker volume inspect mis-finanzas-staging-pgdata --format '{{.Name}}'   # must print the STAGING volume
+  docker volume rm mis-finanzas-staging-pgdata
+  sudo -u finanzas-deploy env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
+    docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+  ```
+
+  The app recreates the schema and the E2E account from `.env`.
+
+- **Remove staging completely**: pause the jobs (above), then
+
+  ```bash
+  cd /opt/mis-finanzas
+  sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down     # the volume stays
+  sudo rm /etc/nginx/sites-enabled/staging.finanzas.omnigestion.app
+  sudo nginx -t && sudo systemctl reload nginx
+  # Optional, once you are sure: the volume (docker volume rm mis-finanzas-staging-pgdata),
+  # the certificate (sudo certbot delete --cert-name staging.finanzas.omnigestion.app),
+  # sites-available/staging.finanzas.omnigestion.app, conf.d/finanzas-staging-ratelimit.conf
+  # and deploy/staging/.env.
+  ```
 
 ## Notes
 

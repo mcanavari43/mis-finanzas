@@ -1,0 +1,107 @@
+# Staging instance of Mis Finanzas: staging.finanzas.omnigestion.app
+#
+# A pre-production copy of deploy/prod/compose.yml: the same image, the same
+# `prod` profile and the same PostgreSQL engine, with its own database, volume,
+# secrets and loopback port, so nothing here can reach production data. It holds
+# test data only (the Pipeline's E2E creates what it needs under unique names).
+# See deploy/README.md, section 15.
+#
+# Settings: every value comes from deploy/staging/.env on the VPS (template:
+# deploy/staging/.env.example). Compose reads it twice: `env_file` hands it to
+# the app, and compose's own interpolation (${...} below) reads the same file
+# because it sits next to this one. Created by hand with chmod 600, gitignored.
+#
+# CI/CD: deploy/vps/deploy.sh runs (`deploy staging sha-<shortsha>`):
+#
+#   IMAGE_TAG=sha-abc1234 docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
+#
+# `--pull never` means the postgres image must already be on the host: run
+# `docker compose -f deploy/staging/compose.yml pull postgres` once (and again
+# whenever the pinned image below changes).
+#
+# Host nginx terminates TLS and proxies to 127.0.0.1:9204.
+name: mis-finanzas-staging
+
+services:
+  postgres:
+    # Keep in lockstep with deploy/prod/compose.yml: staging exists to catch
+    # what prod would do, so it runs exactly the same engine.
+    image: postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    container_name: mis-finanzas-staging-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is not set in deploy/staging/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is not set in deploy/staging/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in deploy/staging/.env}
+      TZ: Europe/Madrid
+    volumes:
+      - staging-pgdata:/var/lib/postgresql/data
+    networks:
+      # Internal network only: no published port, no route to or from the outside.
+      - db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    # Used only by `up --build` (a local-build fallback, as in deploy/prod/).
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ghcr.io/mcanavari43/mis-finanzas:${IMAGE_TAG:-main}
+    container_name: mis-finanzas-staging
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # Loopback only: reachable solely through the host nginx.
+      - "127.0.0.1:9204:8080"
+    # Required, with no defaults: APP_MASTER_KEY (its own, never prod's),
+    # APP_PUBLIC_BASE_URL, and APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD. Unlike prod,
+    # the admin lines stay in staging's .env: that account is the E2E user, and the
+    # app only reads them while the database has no accounts.
+    env_file: ./.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?POSTGRES_DB is not set in deploy/staging/.env}
+      DB_USER: ${POSTGRES_USER:?POSTGRES_USER is not set in deploy/staging/.env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in deploy/staging/.env}
+      SERVER_ADDRESS: 0.0.0.0
+      TZ: Europe/Madrid
+      APP_REPO_URL: ""
+    networks:
+      - default
+      - db
+    mem_limit: 768m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  db:
+    internal: true
+
+volumes:
+  staging-pgdata:
+    name: mis-finanzas-staging-pgdata

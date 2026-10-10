@@ -79,6 +79,13 @@ healthy_prod() { # healthy_prod <base>
   route "$base/" 302 '' "location: $base/login"
 }
 
+healthy_staging() { # healthy_staging <base>: prod plus the noindex header from nginx
+  local base="$1"
+  healthy_common "$base"
+  route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
+  route "$base/" 302 '' "location: $base/login"
+}
+
 http_redirect() { route "http://${1#https://}/" 301 ''; }
 
 run_smoke() { # run_smoke <mode> <url> -> sets RC and OUT
@@ -101,6 +108,7 @@ reports() { [[ "$OUT" == *"$1"* ]]; }
 
 DEMO=https://demo.example.org
 PROD=https://finanzas.example.org
+STAGING=https://staging.example.org
 
 # ---------- healthy instances pass ----------
 new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"
@@ -116,6 +124,15 @@ new_case; healthy_prod http://127.0.0.1:9201
 run_smoke prod http://127.0.0.1:9201
 check "a healthy prod on plain http (loopback) passes without the nginx checks" rc_is 0
 check "  ... and says it skipped them" reports "skip header and http-redirect checks"
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"
+run_smoke staging "$STAGING"
+check "a healthy staging passes" rc_is 0
+check "  ... and checks the noindex header" reports "header x-robots-tag present once"
+
+new_case; healthy_staging http://127.0.0.1:9204
+run_smoke staging http://127.0.0.1:9204
+check "a healthy staging on plain http (loopback) passes without the nginx checks" rc_is 0
 
 # ---------- every wrong state fails ----------
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/actuator/health" 200 '{"status":"DOWN"}'
@@ -190,8 +207,25 @@ new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/settings" 20
 run_smoke demo "$DEMO"
 check "a demo that serves settings fails" rc_is 1
 
+new_case; healthy_prod "$STAGING"; http_redirect "$STAGING"
+run_smoke staging "$STAGING"
+check "staging without the noindex header fails" rc_is 1
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"
+route "$STAGING/login" 200 '<input type="password">' "${SECURITY_HEADERS[@]}" "x-robots-tag: all"
+run_smoke staging "$STAGING"
+check "staging with an x-robots-tag that allows indexing fails" rc_is 1
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/" 200 '<html>dashboard</html>'
+run_smoke staging "$STAGING"
+check "staging opening the dashboard without logging in fails" rc_is 1
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/login" 401 ''
+run_smoke staging "$STAGING"
+check "staging behind a proxy password prompt fails" rc_is 1
+
 # ---------- usage ----------
-for args in "" "demo" "staging https://x.example.org" "demo not-a-url" "demo ftp://x.example.org" \
+for args in "" "demo" "stage https://x.example.org" "demo not-a-url" "demo ftp://x.example.org" \
   "demo https://x.example.org/path" "demo https://x.example.org extra"; do
   new_case
   # shellcheck disable=SC2086  # the words are split on purpose

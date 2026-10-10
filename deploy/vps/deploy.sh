@@ -11,10 +11,11 @@
 #
 # The only accepted command (in SSH_ORIGINAL_COMMAND) is:
 #
-#   deploy <dev|prod> sha-<7..40 lowercase hex>
+#   deploy <dev|staging|prod> sha-<7..40 lowercase hex>
 #
-#   dev  -> deploy/demo/compose.yml, health on 127.0.0.1:9200 (public demo)
-#   prod -> deploy/prod/compose.yml, health on 127.0.0.1:9201 (personal instance)
+#   dev     -> deploy/demo/compose.yml,    health on 127.0.0.1:9200 (public demo)
+#   staging -> deploy/staging/compose.yml, health on 127.0.0.1:9204 (pre-production)
+#   prod    -> deploy/prod/compose.yml,    health on 127.0.0.1:9201 (production)
 #
 # stdin carries two lines, never stored on disk outside a per-run temp dir:
 #   1. the GitHub username to log in to GHCR with (github.actor)
@@ -55,21 +56,25 @@ raw_command="${SSH_ORIGINAL_COMMAND:-}"
 # %q neutralises control characters so a hostile command cannot forge log lines.
 log "run requested: $(printf '%q' "$raw_command")"
 
-if [[ ! "$raw_command" =~ ^deploy\ (dev|prod)\ (sha-[0-9a-f]{7,40})$ ]]; then
-  die "rejected: expected 'deploy <dev|prod> sha-<7..40 hex>'" 2
+if [[ ! "$raw_command" =~ ^deploy\ (dev|staging|prod)\ (sha-[0-9a-f]{7,40})$ ]]; then
+  die "rejected: expected 'deploy <dev|staging|prod> sha-<7..40 hex>'" 2
 fi
 readonly ENV_NAME="${BASH_REMATCH[1]}"
 readonly TAG="${BASH_REMATCH[2]}"
 
 case "$ENV_NAME" in
-  dev)  readonly COMPOSE_DIR="demo"; readonly PORT=9200 ;;
-  prod) readonly COMPOSE_DIR="prod"; readonly PORT=9201 ;;
+  dev)     readonly COMPOSE_DIR="demo";    readonly PORT=9200 ;;
+  staging) readonly COMPOSE_DIR="staging"; readonly PORT=9204 ;;
+  prod)    readonly COMPOSE_DIR="prod";    readonly PORT=9201 ;;
 esac
 readonly COMPOSE_FILE="$APP_DIR/deploy/$COMPOSE_DIR/compose.yml"
 
 if [[ ! -f "$COMPOSE_FILE" ]]; then
   if [[ "$ENV_NAME" == "prod" ]]; then
     die "refusing to deploy prod: $COMPOSE_FILE does not exist yet. Pull main into $APP_DIR first (deploy/README.md, \"Personal instance (interim)\")." 3
+  fi
+  if [[ "$ENV_NAME" == "staging" ]]; then
+    die "refusing to deploy staging: $COMPOSE_FILE does not exist yet. Pull main into $APP_DIR first (deploy/README.md, section 15)." 3
   fi
   die "compose file not found: $COMPOSE_FILE" 3
 fi
