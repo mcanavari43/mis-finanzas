@@ -34,12 +34,19 @@ fi
 exit 0
 STUB
 chmod +x "$WORK/bin/docker"
+cat >"$WORK/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$STUB_DIR/curl.calls"
+[[ -z "${STUB_CURL_FAIL:-}" ]]
+STUB
+chmod +x "$WORK/bin/curl"
 
 # ---------- helpers ----------
 new_case() {
   CASE="$WORK/case$((pass + fail))"
   mkdir -p "$CASE/backups" "$CASE/stub"
   : >"$CASE/stub/docker.calls"
+  : >"$CASE/stub/curl.calls"
 }
 
 # run_backup <stamp> [ENV=value ...] -> sets RC and OUT
@@ -128,6 +135,43 @@ check "a dump pg_restore cannot read exits 4" rc_is 4
 check "  ... is not kept" absent finanzas-20260103-0330.dump
 check "  ... leaves no partial file" no_partials
 check "  ... and keeps the earlier good dumps" count_is 2
+
+# ---------- dead-man's switch ----------
+new_case
+run_backup 20260101-0330
+check "no ping when BACKUP_PING_URL is unset" bash -c "[[ ! -s '$CASE/stub/curl.calls' ]]"
+
+new_case
+run_backup 20260101-0330 BACKUP_PING_URL=https://ping.example.org/abc
+check "a successful backup pings the URL once" bash -c "[[ \$(wc -l <'$CASE/stub/curl.calls') -eq 1 ]]"
+check "  ... with fail-fast, silent and a 10 second limit" grep -q -- '-fsS --max-time 10 https://ping.example.org/abc' "$CASE/stub/curl.calls"
+
+new_case
+run_backup 20260101-0330 BACKUP_PING_URL=https://ping.example.org/abc STUB_CURL_FAIL=1
+check "a failing ping does not fail the backup" rc_is 0
+check "  ... and the dump is kept" exists finanzas-20260101-0330.dump
+
+for failing in STUB_DUMP_FAIL STUB_DUMP_EMPTY STUB_RESTORE_FAIL; do
+  new_case
+  run_backup 20260101-0330 BACKUP_PING_URL=https://ping.example.org/abc "$failing=1"
+  check "no ping when the backup fails ($failing)" bash -c "[[ ! -s '$CASE/stub/curl.calls' ]]"
+done
+
+new_case
+run_backup 20260101-0330 BACKUP_PING_URL="file:///etc/passwd"
+check "a non-http ping URL is rejected" rc_is 2
+
+# ---------- stale partial files ----------
+new_case
+touch -d '3 days ago' "$CASE/backups/finanzas-20251228-0330.dump.partial"
+touch -d '2 hours ago' "$CASE/backups/finanzas-20260101-0100.dump.partial"
+touch -d '3 days ago' "$CASE/backups/notes.txt"
+seed 20251231-0330
+run_backup 20260101-0330
+check "a partial file older than a day is deleted" absent finanzas-20251228-0330.dump.partial
+check "  ... a recent one (possibly a running backup) is kept" exists finanzas-20260101-0100.dump.partial
+check "  ... other old files are untouched" exists notes.txt
+check "  ... and real dumps are untouched" exists finanzas-20251231-0330.dump
 
 # ---------- bad settings ----------
 for bad in 0 -1 abc "3 4"; do

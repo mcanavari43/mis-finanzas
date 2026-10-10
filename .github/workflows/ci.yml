@@ -80,4 +80,5 @@ jobs:
         run: |
           cp deploy/prod/.env.example deploy/prod/.env
           docker compose -f deploy/prod/compose.yml config --quiet
+          docker compose -f deploy/prod/compose.yml config | grep -F 'pg_isready -h 127.0.0.1'
           rm deploy/prod/.env

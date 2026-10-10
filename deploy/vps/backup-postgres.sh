@@ -14,6 +14,10 @@
 # backups were); older ones are deleted. Nothing is ever printed from the
 # database settings or the dump.
 #
+# Optional: BACKUP_PING_URL=https://... is requested (curl --max-time 10) only after a
+# successful backup, for a dead-man's-switch monitor; its failure never fails the backup.
+# Stale *.partial files (older than a day) left by an interrupted run are deleted.
+#
 # The dumps live on the same disk as the database and are NOT encrypted: copy
 # them off the box and encrypt the copy (deploy/README.md, section 14).
 #
@@ -25,6 +29,9 @@ umask 077
 readonly CONTAINER="${FINANZAS_BACKUP_CONTAINER:-mis-finanzas-prod-db}"
 readonly BACKUP_DIR="${FINANZAS_BACKUP_DIR:-/var/backups/mis-finanzas}"
 readonly KEEP="${FINANZAS_BACKUP_KEEP:-14}"
+# Optional dead-man's switch: pinged only after a fully successful backup, so a monitor
+# (healthchecks.io style) alerts when backups stop arriving. A failed ping never fails the backup.
+readonly PING_URL="${BACKUP_PING_URL:-}"
 # The timestamp makes names sort chronologically; TZ decides the clock used.
 readonly STAMP="${FINANZAS_BACKUP_STAMP:-$(TZ=Europe/Madrid date +%Y%m%d-%H%M)}"
 
@@ -33,6 +40,8 @@ die() { log "ERROR: $*"; exit "${2:-1}"; }
 
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || die "FINANZAS_BACKUP_KEEP must be a positive integer" 2
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{4}$ ]] || die "invalid backup timestamp" 2
+
+[[ -z "$PING_URL" || "$PING_URL" =~ ^https?://[^[:space:]]+$ ]] || die "BACKUP_PING_URL must be an http(s) URL" 2
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
@@ -56,6 +65,9 @@ docker exec -i "$CONTAINER" pg_restore --list <"$PARTIAL" >/dev/null || die "pg_
 mv -f "$PARTIAL" "$FINAL"
 log "wrote $(basename "$FINAL") ($(wc -c <"$FINAL") bytes)"
 
+# Leftovers of an interrupted run (the trap cannot run after a kill): older than a day, never a running one.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'finanzas-*.partial' -mtime +0 -delete
+
 # Rotation: names sort chronologically, newest last; drop everything but the newest KEEP.
 mapfile -t dumps < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'finanzas-????????-????.dump' | sort)
 if ((${#dumps[@]} > KEEP)); then
@@ -65,3 +77,7 @@ if ((${#dumps[@]} > KEEP)); then
   done
 fi
 log "done: $((${#dumps[@]} > KEEP ? KEEP : ${#dumps[@]})) backup(s) kept in $BACKUP_DIR"
+
+if [[ -n "$PING_URL" ]]; then
+  curl -fsS --max-time 10 "$PING_URL" >/dev/null || log "WARNING: the success ping failed (the backup itself is fine)"
+fi
