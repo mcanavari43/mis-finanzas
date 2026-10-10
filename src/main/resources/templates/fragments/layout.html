@@ -110,8 +110,8 @@
 <!-- Insights tone selector: one same-origin POST form (works without JS) that
      stores the tone and returns to this same page, query string included. -->
 <!-- Shown on the dashboard and the settings page to a user whose password was reset with an admin-issued link. -->
-<p class="notice notice-warning" role="status" th:fragment="adminResetNotice(day)"
-   th:text="#{account.adminReset.notice(${#temporals.format(day, 'd MMM yyyy')})}">
+<p class="notice notice-warning" role="status" th:fragment="adminResetNotice(at)"
+   th:text="#{account.adminReset.notice(${#temporals.format(at, 'd MMM yyyy HH:mm')})}">
     Your password was reset with a link issued by the administrator.</p>
 
 <div class="tone-switch" role="group" th:fragment="toneSwitch" th:aria-label="#{tone.switch}">

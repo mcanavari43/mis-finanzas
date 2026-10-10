@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -173,19 +174,19 @@ class DashboardControllerTest {
     }
 
     @Test
-    void dashboard_showsTheAdminResetNoticeWithItsDateToTheUserItBelongsTo() throws Exception {
-        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDate.of(2026, 10, 7)));
+    void dashboard_showsTheAdminResetNoticeWithItsDateAndTimeToTheUserItBelongsTo() throws Exception {
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDateTime.of(2026, 10, 10, 8, 30)));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
-                .andExpect(model().attribute("adminResetNotice", LocalDate.of(2026, 10, 7)))
+                .andExpect(model().attribute("adminResetNotice", LocalDateTime.of(2026, 10, 10, 8, 30)))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("enlace emitido por el administrador")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("7 oct 2026")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("10 oct 2026 08:30")));
     }
 
     @Test
     void dashboard_showsNoNoticeToAUserWithoutAnAdminReset() throws Exception {
-        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDate.of(2026, 10, 7)));
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDateTime.of(2026, 10, 10, 8, 30)));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(2))))
                 .andExpect(status().isOk())

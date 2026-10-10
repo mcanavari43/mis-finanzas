@@ -124,6 +124,17 @@ class PasswordChangeServiceTest {
     }
 
     @Test
+    void aSelfChangeClearsTheAdminResetMarker() {
+        jdbc.update("UPDATE users SET password_reset_by_admin_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now()), ana);
+        assertThat(users.findPasswordResetByAdminAtById(ana)).isPresent();
+
+        service.change(ana, CURRENT, NEXT, "session-1");
+
+        assertThat(users.findPasswordResetByAdminAtById(ana)).isEmpty();
+    }
+
+    @Test
     void aWrongCurrentPasswordIsRejectedAndNothingChanges() {
         String before = storedHash(ana);
 

@@ -321,12 +321,12 @@ class SettingsControllerTest {
     @Test
     void settingsShowsTheAdminResetNoticeOnlyToTheUserItBelongsTo() throws Exception {
         when(aiSettings.find(anyLong())).thenReturn(Optional.empty());
-        when(resetNotice.noticeFor(1L)).thenReturn(Optional.of(java.time.LocalDate.of(2026, 10, 7)));
+        when(resetNotice.noticeFor(1L)).thenReturn(Optional.of(java.time.LocalDateTime.of(2026, 10, 10, 8, 30)));
 
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
-                .andExpect(model().attribute("adminResetNotice", java.time.LocalDate.of(2026, 10, 7)))
+                .andExpect(model().attribute("adminResetNotice", java.time.LocalDateTime.of(2026, 10, 10, 8, 30)))
                 .andExpect(content().string(containsString("enlace emitido por el administrador")))
-                .andExpect(content().string(containsString("7 oct 2026")));
+                .andExpect(content().string(containsString("10 oct 2026 08:30")));
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(2))))
                 .andExpect(model().attributeDoesNotExist("adminResetNotice"))
                 .andExpect(content().string(not(containsString("enlace emitido por el administrador"))));

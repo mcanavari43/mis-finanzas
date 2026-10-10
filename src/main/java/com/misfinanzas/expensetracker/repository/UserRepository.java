@@ -49,10 +49,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("update User u set u.enabled = :enabled where u.id = :id")
     int updateEnabled(@Param("id") long id, @Param("enabled") boolean enabled);
 
-    /** Stores a new password hash (the caller has validated the password and revokes the sessions). */
+    /**
+     * Stores a new password hash the user chose and clears the admin-reset marker (the caller has validated
+     * the password and revokes the sessions).
+     */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update User u set u.passwordHash = :hash where u.id = :id")
+    @Query("update User u set u.passwordHash = :hash, u.passwordResetByAdminAt = null where u.id = :id")
     int updatePasswordHash(@Param("id") long id, @Param("hash") String hash);
 
     /** Stores a new password hash and records that it was set through a link the administrator issued. */

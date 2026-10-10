@@ -128,12 +128,12 @@ public class ServiceConfig {
 
     /**
      * The "your password was reset with an admin link" notice stays visible for
-     * {@code app.password-reset-notice-days} days (30 by default) after the reset.
+     * {@code app.password-reset-notice-window} (two hours by default) after the reset.
      */
     @Bean
     public AdminResetNoticeService adminResetNoticeService(UserRepository users, Clock clock,
-                                                           @Value("${app.password-reset-notice-days:30}") int days) {
-        return new AdminResetNoticeService(users, clock, Duration.ofDays(days));
+                                                           @Value("${app.password-reset-notice-window:2h}") Duration window) {
+        return new AdminResetNoticeService(users, clock, window);
     }
 
     /** Changing one's own password; also the second half of a reset-link redemption. */
