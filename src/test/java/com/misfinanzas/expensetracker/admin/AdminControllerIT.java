@@ -399,6 +399,17 @@ class AdminControllerIT {
     }
 
     @Test
+    void theInvitationNoteExplainsItIsAPrivateLabel() throws Exception {
+        String body = mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).containsPattern("<input [^>]*id=\"label\"[^>]*placeholder=\"[^\"]+\"")
+                .containsPattern("<input [^>]*id=\"label\"[^>]*aria-describedby=\"labelHint\"")
+                .contains("id=\"labelHint\"");
+    }
+
+    @Test
     void theResponsesThatRenderARawLinkAreNeverCached() throws Exception {
         for (org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request : java.util.List.of(
                 post("/admin/invitations").param("label", "x"),

@@ -17,8 +17,10 @@
         <p class="muted" th:text="#{admin.invitations.intro}">Create an invitation.</p>
         <div class="field">
             <label class="field-label" for="label" th:text="#{admin.invitations.label}">Note (optional)</label>
-            <input id="label" class="input" type="text" name="label" maxlength="100" autocomplete="off"/>
-            <span class="muted" th:text="#{admin.invitations.labelHint}">So you remember who it is for.</span>
+            <!-- A private reminder for the admin, shown in the pending list; it is never sent to anyone. -->
+            <input id="label" class="input" type="text" name="label" maxlength="100" autocomplete="off"
+                   aria-describedby="labelHint" th:placeholder="#{admin.invitations.labelPlaceholder}"/>
+            <span id="labelHint" class="muted" th:text="#{admin.invitations.labelHint}">Only you see it.</span>
         </div>
         <div class="form-actions">
             <button class="button button-primary" type="submit" th:text="#{admin.invitations.create}">Create invitation</button>
