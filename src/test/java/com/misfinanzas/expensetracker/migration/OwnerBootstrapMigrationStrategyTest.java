@@ -6,6 +6,8 @@ import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -135,6 +137,20 @@ class OwnerBootstrapMigrationStrategyTest {
         assertThatThrownBy(() -> strategy("not-an-email", PASSWORD, false).migrate(db.flyway()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_ADMIN_EMAIL");
+        assertThat(users(db)).isEmpty();
+    }
+
+    /** The sign-in field is type=email and registration wants name@domain.tld: anything else could never sign in. */
+    @ParameterizedTest
+    @ValueSource(strings = {"mcanavari43", "owner@localhost", "owner@@example.com", "owner @example.com"})
+    void anAdminEmailThatCouldNeverSignInFailsStartupNamingTheVariable(String email) {
+        Db db = freshDatabase();
+
+        assertThatThrownBy(() -> strictStrategy(email, PASSWORD).migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_ADMIN_EMAIL")
+                .hasMessageContaining("name@example.com")
+                .hasMessageNotContaining(PASSWORD);
         assertThat(users(db)).isEmpty();
     }
 

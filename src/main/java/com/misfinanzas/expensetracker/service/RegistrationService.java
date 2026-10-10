@@ -86,7 +86,17 @@ public class RegistrationService {
     }
 
     private static boolean validEmail(String email) {
-        return email.length() <= MAX_EMAIL_LENGTH && EMAIL_SHAPE.matcher(email).matches();
+        return isPlausibleEmail(email);
+    }
+
+    /**
+     * The email shape every account must have (name@domain.tld, at most 254 characters), shared with
+     * the admin bootstrap so no account is ever created that the type=email sign-in field would refuse.
+     *
+     * @param email an already stripped and lower-cased address
+     */
+    public static boolean isPlausibleEmail(String email) {
+        return email != null && email.length() <= MAX_EMAIL_LENGTH && EMAIL_SHAPE.matcher(email).matches();
     }
 
     private static String passwordKey(PasswordPolicy.Violation violation) {
