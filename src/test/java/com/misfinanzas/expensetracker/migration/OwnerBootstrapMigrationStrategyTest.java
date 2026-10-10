@@ -357,4 +357,48 @@ class OwnerBootstrapMigrationStrategyTest {
         assertThat(countOwnedBy(db, "categories", enabledId)).isEqualTo(2);
         assertThat(countOwnedBy(db, "category_budgets", enabledId)).isEqualTo(1);
     }
+
+    private OwnerBootstrapMigrationStrategy strictStrategy(String email, String password) {
+        return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, false, true, encoder,
+                PinnedClockConfig.clockAt(PinnedClockConfig.TODAY)));
+    }
+
+    @Test
+    void whenAnAdminIsRequiredAnEmptyDatabaseWithoutTheEnvironmentFailsStartupAndPointsAtTheRunbook() {
+        Db db = freshDatabase();
+
+        assertThatThrownBy(() -> strictStrategy("", "").migrate(db.flyway()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_ADMIN_EMAIL")
+                .hasMessageContaining("APP_ADMIN_PASSWORD")
+                .hasMessageContaining("13.2");
+        assertThat(users(db)).isEmpty();
+    }
+
+    @Test
+    void whenAnAdminIsRequiredHalfTheEnvironmentFailsStartupToo() {
+        assertThatThrownBy(() -> strictStrategy("owner@example.com", "").migrate(freshDatabase().flyway()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("APP_ADMIN_PASSWORD");
+        assertThatThrownBy(() -> strictStrategy("", PASSWORD).migrate(freshDatabase().flyway()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("APP_ADMIN_EMAIL");
+    }
+
+    @Test
+    void whenAnAdminIsRequiredACompleteEnvironmentStillCreatesIt() {
+        Db db = freshDatabase();
+
+        strictStrategy("owner@example.com", PASSWORD).migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1);
+    }
+
+    @Test
+    void whenAnAdminIsRequiredARestartOnADatabaseWithAccountsNeedsNoEnvironment() {
+        Db db = freshDatabase();
+        strictStrategy("owner@example.com", PASSWORD).migrate(db.flyway());
+
+        strictStrategy("", "").migrate(db.flyway());
+
+        assertThat(users(db)).hasSize(1);
+    }
 }

@@ -22,7 +22,8 @@ import java.util.Locale;
  *   <li>Normal profiles: the admin named by {@code APP_ADMIN_EMAIL} /
  *       {@code APP_ADMIN_PASSWORD}, and only while the users table is empty.
  *       Without both variables nothing is created and a warning is logged;
- *       startup is never blocked by their absence. A variable that is set but
+ *       startup is not blocked by their absence, except under the prod profile
+ *       ({@code requireAdmin}), where it fails fast. A variable that is set but
  *       invalid (malformed email, password breaking the policy) fails startup
  *       without echoing the password.</li>
  *   <li>Demo profile: the demo user (nobody can log in as it: its password is
@@ -41,11 +42,23 @@ public class UserBootstrap {
     private final String adminEmail;
     private final String adminPassword;
     private final boolean demo;
+    private final boolean requireAdmin;
     private final PasswordEncoder encoder;
     private final Clock clock;
     private final PasswordPolicy policy = PasswordPolicy.bundled();
 
     public UserBootstrap(String adminEmail, String adminPassword, boolean demo, PasswordEncoder encoder, Clock clock) {
+        this(adminEmail, adminPassword, demo, false, encoder, clock);
+    }
+
+    /**
+     * @param requireAdmin when true (the prod profile), an empty users table without a complete
+     *                     APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD stops startup instead of warning: a production
+     *                     instance nobody can sign in to is a misconfiguration, not a state to run in
+     */
+    public UserBootstrap(String adminEmail, String adminPassword, boolean demo, boolean requireAdmin,
+                         PasswordEncoder encoder, Clock clock) {
+        this.requireAdmin = requireAdmin;
         this.adminEmail = adminEmail == null ? "" : adminEmail.strip().toLowerCase(Locale.ROOT);
         this.adminPassword = adminPassword == null ? "" : adminPassword;
         this.demo = demo;
@@ -66,6 +79,11 @@ public class UserBootstrap {
                 log.warn("APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are set but accounts already exist: they are ignored.");
             }
             return;
+        }
+        if (requireAdmin && (adminEmail.isEmpty() || adminPassword.isEmpty())) {
+            throw new IllegalStateException("No accounts exist and APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are not both"
+                    + " set, so nobody could ever sign in. Set both (a valid email and a password that meets the"
+                    + " policy) and restart; see deploy/README.md section 13.2.");
         }
         if (adminEmail.isEmpty() && adminPassword.isEmpty()) {
             log.warn("No users exist and APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD are not set: nobody can log in."
