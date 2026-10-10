@@ -15,10 +15,12 @@
 #         to an anonymous visitor
 #   demo  the dashboard opens with no login (the visitor is signed in as the
 #         demo user); the login, registration, reset and settings routes are 404
-#   prod  the app's own login page is served (no proxy basic-auth prompt); the
-#         dashboard sends an anonymous visitor to /login
-#   staging  the same as prod; over https, nginx's X-Robots-Tag must be present
-#         once and say noindex
+#   prod  the app's own login page is served (no proxy basic-auth prompt); / is
+#         the public landing page (200, with the guided tour); the dashboard
+#         sends an anonymous visitor to /login; over https, the landing page
+#         carries no noindex X-Robots-Tag
+#   staging  the same as prod, except that over https nginx's X-Robots-Tag
+#         must be present once and say noindex
 #   https (base-url starting with https://) the security headers (sent by the
 #         app, plus Permissions-Policy from nginx) are present exactly once,
 #         HSTS included, and plain http redirects to https (skipped for http://
@@ -89,8 +91,11 @@ if [[ "$MODE" == "demo" ]]; then
 else
   expect_status /login 200 "the login page is served"
   if [[ "$(body /login)" == *'type="password"'* ]]; then ok "  ... and is the app's own login form"; else bad "  ... but it is not the app's login form"; fi
-  got="$(headers / | awk 'tolower($1) == "location:" { print $2 }')"
-  if [[ "$(status /)" == "302" && "$got" == *"/login" ]]; then ok "an anonymous visitor is sent to /login"; else bad "an anonymous visitor is not sent to /login (location: ${got:-none})"; fi
+  # The bare domain is the public landing page; every app page still needs a session.
+  expect_status / 200 "the landing page is public"
+  if [[ "$(body /)" == *'class="tour-step"'* ]]; then ok "  ... and shows the guided tour"; else bad "  ... but it is not the landing page"; fi
+  got="$(headers /dashboard | awk 'tolower($1) == "location:" { print $2 }')"
+  if [[ "$(status /dashboard)" == "302" && "$got" == *"/login" ]]; then ok "the dashboard sends an anonymous visitor to /login"; else bad "the dashboard does not send an anonymous visitor to /login (location: ${got:-none})"; fi
   PAGE=/login
 fi
 
@@ -102,6 +107,11 @@ if [[ "$BASE" == https://* ]]; then
     n="$(printf '%s\n' "$response" | grep -ci "^$header:" || true)"
     if [[ "$n" == "1" ]]; then ok "header $header present once"; else bad "header $header appears $n times (expected 1)"; fi
   done
+  if [[ "$MODE" == "prod" ]]; then
+    # Search engines may index the landing page: nginx must not add a noindex X-Robots-Tag to prod.
+    robots="$(headers / | grep -i '^x-robots-tag:' || true)"
+    if [[ "$robots" == *noindex* ]]; then bad "the landing page carries a noindex X-Robots-Tag (${robots}); remove it from the prod vhost"; else ok "the landing page can be indexed (no noindex X-Robots-Tag)"; fi
+  fi
   if [[ "$MODE" == "staging" ]]; then
     robots="$(printf '%s
 ' "$response" | grep -i '^x-robots-tag:' || true)"

@@ -58,8 +58,9 @@ check "the sign-in rate-limit zone is used" has "$WORK/block.conf" 'zone=finanza
 check "rejected requests are logged at warn level" has "$WORK/block.conf" 'limit_req_log_level warn;'
 check "the access-log note covers rate-limit rejections" has "$HERE/finanzas-logging.conf" 'limit_req'
 check "the app is only reached on loopback port 9201" bash -c   "[[ \$(grep -c 'proxy_pass' '$WORK/block.conf') == \$(grep -c 'proxy_pass http://127.0.0.1:9201;' '$WORK/block.conf') ]]"
-check "X-Robots-Tag noindex is set at server level (prod)" grep -Eq '^    add_header X-Robots-Tag "noindex, nofollow" always;' "$WORK/block.conf"
-# An add_header inside a location drops every server-level one there (Permissions-Policy, X-Robots-Tag).
+# The public landing page at / must stay indexable: no X-Robots-Tag in the prod block (staging keeps one).
+check "no X-Robots-Tag in the prod block (public landing page)" lacks "$WORK/block.conf" '^[[:space:]]*add_header[[:space:]]+X-Robots-Tag[[:space:]]'
+# An add_header inside a location drops every server-level one there (Permissions-Policy).
 check "no add_header inside a location (prod)" lacks "$WORK/block.conf" '^[[:space:]]{8,}add_header'
 
 # ---------- staging: a complete port-80 server file (certbot adds TLS on the VPS) ----------
