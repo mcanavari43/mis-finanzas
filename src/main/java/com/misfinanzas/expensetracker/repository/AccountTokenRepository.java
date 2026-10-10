@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -43,4 +44,25 @@ public interface AccountTokenRepository extends Repository<AccountToken, Long> {
             + "com.misfinanzas.expensetracker.domain.TokenPurpose.INVITATION"
             + " and t.usedAt is null and t.revokedAt is null")
     int revokeInvitation(@Param("id") long id, @Param("now") Instant now);
+
+    /** Tokens of the purpose that could still be redeemed at {@code now}, newest first (for the admin lists). */
+    @Query("select t from AccountToken t where t.purpose = :purpose and t.usedAt is null and t.revokedAt is null"
+            + " and t.expiresAt > :now order by t.createdAt desc, t.id desc")
+    List<AccountToken> findPending(@Param("purpose") TokenPurpose purpose, @Param("now") Instant now);
+
+    /** Revokes every pending password-reset link of one user. Returns how many were revoked. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AccountToken t set t.revokedAt = :now where t.userId = :userId and t.purpose = "
+            + "com.misfinanzas.expensetracker.domain.TokenPurpose.PASSWORD_RESET"
+            + " and t.usedAt is null and t.revokedAt is null")
+    int revokePendingResets(@Param("userId") long userId, @Param("now") Instant now);
+
+    /** Revokes one pending password-reset link. Returns 0 when it is unknown, used, revoked or not a reset. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AccountToken t set t.revokedAt = :now where t.id = :id and t.purpose = "
+            + "com.misfinanzas.expensetracker.domain.TokenPurpose.PASSWORD_RESET"
+            + " and t.usedAt is null and t.revokedAt is null")
+    int revokePasswordReset(@Param("id") long id, @Param("now") Instant now);
 }

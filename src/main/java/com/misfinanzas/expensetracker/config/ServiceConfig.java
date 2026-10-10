@@ -90,12 +90,16 @@ public class ServiceConfig {
         return new TokenCodec();
     }
 
-    /** Invitations live {@code app.tokens.invitation-ttl} (7 days by default). No accounts are issued in the demo. */
+    /**
+     * Invitations live {@code app.tokens.invitation-ttl} (7 days by default) and password-reset links
+     * {@code app.tokens.reset-ttl} (24 hours). No accounts are issued in the demo.
+     */
     @Bean
     @Profile("!demo")
     public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
-                                                   @Value("${app.tokens.invitation-ttl:7d}") Duration invitationTtl) {
-        return new AccountTokenService(repository, codec, clock, invitationTtl);
+                                                   @Value("${app.tokens.invitation-ttl:7d}") Duration invitationTtl,
+                                                   @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl) {
+        return new AccountTokenService(repository, codec, clock, invitationTtl, resetTtl);
     }
 
     @Bean

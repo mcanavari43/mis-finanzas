@@ -37,4 +37,15 @@ class AccountTokenServiceWiringTest {
         assertThat(tokens.isRedeemable(issued.rawToken(), TokenPurpose.INVITATION))
                 .isTrue();
     }
+
+    @Test
+    void resetLinksExpireAfter24HoursByDefault() {
+        long admin = Owners.create(users, "admin@example.com");
+        long target = Owners.create(users, "ben@example.com");
+
+        IssuedToken issued = tokens.issuePasswordReset(admin, target);
+
+        assertThat(issued.expiresAt()).isCloseTo(Instant.now().plus(Duration.ofHours(24)), within(1, ChronoUnit.MINUTES));
+        assertThat(tokens.isRedeemable(issued.rawToken(), TokenPurpose.PASSWORD_RESET)).isTrue();
+    }
 }

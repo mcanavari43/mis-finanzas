@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,7 +41,7 @@ class AccountTokenServiceTest {
     @BeforeEach
     void createService() {
         service = new AccountTokenService(tokens, new TokenCodec(), Clock.fixed(NOW, ZoneOffset.UTC),
-                Duration.ofDays(7));
+                Duration.ofDays(7), Duration.ofHours(24));
     }
 
     @Test
@@ -68,7 +69,7 @@ class AccountTokenServiceTest {
     @Test
     void theTtlIsConfigurable() {
         AccountTokenService shortLived = new AccountTokenService(tokens, new TokenCodec(),
-                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(2));
+                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(2), Duration.ofHours(3));
         when(tokens.save(any())).thenAnswer(call -> call.getArgument(0));
 
         IssuedToken issued = shortLived.issueInvitation(7L, null);
@@ -165,5 +166,56 @@ class AccountTokenServiceTest {
 
         assertThat(service.revokeInvitation(5L)).isTrue();
         assertThat(service.revokeInvitation(6L)).isFalse();
+    }
+
+    @Test
+    void aPasswordResetStoresOnlyTheHashForTheTargetAndExpiresAfterTheResetTtl() {
+        when(tokens.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        IssuedToken issued = service.issuePasswordReset(7L, 42L);
+
+        ArgumentCaptor<AccountToken> saved = ArgumentCaptor.forClass(AccountToken.class);
+        verify(tokens).save(saved.capture());
+        AccountToken token = saved.getValue();
+        assertThat(token.getPurpose()).isEqualTo(TokenPurpose.PASSWORD_RESET);
+        assertThat(token.getUserId()).isEqualTo(42L);
+        assertThat(token.getCreatedBy()).isEqualTo(7L);
+        assertThat(token.getCreatedAt()).isEqualTo(NOW);
+        assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(24)));
+        assertThat(token.getTokenHash()).isEqualTo(TokenCodec.hash(issued.rawToken()));
+        assertThat(issued.rawToken()).hasSize(43);
+        assertThat(issued.toString()).doesNotContain(issued.rawToken());
+    }
+
+    @Test
+    void theResetTtlIsIndependentOfTheInvitationTtl() {
+        AccountTokenService custom = new AccountTokenService(tokens, new TokenCodec(),
+                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofDays(7), Duration.ofHours(1));
+        when(tokens.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(custom.issuePasswordReset(7L, 42L).expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(1)));
+        assertThat(custom.issueInvitation(7L, null).expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+    }
+
+    @Test
+    void revokingResetsDelegatesWithTheClockAndReportsWhetherOneWasRevoked() {
+        when(tokens.revokePendingResets(42L, NOW)).thenReturn(2);
+        when(tokens.revokePasswordReset(5L, NOW)).thenReturn(1);
+        when(tokens.revokePasswordReset(6L, NOW)).thenReturn(0);
+
+        assertThat(service.revokePendingPasswordResets(42L)).isEqualTo(2);
+        assertThat(service.revokePasswordReset(5L)).isTrue();
+        assertThat(service.revokePasswordReset(6L)).isFalse();
+    }
+
+    @Test
+    void pendingListsAskForTheRightPurposeAtTheCurrentInstant() {
+        List<AccountToken> invitations = List.of(AccountToken.invitation("a".repeat(64), 7L, null, NOW, NOW));
+        List<AccountToken> resets = List.of(AccountToken.passwordReset("b".repeat(64), 42L, 7L, NOW, NOW));
+        when(tokens.findPending(TokenPurpose.INVITATION, NOW)).thenReturn(invitations);
+        when(tokens.findPending(TokenPurpose.PASSWORD_RESET, NOW)).thenReturn(resets);
+
+        assertThat(service.pendingInvitations()).isSameAs(invitations);
+        assertThat(service.pendingPasswordResets()).isSameAs(resets);
     }
 }
