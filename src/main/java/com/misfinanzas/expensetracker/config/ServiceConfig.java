@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
@@ -127,9 +128,9 @@ public class ServiceConfig {
     @Bean
     @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
-                                                   SessionRevoker sessionRevoker,
-                                                   PlatformTransactionManager transactionManager,
+                                                   AccountAuditRepository audit, SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager, Clock clock,
                                                    @Value("${app.public-base-url:}") String publicBaseUrl) {
-        return new AdminAccountService(users, tokens, sessionRevoker, transactionManager, publicBaseUrl);
+        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl);
     }
 }

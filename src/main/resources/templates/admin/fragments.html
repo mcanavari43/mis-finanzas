@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
-<!-- The two admin sections. "active" is users | invitations. -->
+<!-- The two admin sections. "active" is users | invitations | activity. -->
 <nav class="chips admin-tabs" th:fragment="tabs(active)" th:aria-label="#{admin.sections}">
     <a class="chip" th:href="@{/admin/users}" th:classappend="${active == 'users'} ? 'is-active'"
        th:attr="aria-current=${active == 'users'} ? 'page' : null" th:text="#{admin.tab.users}">Users</a>
     <a class="chip" th:href="@{/admin/invitations}" th:classappend="${active == 'invitations'} ? 'is-active'"
        th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
+    <a class="chip" th:href="@{/admin/activity}" th:classappend="${active == 'activity'} ? 'is-active'"
+       th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
 </nav>
 
 <!-- One-shot results: message KEYS only (flash attributes or the model), never a link or a token. -->

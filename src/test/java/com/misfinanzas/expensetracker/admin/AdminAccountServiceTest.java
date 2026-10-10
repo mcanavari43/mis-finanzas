@@ -8,6 +8,7 @@ import com.misfinanzas.expensetracker.domain.AccountToken;
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
@@ -26,6 +27,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.lang.reflect.RecordComponent;
 import java.time.Duration;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -73,18 +75,36 @@ class AdminAccountServiceTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private AccountAuditRepository audit;
+
     private SessionRevoker revoker;
     private AdminAccountService service;
+    private Long actorId;
+
+    private AdminAccountService serviceFor(String baseUrl) {
+        return new AdminAccountService(users, tokens, audit, revoker, transactionManager, Clock.systemUTC(), baseUrl);
+    }
+
+    /** An account that performs the admin actions without counting as an enabled admin (it is a plain user). */
+    private synchronized long actor() {
+        if (actorId == null) {
+            actorId = account("actor@example.com", UserRole.USER, true);
+        }
+        return actorId;
+    }
 
     @BeforeEach
     void setUp() {
         cleanUp();
         revoker = Mockito.mock(SessionRevoker.class);
-        service = new AdminAccountService(users, tokens, revoker, transactionManager, BASE_URL);
+        actorId = null;
+        service = serviceFor(BASE_URL);
     }
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM users");
     }
@@ -153,7 +173,7 @@ class AdminAccountServiceTest {
         account("boss@example.com", UserRole.ADMIN, true);
         long ana = account("ana@example.com", UserRole.USER, true);
 
-        service.setEnabled(ana, false);
+        service.setEnabled(actor(), ana, false);
 
         assertThat(enabled(ana)).isFalse();
         verify(revoker).revokeAll(Mockito.eq(ana), Mockito.eq("ana@example.com"), isNull());
@@ -163,7 +183,7 @@ class AdminAccountServiceTest {
     void enablingAUserPersistsItWithoutRevokingAnything() {
         long ana = account("ana@example.com", UserRole.USER, false);
 
-        service.setEnabled(ana, true);
+        service.setEnabled(actor(), ana, true);
 
         assertThat(enabled(ana)).isTrue();
         verify(revoker, never()).revokeAll(anyLong(), anyString(), Mockito.any());
@@ -174,7 +194,7 @@ class AdminAccountServiceTest {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
         account("ana@example.com", UserRole.USER, true);
 
-        AdminRejectedException rejected = rejection(() -> service.setEnabled(boss, false));
+        AdminRejectedException rejected = rejection(() -> service.setEnabled(actor(), boss, false));
 
         assertThat(rejected.getMessageKey()).isEqualTo("admin.error.lastAdmin");
         assertThat(enabled(boss)).isTrue();
@@ -186,10 +206,10 @@ class AdminAccountServiceTest {
         long first = account("first@example.com", UserRole.ADMIN, true);
         long second = account("second@example.com", UserRole.ADMIN, true);
 
-        service.setEnabled(second, false);
+        service.setEnabled(actor(), second, false);
 
         assertThat(enabled(second)).isFalse();
-        assertThat(rejection(() -> service.setEnabled(first, false)).getMessageKey())
+        assertThat(rejection(() -> service.setEnabled(actor(), first, false)).getMessageKey())
                 .isEqualTo("admin.error.lastAdmin");
         assertThat(enabled(first)).isTrue();
     }
@@ -199,7 +219,7 @@ class AdminAccountServiceTest {
         long active = account("active@example.com", UserRole.ADMIN, true);
         account("gone@example.com", UserRole.ADMIN, false);
 
-        assertThat(rejection(() -> service.setEnabled(active, false)).getMessageKey())
+        assertThat(rejection(() -> service.setEnabled(actor(), active, false)).getMessageKey())
                 .isEqualTo("admin.error.lastAdmin");
         assertThat(enabled(active)).isTrue();
     }
@@ -209,8 +229,8 @@ class AdminAccountServiceTest {
         long first = account("first@example.com", UserRole.ADMIN, true);
         long second = account("second@example.com", UserRole.ADMIN, false);
 
-        service.setEnabled(second, true);
-        service.setEnabled(first, false);
+        service.setEnabled(actor(), second, true);
+        service.setEnabled(actor(), first, false);
 
         assertThat(enabled(first)).isFalse();
         assertThat(enabled(second)).isTrue();
@@ -218,7 +238,7 @@ class AdminAccountServiceTest {
 
     @Test
     void disablingAnUnknownUserIsNotFound() {
-        assertThatThrownBy(() -> service.setEnabled(987654L, false)).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> service.setEnabled(actor(), 987654L, false)).isInstanceOf(NoSuchElementException.class);
         verify(revoker, never()).revokeAll(anyLong(), anyString(), Mockito.any());
     }
 
@@ -226,6 +246,7 @@ class AdminAccountServiceTest {
     void twoAdminsDisablingEachOtherAtTheSameTimeNeverLeaveNoneEnabled() throws Exception {
         long first = account("first@example.com", UserRole.ADMIN, true);
         long second = account("second@example.com", UserRole.ADMIN, true);
+        actor();
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch go = new CountDownLatch(1);
         try {
@@ -247,7 +268,7 @@ class AdminAccountServiceTest {
     private boolean attemptDisable(CountDownLatch go, long userId) throws InterruptedException {
         go.await();
         try {
-            service.setEnabled(userId, false);
+            service.setEnabled(actor(), userId, false);
             return true;
         } catch (AdminRejectedException e) {
             return false;
@@ -306,13 +327,13 @@ class AdminAccountServiceTest {
         tokenRepository.save(AccountToken.invitation("e".repeat(64), boss, "expired", Instant.now().minusSeconds(7200),
                 Instant.now().minusSeconds(3600)));
 
-        assertThat(service.revokeInvitation(revoked.id())).isTrue();
+        assertThat(service.revokeInvitation(actor(), revoked.id())).isTrue();
 
         assertThat(service.pendingInvitations()).extracting(InvitationView::id).containsExactly(kept.id());
         assertThat(tokens.isRedeemable(tokenOf(revoked, "/register"), TokenPurpose.INVITATION)).isFalse();
-        assertThat(service.revokeInvitation(revoked.id())).isFalse();
-        assertThat(service.revokeInvitation(used.id())).isFalse();
-        assertThat(service.revokeInvitation(987654L)).isFalse();
+        assertThat(service.revokeInvitation(actor(), revoked.id())).isFalse();
+        assertThat(service.revokeInvitation(actor(), used.id())).isFalse();
+        assertThat(service.revokeInvitation(actor(), 987654L)).isFalse();
     }
 
     // ---- password-reset links -------------------------------------------------------------
@@ -387,11 +408,11 @@ class AdminAccountServiceTest {
         });
         assertThat(service.pendingPasswordResets().toString()).doesNotContain(raw);
 
-        assertThat(service.revokePasswordReset(link.id())).isTrue();
+        assertThat(service.revokePasswordReset(actor(), link.id())).isTrue();
 
         assertThat(service.pendingPasswordResets()).isEmpty();
         assertThat(tokens.isRedeemable(raw, TokenPurpose.PASSWORD_RESET)).isFalse();
-        assertThat(service.revokePasswordReset(link.id())).isFalse();
+        assertThat(service.revokePasswordReset(actor(), link.id())).isFalse();
     }
 
     @Test
@@ -399,15 +420,143 @@ class AdminAccountServiceTest {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
         IssuedLink invitation = service.issueInvitation(boss, null);
 
-        assertThat(service.revokePasswordReset(invitation.id())).isFalse();
+        assertThat(service.revokePasswordReset(actor(), invitation.id())).isFalse();
         assertThat(tokens.isRedeemable(tokenOf(invitation, "/register"), TokenPurpose.INVITATION)).isTrue();
+    }
+
+    // ---- disabled targets -----------------------------------------------------------------
+
+    @Test
+    void aResetLinkIsRefusedForADisabledUser() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long off = account("off@example.com", UserRole.USER, false);
+
+        assertThat(rejection(() -> service.issuePasswordReset(boss, off)).getMessageKey())
+                .isEqualTo("admin.error.resetDisabled");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isZero();
+        assertThat(auditActions()).isEmpty();
+    }
+
+    // ---- the audit trail ------------------------------------------------------------------
+
+    private List<String> auditActions() {
+        return jdbc.queryForList("SELECT action FROM account_audit ORDER BY id", String.class);
+    }
+
+    @Test
+    void enablingAndDisablingAreAuditedWithActorAndTarget() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+
+        service.setEnabled(boss, ana, false);
+        service.setEnabled(boss, ana, true);
+
+        assertThat(auditActions()).containsExactly("USER_DISABLED", "USER_ENABLED");
+        assertThat(jdbc.queryForList("SELECT actor_user_id FROM account_audit", Long.class)).containsOnly(boss);
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnly(ana);
+    }
+
+    @Test
+    void aRefusedDisableLeavesNoAuditEntry() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+
+        rejection(() -> service.setEnabled(boss, boss, false));
+
+        assertThat(auditActions()).isEmpty();
+    }
+
+    @Test
+    void invitationsAreAuditedWhenIssuedAndWhenRevokedButNotWhenRevokingChangesNothing() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink link = service.issueInvitation(boss, "for Ana");
+
+        assertThat(service.revokeInvitation(boss, link.id())).isTrue();
+        assertThat(service.revokeInvitation(boss, link.id())).isFalse();
+        assertThat(service.revokeInvitation(boss, 987654L)).isFalse();
+
+        assertThat(auditActions()).containsExactly("INVITATION_ISSUED", "INVITATION_REVOKED");
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class))
+                .containsOnlyNulls();
+    }
+
+    @Test
+    void resetLinksAreAuditedWithTheTargetWhenIssuedAndWhenRevoked() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        IssuedLink link = service.issuePasswordReset(boss, ana);
+
+        assertThat(service.revokePasswordReset(boss, link.id())).isTrue();
+        assertThat(service.revokePasswordReset(boss, link.id())).isFalse();
+
+        assertThat(auditActions()).containsExactly("RESET_ISSUED", "RESET_REVOKED");
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnly(ana);
+    }
+
+    @Test
+    void aRefusedResetLeavesNoAuditEntry() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long other = account("other@example.com", UserRole.ADMIN, true);
+
+        rejection(() -> service.issuePasswordReset(boss, other));
+
+        assertThat(auditActions()).isEmpty();
+    }
+
+    @Test
+    void theAuditTrailNeverHoldsATokenOrALink() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        String invitation = tokenOf(service.issueInvitation(boss, "x"), "/register");
+        String reset = tokenOf(service.issuePasswordReset(boss, ana), "/reset");
+
+        String dump = String.join("|", jdbc.queryForList(
+                "SELECT CAST(id AS VARCHAR) || actor_user_id || action || created_at FROM account_audit", String.class));
+        assertThat(dump).doesNotContain(invitation).doesNotContain(reset).doesNotContain("token").doesNotContain("http");
+        assertThat(service.recentActivity().toString()).doesNotContain(invitation).doesNotContain(reset);
+    }
+
+    @Test
+    void recentActivityShowsEmailsNewestFirstAndAtMostFifty() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        service.issueInvitation(boss, null);
+        for (int i = 0; i < 55; i++) {
+            service.setEnabled(boss, ana, i % 2 == 1);
+        }
+
+        List<AdminAccountService.ActivityView> activity = service.recentActivity();
+
+        assertThat(activity).hasSize(50);
+        assertThat(activity.get(0).actorEmail()).isEqualTo("boss@example.com");
+        assertThat(activity.get(0).targetEmail()).isEqualTo("ana@example.com");
+        assertThat(activity.get(0).action()).isEqualTo(com.misfinanzas.expensetracker.domain.AuditAction.USER_DISABLED);
+        assertThat(activity).extracting(AdminAccountService.ActivityView::createdAt).isSortedAccordingTo(
+                java.util.Comparator.reverseOrder());
+    }
+
+    @Test
+    void anInvitationActivityHasNoTargetEmail() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        service.issueInvitation(boss, null);
+
+        assertThat(service.recentActivity()).singleElement().satisfies(entry -> {
+            assertThat(entry.targetEmail()).isNull();
+            assertThat(entry.action()).isEqualTo(com.misfinanzas.expensetracker.domain.AuditAction.INVITATION_ISSUED);
+        });
+    }
+
+    @Test
+    void theActivityViewCarriesOnlyEmailsActionAndTime() {
+        assertThat(Arrays.stream(AdminAccountService.ActivityView.class.getRecordComponents())
+                .map(RecordComponent::getName))
+                .containsExactlyInAnyOrder("actorEmail", "targetEmail", "action", "createdAt");
     }
 
     // ---- the base URL ---------------------------------------------------------------------
 
     @Test
     void aTrailingSlashOnTheBaseUrlIsDropped() {
-        AdminAccountService slashed = new AdminAccountService(users, tokens, revoker, transactionManager, BASE_URL + "/");
+        AdminAccountService slashed = serviceFor(BASE_URL + "/");
         long boss = account("boss@example.com", UserRole.ADMIN, true);
 
         assertThat(slashed.issueInvitation(boss, null).url()).startsWith(BASE_URL + "/register?token=");
@@ -415,7 +564,7 @@ class AdminAccountServiceTest {
 
     @Test
     void aBaseUrlWithAPathPrefixIsKept() {
-        AdminAccountService prefixed = new AdminAccountService(users, tokens, revoker, transactionManager, "https://example.org/finanzas/");
+        AdminAccountService prefixed = serviceFor("https://example.org/finanzas/");
         long boss = account("boss@example.com", UserRole.ADMIN, true);
 
         assertThat(prefixed.issueInvitation(boss, null).url()).startsWith("https://example.org/finanzas/register?token=");
@@ -426,7 +575,7 @@ class AdminAccountServiceTest {
             "https://", "https://example.org?x=1", "https://example.org/#frag", "https://user:pw@example.org",
             "https://exa mple.org"})
     void anUnusableBaseUrlFailsFastWithoutEchoingIt(String baseUrl) {
-        assertThatThrownBy(() -> new AdminAccountService(users, tokens, revoker, transactionManager, baseUrl))
+        assertThatThrownBy(() -> serviceFor(baseUrl))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("app.public-base-url")
                 .hasMessageNotContaining("pw")
@@ -435,6 +584,6 @@ class AdminAccountServiceTest {
 
     @Test
     void aNullBaseUrlFailsFast() {
-        assertThatCode(() -> new AdminAccountService(users, tokens, revoker, transactionManager, null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("app.public-base-url");
+        assertThatCode(() -> serviceFor(null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("app.public-base-url");
     }
 }

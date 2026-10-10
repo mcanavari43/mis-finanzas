@@ -42,19 +42,27 @@ public class AdminUserController {
         return page(model);
     }
 
+    @GetMapping("/activity")
+    public String activity(Model model) {
+        model.addAttribute("activity", accounts.recentActivity());
+        model.addAttribute("dateTime", AdminDates.FORMAT);
+        model.addAttribute("section", "activity");
+        return "admin/activity";
+    }
+
     @PostMapping("/users/disable")
-    public String disable(@RequestParam("id") long id, RedirectAttributes redirect) {
-        return toggle(id, false, "admin.users.disabledNotice", redirect);
+    public String disable(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
+        return toggle(adminId, id, false, "admin.users.disabledNotice", redirect);
     }
 
     @PostMapping("/users/enable")
-    public String enable(@RequestParam("id") long id, RedirectAttributes redirect) {
-        return toggle(id, true, "admin.users.enabledNotice", redirect);
+    public String enable(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
+        return toggle(adminId, id, true, "admin.users.enabledNotice", redirect);
     }
 
-    private String toggle(long id, boolean enabled, String noticeKey, RedirectAttributes redirect) {
+    private String toggle(long adminId, long id, boolean enabled, String noticeKey, RedirectAttributes redirect) {
         try {
-            accounts.setEnabled(id, enabled);
+            accounts.setEnabled(adminId, id, enabled);
             redirect.addFlashAttribute("notice", noticeKey);
         } catch (AdminRejectedException e) {
             redirect.addFlashAttribute("error", e.getMessageKey());
@@ -78,8 +86,8 @@ public class AdminUserController {
     }
 
     @PostMapping("/resets/revoke")
-    public String revokeReset(@RequestParam("id") long id, RedirectAttributes redirect) {
-        if (accounts.revokePasswordReset(id)) {
+    public String revokeReset(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
+        if (accounts.revokePasswordReset(adminId, id)) {
             redirect.addFlashAttribute("notice", "admin.resets.revokedNotice");
         } else {
             redirect.addFlashAttribute("error", "admin.resets.notPending");

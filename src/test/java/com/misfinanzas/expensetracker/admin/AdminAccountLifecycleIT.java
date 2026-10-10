@@ -73,6 +73,7 @@ class AdminAccountLifecycleIT {
         }
         rateLimiter.clear(LoginThrottleFilter.ipKey(LOOPBACK));
         rateLimiter.clear("register:" + LOOPBACK);
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM persistent_logins");
         jdbc.update("DELETE FROM users");
@@ -189,6 +190,7 @@ class AdminAccountLifecycleIT {
         assertThat(cookieOnly.status()).isEqualTo(302);
         assertThat(cookieOnly.location()).endsWith("/login");
         assertThat(get("/dashboard", boss).status()).isEqualTo(200);
+        assertThat(jdbc.queryForList("SELECT action FROM account_audit", String.class)).containsExactly("USER_DISABLED");
     }
 
     @Test

@@ -50,8 +50,8 @@ public class AdminInvitationController {
     }
 
     @PostMapping("/revoke")
-    public String revoke(@RequestParam("id") long id, RedirectAttributes redirect) {
-        if (accounts.revokeInvitation(id)) {
+    public String revoke(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
+        if (accounts.revokeInvitation(adminId, id)) {
             redirect.addFlashAttribute("notice", "admin.invitations.revokedNotice");
         } else {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");

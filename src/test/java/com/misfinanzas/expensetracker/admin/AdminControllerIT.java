@@ -101,6 +101,7 @@ class AdminControllerIT {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM transactions");
         jdbc.update("DELETE FROM category_budgets");
@@ -132,7 +133,7 @@ class AdminControllerIT {
     // ---- who may open the panel -----------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations"})
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
     void anonymousVisitorsGetNotFoundNotALoginRedirect(String path) throws Exception {
         mockMvc.perform(get(path))
                 .andExpect(status().isNotFound())
@@ -150,7 +151,7 @@ class AdminControllerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations"})
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
     void aSignedInNormalUserGetsNotFound(String path) throws Exception {
         mockMvc.perform(get(path).with(user(TestUsers.principal(ana))))
                 .andExpect(status().isNotFound());
@@ -193,6 +194,49 @@ class AdminControllerIT {
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/login").param("email", "ana@example.com").param("password", "x"))
                 .andExpect(status().isForbidden());
+    }
+
+    // ---- activity and disabled users ------------------------------------------------------
+
+    @Test
+    void theActivityPageListsWhatTheAdminDidWithoutAnyTokenOrLink() throws Exception {
+        String invitation = rawTokenIn(mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "for Ben")).andReturn().getResponse().getContentAsString(), "register");
+        String reset = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)));
+
+        String body = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("boss@example.com", "ana@example.com", "Cuenta desactivada", "Enlace de restablecimiento generado",
+                "Invitación creada");
+        assertThat(body).doesNotContain(invitation).doesNotContain(reset).doesNotContain("for Ben");
+        assertThat(jdbc.queryForList("SELECT action FROM account_audit ORDER BY id", String.class))
+                .containsExactly("INVITATION_ISSUED", "RESET_ISSUED", "USER_DISABLED");
+    }
+
+    @Test
+    void theActivityPageIsReadOnly() throws Exception {
+        String body = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("action=\"/admin/");
+        mockMvc.perform(post("/admin/activity").with(user(adminPrincipal)).with(csrf()))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void aResetLinkForADisabledUserIsRefusedWithAMessage() throws Exception {
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
+
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
+
+        assertThat(tokenCount()).isZero();
     }
 
     @Test
@@ -440,7 +484,7 @@ class AdminControllerIT {
         mockMvc.perform(get("/admin/users").param("lang", language).session(session).with(user(adminPrincipal)));
         mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).session(session).param("label", "x"));
 
-        for (String page : new String[] {"/admin/users", "/admin/invitations"}) {
+        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
             String body = mockMvc.perform(get(page).session(session).with(user(adminPrincipal)))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(body).as("%s in %s has no missing message keys", page, language).doesNotContain("??");

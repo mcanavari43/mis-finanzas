@@ -33,8 +33,11 @@ class AdminIsolationArchTest {
             ROOT + ".domain.UserRole",
             ROOT + ".domain.AccountToken",
             ROOT + ".domain.TokenPurpose",
+            ROOT + ".domain.AccountAudit",
+            ROOT + ".domain.AuditAction",
             ROOT + ".repository.UserRepository",
             ROOT + ".repository.AccountTokenRepository",
+            ROOT + ".repository.AccountAuditRepository",
             ROOT + ".service.AccountTokenService",
             ROOT + ".security.SessionRevoker");
 

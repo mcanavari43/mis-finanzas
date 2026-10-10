@@ -1,8 +1,11 @@
 package com.misfinanzas.expensetracker.admin;
 
+import com.misfinanzas.expensetracker.domain.AccountAudit;
 import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.AuditAction;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
@@ -13,11 +16,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * What an administrator may do to accounts: list them, enable and disable them, hand out
@@ -52,19 +58,28 @@ public class AdminAccountService {
     public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt) {
     }
 
+    /** One line of the Activity list: who did what to whom and when. No token or link is ever recorded. */
+    public record ActivityView(String actorEmail, String targetEmail, AuditAction action, Instant createdAt) {
+    }
+
     public record ResetView(long id, String userEmail, Instant createdAt, Instant expiresAt) {
     }
 
     private final UserRepository users;
     private final AccountTokenService tokens;
+    private final AccountAuditRepository audit;
     private final SessionRevoker sessionRevoker;
     private final TransactionTemplate transaction;
+    private final Clock clock;
     private final String baseUrl;
 
-    public AdminAccountService(UserRepository users, AccountTokenService tokens, SessionRevoker sessionRevoker,
-                               PlatformTransactionManager transactionManager, String publicBaseUrl) {
+    public AdminAccountService(UserRepository users, AccountTokenService tokens, AccountAuditRepository audit,
+                               SessionRevoker sessionRevoker, PlatformTransactionManager transactionManager,
+                               Clock clock, String publicBaseUrl) {
         this.users = users;
         this.tokens = tokens;
+        this.audit = audit;
+        this.clock = clock;
         this.sessionRevoker = sessionRevoker;
         this.transaction = new TransactionTemplate(transactionManager);
         this.baseUrl = normalizeBaseUrl(publicBaseUrl);
@@ -111,7 +126,7 @@ public class AdminAccountService {
      * @throws NoSuchElementException if there is no such account
      * @throws AdminRejectedException {@code admin.error.lastAdmin}
      */
-    public void setEnabled(long userId, boolean enabled) {
+    public void setEnabled(long adminId, long userId, boolean enabled) {
         String email = transaction.execute(status -> {
             User target = users.findById(userId).orElseThrow(() -> new NoSuchElementException("No such account"));
             if (!enabled && target.getRole() == UserRole.ADMIN) {
@@ -123,6 +138,7 @@ public class AdminAccountService {
             }
             String targetEmail = target.getEmail();
             users.updateEnabled(userId, enabled);
+            record(adminId, userId, enabled ? AuditAction.USER_ENABLED : AuditAction.USER_DISABLED);
             return targetEmail;
         });
         if (!enabled) {
@@ -134,7 +150,12 @@ public class AdminAccountService {
 
     /** Creates an invitation; the returned link is the only time its raw token is available. */
     public IssuedLink issueInvitation(long adminId, String label) {
-        return link(tokens.issueInvitation(adminId, label), REGISTER_PATH);
+        IssuedToken issued = transaction.execute(status -> {
+            IssuedToken token = tokens.issueInvitation(adminId, label);
+            record(adminId, null, AuditAction.INVITATION_ISSUED);
+            return token;
+        });
+        return link(issued, REGISTER_PATH);
     }
 
     public List<InvitationView> pendingInvitations() {
@@ -145,8 +166,14 @@ public class AdminAccountService {
     }
 
     /** False when the invitation is unknown, already used or already revoked. */
-    public boolean revokeInvitation(long invitationId) {
-        return tokens.revokeInvitation(invitationId);
+    public boolean revokeInvitation(long adminId, long invitationId) {
+        return Boolean.TRUE.equals(transaction.execute(status -> {
+            boolean revoked = tokens.revokeInvitation(invitationId);
+            if (revoked) {
+                record(adminId, null, AuditAction.INVITATION_REVOKED);
+            }
+            return revoked;
+        }));
     }
 
     // ---- password-reset links -------------------------------------------------------------
@@ -165,8 +192,13 @@ public class AdminAccountService {
             if (target.getRole() != UserRole.USER || targetUserId == adminId) {
                 throw new AdminRejectedException("admin.error.resetNotAllowed");
             }
+            if (!target.isEnabled()) {
+                throw new AdminRejectedException("admin.error.resetDisabled");
+            }
             tokens.revokePendingPasswordResets(targetUserId);
-            return tokens.issuePasswordReset(adminId, targetUserId);
+            IssuedToken token = tokens.issuePasswordReset(adminId, targetUserId);
+            record(adminId, targetUserId, AuditAction.RESET_ISSUED);
+            return token;
         });
         return link(issued, RESET_PATH);
     }
@@ -183,8 +215,38 @@ public class AdminAccountService {
     }
 
     /** False when the link is unknown, already used or already revoked. */
-    public boolean revokePasswordReset(long resetId) {
-        return tokens.revokePasswordReset(resetId);
+    public boolean revokePasswordReset(long adminId, long resetId) {
+        return Boolean.TRUE.equals(transaction.execute(status -> {
+            // The target comes from the pending list: only a pending link can be revoked anyway.
+            Long target = tokens.pendingPasswordResets().stream().filter(token -> token.getId().equals(resetId))
+                    .map(AccountToken::getUserId).findFirst().orElse(null);
+            boolean revoked = tokens.revokePasswordReset(resetId);
+            if (revoked) {
+                record(adminId, target, AuditAction.RESET_REVOKED);
+            }
+            return revoked;
+        }));
+    }
+
+    // ---- activity -------------------------------------------------------------------------
+
+    /** The latest 50 audited actions, newest first, with the emails of actor and target. */
+    public List<ActivityView> recentActivity() {
+        List<AccountAudit> latest = audit.findTop50ByOrderByCreatedAtDescIdDesc();
+        Map<Long, String> emails = new HashMap<>();
+        List<Long> ids = latest.stream()
+                .flatMap(entry -> Stream.of(entry.getActorUserId(), entry.getTargetUserId()))
+                .filter(Objects::nonNull).distinct().toList();
+        users.findAllById(ids).forEach(user -> emails.put(user.getId(), user.getEmail()));
+        return latest.stream()
+                .map(entry -> new ActivityView(emails.get(entry.getActorUserId()),
+                        entry.getTargetUserId() == null ? null : emails.get(entry.getTargetUserId()),
+                        entry.getAction(), entry.getCreatedAt()))
+                .toList();
+    }
+
+    private void record(long adminId, Long targetUserId, AuditAction action) {
+        audit.save(new AccountAudit(adminId, targetUserId, action, clock.instant()));
     }
 
     private IssuedLink link(IssuedToken issued, String path) {
