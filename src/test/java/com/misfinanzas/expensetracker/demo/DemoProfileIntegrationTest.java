@@ -279,6 +279,26 @@ class DemoProfileIntegrationTest {
                 .andExpect(content().string(not(containsString("logout-form"))));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke",
+            "/admin/invitations", "/admin/invitations/revoke"})
+    void theAdminWritesDoNotExistInTheDemo(String path) throws Exception {
+        mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theDemoHasNoAdminBeansAndNoAdminLink() throws Exception {
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.admin.AdminAccountService.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.admin.AdminUserController.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.admin.AdminInvitationController.class)).isEmpty();
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"/admin\""))));
+    }
+
     @Test
     void healthIsTheOnlyExposedEndpoint_withoutDetails() throws Exception {
         mockMvc.perform(get("/actuator/health"))

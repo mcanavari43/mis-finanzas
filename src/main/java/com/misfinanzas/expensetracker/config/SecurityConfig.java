@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
+import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
@@ -21,13 +22,21 @@ import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
+import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.rememberme.JdbcTokenRepositoryImpl;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 import javax.sql.DataSource;
@@ -35,6 +44,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -53,6 +63,8 @@ public class SecurityConfig {
 
     static final String REMEMBER_ME_COOKIE = "remember-me";
     static final Duration REMEMBER_ME_VALIDITY = Duration.ofDays(30);
+
+    private static final String ADMIN_PATHS = "/admin/**";
 
     private static final String[] PUBLIC_PATHS = {
             "/login", "/register", "/register/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
@@ -133,9 +145,19 @@ public class SecurityConfig {
                                               UserRepository users, Clock clock) throws Exception {
         common(http);
         LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock);
+        HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
+        AntPathRequestMatcher adminPaths = new AntPathRequestMatcher(ADMIN_PATHS);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        // Admin only; everyone else (anonymous included) is answered 404, see HiddenAdminHandlers.
+                        .requestMatchers(ADMIN_PATHS).hasRole("ADMIN")
                         .anyRequest().authenticated())
+                // Explicit handlers, because with a single registered default Spring would apply it to EVERY
+                // path (and with several it falls back to the first): /admin/** is answered 404, everything
+                // else keeps the login redirect and the plain 403.
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint(entryPoint(hiddenAdmin, adminPaths))
+                        .accessDeniedHandler(deniedHandler(hiddenAdmin, adminPaths)))
                 .formLogin(form -> form
                         .loginPage("/login")
                         .usernameParameter("email")
@@ -152,6 +174,20 @@ public class SecurityConfig {
                                 .sessionRegistry(sessionRegistry)))
                 .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    private static AuthenticationEntryPoint entryPoint(HiddenAdminHandlers hiddenAdmin, RequestMatcher adminPaths) {
+        LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> byPath = new LinkedHashMap<>();
+        byPath.put(adminPaths, hiddenAdmin);
+        DelegatingAuthenticationEntryPoint delegating = new DelegatingAuthenticationEntryPoint(byPath);
+        delegating.setDefaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"));
+        return delegating;
+    }
+
+    private static AccessDeniedHandler deniedHandler(HiddenAdminHandlers hiddenAdmin, RequestMatcher adminPaths) {
+        LinkedHashMap<RequestMatcher, AccessDeniedHandler> byPath = new LinkedHashMap<>();
+        byPath.put(adminPaths, hiddenAdmin);
+        return new RequestMatcherDelegatingAccessDeniedHandler(byPath, new AccessDeniedHandlerImpl());
     }
 
     /**

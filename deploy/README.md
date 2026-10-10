@@ -888,6 +888,38 @@ casually, and keep it out of the backups of the data volume.
 
 The demo does not use it (it never stores a key).
 
+### 13.11 Public address for invitation and reset links (APP_PUBLIC_BASE_URL)
+
+The admin panel (`/admin`, visible to administrators only) creates invitation
+links (`/register?token=...`) and password-reset links (`/reset?token=...`).
+Those links are built from `APP_PUBLIC_BASE_URL`, **never from the request's
+Host header**, so a forged `Host` or `X-Forwarded-Host` cannot make the app hand
+out a link that points at another site.
+
+Set it in `deploy/prod/.env` to the address people really use, as an absolute
+URL with no trailing path, no query string and no credentials:
+
+```
+APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
+```
+
+- The default is `http://localhost:8080`, which is only right for a local run.
+  **If you forget to set it on the VPS, every link the admin panel produces
+  points at localhost** and is useless to the person you send it to; check the
+  first invitation link after any deploy.
+- The app refuses to start when the value is present but is not an absolute
+  http(s) URL (the message names `app.public-base-url`).
+- A link is shown once, in the page that creates it: the database keeps only a
+  hash, so a lost link cannot be recovered, only revoked and replaced. Send it
+  over a private channel.
+- Lifetimes: invitations last 7 days (`APP_INVITATION_TTL`), reset links 24
+  hours (`APP_RESET_TTL`); both accept values such as `48h` or `7d`.
+- nginx access logs record the query string of `/register?token=...` and
+  `/reset?token=...`. Strip the query string for those two paths from the access
+  log format (S7 of the multi-user rollout ships the nginx notes).
+- The reset page itself arrives with the next slice; until then reset links can
+  be created and revoked but not redeemed.
+
 ## Notes
 
 - **Security posture.** Several measures limit what the public instance can

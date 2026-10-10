@@ -29,7 +29,8 @@ services:
       # Loopback only: reachable solely through the host nginx.
       - "127.0.0.1:9201:8080"
     # APP_MASTER_KEY (required: the app refuses to start without it; see
-    # deploy/README.md 13.10), the owner account (APP_ADMIN_EMAIL,
+    # deploy/README.md 13.10), the public address used in invitation and
+    # reset links (APP_PUBLIC_BASE_URL, see 13.11), the owner account (APP_ADMIN_EMAIL,
     # APP_ADMIN_PASSWORD), one per line. Provider keys for receipt reading are
     # NOT set here any more: each user saves their own in /settings (stored
     # encrypted with APP_MASTER_KEY); GEMINI_API_KEY, OPENROUTER_API_KEY and
