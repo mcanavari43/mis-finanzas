@@ -58,6 +58,12 @@ with_prod_compose() {
   : >"$CASE/app/deploy/prod/compose.yml"
 }
 
+# with_staging_compose: also provide deploy/staging/compose.yml in the current case.
+with_staging_compose() {
+  mkdir -p "$CASE/app/deploy/staging"
+  : >"$CASE/app/deploy/staging/compose.yml"
+}
+
 # run_deploy <ssh command> <stdin> -> sets RC and OUT
 run_deploy() {
   set +e
@@ -95,7 +101,9 @@ rejected=(
   "bash"
   "deploy"
   "deploy dev"
-  "deploy staging $GOOD_SHA"
+  "deploy stage $GOOD_SHA"
+  "deploy Staging $GOOD_SHA"
+  "deploy staging-x $GOOD_SHA"
   "deploy dev abc1234"
   "deploy dev sha-ABC1234"
   "deploy dev sha-abc123"
@@ -198,6 +206,36 @@ printf '%s
 STUB_UNHEALTHY="$GOOD_SHA $PREV_SHA" run_deploy "deploy prod $GOOD_SHA" "$CREDS"
 check "fails when prod and its rollback are both unhealthy" rc_is 7
 check "  ... still logs out" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep -q '^logout ghcr.io'"
+
+# ---------- staging: the pre-production instance ----------
+new_case
+run_deploy "deploy staging $GOOD_SHA" "$CREDS"
+check "refuses staging while deploy/staging/compose.yml is missing" rc_is 3
+check "  ... with a clear message" grep -q "refusing to deploy staging" <<<"$OUT"
+check "  ... without calling docker" no_docker_calls
+
+new_case
+with_staging_compose
+run_deploy "deploy staging $GOOD_SHA" "$CREDS"
+check "deploys staging once deploy/staging/compose.yml exists" rc_is 0
+check "  ... runs the staging compose file with IMAGE_TAG" grep -q "^compose -f $CASE/app/deploy/staging/compose.yml up -d --no-build --pull never|IMAGE_TAG=$GOOD_SHA" "$CASE/stub/docker.calls"
+check "  ... never touches the demo or prod compose files" bash -c "! grep -qE 'deploy/(demo|prod)/compose.yml' '$CASE/stub/docker.calls'"
+check "  ... health-checks the staging port 9204" grep -qx "http://127.0.0.1:9204/actuator/health" "$CASE/stub/curl.urls"
+check "  ... records the tag under staging only" bash -c "grep -qx '$GOOD_SHA' '$CASE/state/staging.tag' && [[ ! -e '$CASE/state/dev.tag' && ! -e '$CASE/state/prod.tag' ]]"
+check "  ... logs the run" grep -q "SUCCESS: staging is healthy on $GOOD_SHA" "$CASE/log/deploy.log"
+
+new_case
+with_staging_compose
+with_prod_compose
+printf '%s
+' "$PREV_SHA" >"$CASE/state/staging.tag"
+printf '%s
+' "sha-3333333" >"$CASE/state/prod.tag"
+STUB_UNHEALTHY="$GOOD_SHA" run_deploy "deploy staging $GOOD_SHA" "$CREDS"
+check "rolls staging back to its own previous tag" rc_is 6
+check "  ... using the staging tag, not the prod one" grep -q "^compose -f $CASE/app/deploy/staging/compose.yml .*|IMAGE_TAG=$PREV_SHA" "$CASE/stub/docker.calls"
+check "  ... keeps the staging tag recorded" grep -qx "$PREV_SHA" "$CASE/state/staging.tag"
+check "  ... leaves the prod tag alone" grep -qx "sha-3333333" "$CASE/state/prod.tag"
 
 # ---------- failed health check with a previous tag: roll back ----------
 new_case

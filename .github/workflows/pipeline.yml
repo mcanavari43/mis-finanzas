@@ -136,6 +136,30 @@ jobs:
           docker compose -f deploy/prod/compose.yml config | grep -F 'pg_isready -h 127.0.0.1'
           rm deploy/prod/.env
 
+      # Staging must stay valid too, and must never share a name, volume or port
+      # with prod: a slip there would point staging at production data.
+      - name: Validate the staging compose file
+        run: |
+          cp deploy/staging/.env.example deploy/staging/.env
+          docker compose -f deploy/staging/compose.yml config --quiet
+          config="$(docker compose -f deploy/staging/compose.yml config)"
+          rm deploy/staging/.env
+          wants=(
+            '^name: mis-finanzas-staging$'
+            'container_name: mis-finanzas-staging$'
+            'container_name: mis-finanzas-staging-db$'
+            'name: mis-finanzas-staging-pgdata$'
+            'host_ip: 127\.0\.0\.1$'
+            'published: "?9204"?$'
+            'SPRING_PROFILES_ACTIVE: prod$'
+          )
+          for want in "${wants[@]}"; do
+            grep -qE "$want" <<<"$config" || { echo "::error::staging compose lacks: $want"; exit 1; }
+          done
+          if grep -qE 'mis-finanzas-prod|published: "?9201"?$' <<<"$config"; then
+            echo "::error::staging compose references a prod name or port"; exit 1
+          fi
+
   build:
     name: Build image
     needs: [unit-tests, integration-tests, deploy-script-tests]
