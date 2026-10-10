@@ -43,7 +43,7 @@ check "the query-free format never logs the query string"   lacks "$WORK/log_for
 DEMO_CONF="$HERE/demo.finanzas.omnigestion.app.conf"
 for header in Strict-Transport-Security X-Content-Type-Options Referrer-Policy X-Frame-Options Content-Security-Policy; do
   for file in "$WORK/block.conf" "$DEMO_CONF"; do
-    check "nginx does not add $header ($(basename "$file"))" lacks "$file" "^[[:space:]]*add_header[[:space:]]+$header[[:space:]]"
+    check "nginx does not add $header ($(basename "$file"))" lacks "$file" "^[[:space:]]*add_header[[:space:]]+${header}[[:space:]]"
   done
 done
 check "Permissions-Policy (not sent by the app) is set at server level" grep -Eq "^    add_header Permissions-Policy .* always;" "$WORK/block.conf"
