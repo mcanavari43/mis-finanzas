@@ -137,4 +137,24 @@ class LocaleControllerTest {
         assertThat(response.getStatus()).isEqualTo(302);
         assertThat(response.getRedirectedUrl()).isEqualTo("/transactions?a={y}");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "/register?token=SECRET|/register",
+            "http://localhost/register?token=SECRET|/register",
+            "http://localhost/reset?token=SECRET|/reset",
+            "/register/?token=SECRET&x=1|/register/",
+            "/reset/abc?token=SECRET|/reset/abc",
+            "/registered?token=keep|/registered?token=keep",
+            "/dashboard?token=keep|/dashboard?token=keep"})
+    void switchLocale_dropsTheQueryOfTokenBearingPages(String referer, String expected) {
+        LocaleController controller = new LocaleController(localeResolver);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("Referer", referer);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        String target = controller.switchLocale("it", request, response).getUrl();
+
+        assertThat(target).isEqualTo(expected).doesNotContain("SECRET");
+    }
 }
