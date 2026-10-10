@@ -57,7 +57,7 @@ class NoApiKeyStartupIntegrationTest {
 
     @Test
     void upload_fallsBackToManualEntry_whenNoApiKeyIsConfigured() throws Exception {
-        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
         mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
                 .andExpect(status().isOk())

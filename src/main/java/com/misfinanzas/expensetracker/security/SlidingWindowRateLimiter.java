@@ -68,6 +68,15 @@ public class SlidingWindowRateLimiter implements RateLimiter {
     }
 
     @Override
+    public synchronized boolean tryAcquire(String key, int limit, Duration window) {
+        if (isBlocked(key, limit, window)) {
+            return false;
+        }
+        record(key, window);
+        return true;
+    }
+
+    @Override
     public synchronized void clear(String key) {
         events.remove(key);
     }
