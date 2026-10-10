@@ -49,6 +49,14 @@ public class User {
     @Column(nullable = false, insertable = false, updatable = false, length = 16)
     private String tone = "normal";
 
+    /**
+     * When this account's password was last reset through a link an admin issued, or null. Written by
+     * the reset redemption (slice S6b, which also shows the user a notice); nothing sets it yet, so it
+     * is a read-only mapping here.
+     */
+    @Column(insertable = false, updatable = false)
+    private Instant passwordResetByAdminAt;
+
     protected User() {
         // JPA
     }
@@ -86,6 +94,10 @@ public class User {
 
     public Instant getLastLoginAt() {
         return lastLoginAt;
+    }
+
+    public Instant getPasswordResetByAdminAt() {
+        return passwordResetByAdminAt;
     }
 
     public String getTone() {

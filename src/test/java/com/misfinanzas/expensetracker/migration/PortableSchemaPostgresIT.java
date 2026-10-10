@@ -77,7 +77,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -363,5 +363,43 @@ class PortableSchemaPostgresIT {
         assertThatThrownBy(() -> jdbc.update("UPDATE users SET email = upper(email) WHERE id = ?", userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_users_email_lowercase");
+    }
+
+    // ---------- V8 account_audit on a real PostgreSQL ----------
+
+    private static final String ACCOUNT_AUDIT = "INSERT INTO account_audit (actor_user_id, target_user_id, action,"
+            + " created_at) VALUES (?, ?, ?, now())";
+
+    @Test
+    void everyAuditedActionIsAccepted() {
+        for (String action : new String[] {"INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
+                "USER_ENABLED", "USER_DISABLED"}) {
+            jdbc.update(ACCOUNT_AUDIT, userId, userId, action);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    void anUnknownAuditActionIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, userId, "PASSWORD_CHANGED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_audit_action");
+    }
+
+    @Test
+    void anAuditActorAndTargetMustBeExistingUsers() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, 987654321L, userId, "USER_DISABLED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_audit_actor");
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, 987654321L, "USER_DISABLED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_audit_target");
+    }
+
+    @Test
+    void usersHaveANullablePasswordResetByAdminMarker() {
+        assertThat(jdbc.queryForObject("SELECT password_reset_by_admin_at IS NULL FROM users WHERE id = ?",
+                Boolean.class, userId)).isTrue();
     }
 }
