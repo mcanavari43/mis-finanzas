@@ -4,6 +4,9 @@ import com.misfinanzas.expensetracker.domain.AiProvider;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
+import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordRejectedException;
+import org.springframework.mock.web.MockHttpSession;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +36,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -50,6 +54,9 @@ class SettingsControllerTest {
 
     @MockBean
     private AiSettingsService aiSettings;
+
+    @MockBean
+    private PasswordChangeService passwordChange;
 
     @Test
     void settingsWithoutAKeyOffersBothProvidersAndNoHint() throws Exception {
@@ -180,5 +187,131 @@ class SettingsControllerTest {
         form.setApiKey(KEY);
 
         assertThat(form.toString()).doesNotContain(KEY);
+    }
+
+    private static final String CURRENT = "current-horse-battery";
+    private static final String NEXT = "another-horse-battery";
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder passwordPost(
+            String current, String next, String confirm) {
+        return post("/settings/password").with(csrf()).with(user(TestUsers.principal(7)))
+                .param("currentPassword", current).param("newPassword", next).param("confirmPassword", confirm);
+    }
+
+    @Test
+    void thePageOffersAPasswordFormWhoseFieldsAreNeverPrefilled() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("action=\"/settings/password\"")))
+                .andReturn().getResponse().getContentAsString();
+
+        for (String field : new String[]{"currentPassword", "newPassword", "confirmPassword"}) {
+            assertThat(html).containsPattern("<input[^>]*type=\"password\"[^>]*name=\"" + field + "\"|"
+                    + "<input[^>]*name=\"" + field + "\"[^>]*type=\"password\"");
+            assertThat(html).doesNotContainPattern("name=\"" + field + "\"[^>]*value=");
+        }
+    }
+
+    @Test
+    void changingThePasswordPassesTheCallerAndTheCurrentSessionThenRedirectsWithANotice() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(passwordPost(CURRENT, NEXT, NEXT).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("notice", "settings.password.savedNotice"));
+
+        verify(passwordChange).change(7L, CURRENT, NEXT, session.getId());
+    }
+
+    @Test
+    void theRememberMeCookieIsClearedOnSuccess() throws Exception {
+        mockMvc.perform(passwordPost(CURRENT, NEXT, NEXT).session(new MockHttpSession()))
+                .andExpect(cookie().maxAge("remember-me", 0));
+    }
+
+    @Test
+    void aWrongCurrentPasswordIsAFieldErrorAndNothingIsEchoed(CapturedOutput output) throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        doThrow(new PasswordRejectedException("currentPassword", "settings.password.current.invalid"))
+                .when(passwordChange).change(eq(7L), any(), any(), any());
+
+        mockMvc.perform(passwordPost("wrong-current-pass", NEXT, NEXT))
+                .andExpect(status().isOk())
+                .andExpect(view().name("settings"))
+                .andExpect(model().attributeHasFieldErrorCode("passwordForm", "currentPassword",
+                        "settings.password.current.invalid"))
+                .andExpect(content().string(containsString("contraseña actual no es correcta")))
+                .andExpect(content().string(not(containsString("wrong-current-pass"))))
+                .andExpect(content().string(not(containsString(NEXT))));
+
+        assertThat(output.getAll()).doesNotContain("wrong-current-pass").doesNotContain(NEXT);
+    }
+
+    @Test
+    void aPolicyViolationIsAFieldErrorOnTheNewPassword() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        doThrow(new PasswordRejectedException("newPassword", "register.password.common"))
+                .when(passwordChange).change(eq(7L), any(), any(), any());
+
+        mockMvc.perform(passwordPost(CURRENT, "qwerty123456", "qwerty123456"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("passwordForm", "newPassword",
+                        "register.password.common"))
+                .andExpect(content().string(not(containsString("qwerty123456"))));
+    }
+
+    @Test
+    void aMismatchedConfirmationIsRejectedWithoutCallingTheService() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(passwordPost(CURRENT, NEXT, NEXT + "x"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("passwordForm", "confirmPassword",
+                        "register.password.mismatch"))
+                .andExpect(content().string(not(containsString(NEXT))));
+
+        verify(passwordChange, never()).change(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void theThrottleIsAnswered429WithAMessage() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        doThrow(new PasswordRejectedException("throttle", "settings.password.throttled"))
+                .when(passwordChange).change(eq(7L), any(), any(), any());
+
+        mockMvc.perform(passwordPost(CURRENT, NEXT, NEXT))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(view().name("settings"))
+                .andExpect(content().string(containsString("Demasiados intentos")));
+    }
+
+    @Test
+    void aPasswordWriteWithoutACsrfTokenIsForbidden() throws Exception {
+        mockMvc.perform(post("/settings/password").with(user(TestUsers.principal(7)))
+                        .param("currentPassword", CURRENT).param("newPassword", NEXT).param("confirmPassword", NEXT))
+                .andExpect(status().isForbidden());
+
+        verify(passwordChange, never()).change(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void getOnThePasswordUrlLeadsToTheSettingsPage() throws Exception {
+        mockMvc.perform(get("/settings/password").with(user(TestUsers.principal(7))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings#password"));
+    }
+
+    @Test
+    void thePasswordFormObjectNeverPrintsAPassword() {
+        PasswordChangeForm form = new PasswordChangeForm();
+        form.setCurrentPassword(CURRENT);
+        form.setNewPassword(NEXT);
+        form.setConfirmPassword(NEXT);
+
+        assertThat(form.toString()).doesNotContain(CURRENT).doesNotContain(NEXT);
     }
 }
