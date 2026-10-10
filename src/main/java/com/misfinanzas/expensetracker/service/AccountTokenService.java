@@ -26,6 +26,8 @@ public class AccountTokenService {
     /** The longest raw token worth looking up (a real one is 43 characters). */
     static final int MAX_RAW_LENGTH = 128;
     static final int MAX_LABEL_LENGTH = 100;
+    /** The longest an invitation or reset link may be configured to stay valid. */
+    static final Duration MAX_TTL = Duration.ofHours(48);
 
     /** A freshly issued invitation; {@code rawToken} is shown to the admin once. */
     public record IssuedToken(Long id, String rawToken, Instant expiresAt) {
@@ -44,6 +46,8 @@ public class AccountTokenService {
 
     public AccountTokenService(AccountTokenRepository tokens, TokenCodec codec, Clock clock, Duration invitationTtl,
                                Duration resetTtl) {
+        requireValidTtl(invitationTtl, "app.tokens.invitation-ttl", "APP_INVITATION_TTL");
+        requireValidTtl(resetTtl, "app.tokens.reset-ttl", "APP_RESET_TTL");
         this.tokens = tokens;
         this.codec = codec;
         this.clock = clock;
@@ -129,6 +133,19 @@ public class AccountTokenService {
     /** Revokes one pending reset link; false when it was unknown, already used or already revoked. */
     public boolean revokePasswordReset(long id) {
         return tokens.revokePasswordReset(id, clock.instant()) == 1;
+    }
+
+    /** Fail fast at startup: a link must live for a positive time, and never longer than {@link #MAX_TTL}. */
+    private static void requireValidTtl(Duration ttl, String property, String env) {
+        if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+            throw new IllegalStateException(property + " (" + env + ") must be a positive duration, "
+                    + "for example 24h, and at most 48h");
+        }
+        if (ttl.compareTo(MAX_TTL) > 0) {
+            throw new IllegalStateException(property + " (" + env + ") is longer than the maximum of 48 hours "
+                    + "(48h). Links the admin hands out must not stay valid longer; use a value such as 24h or 48h "
+                    + "(see deploy/README.md, section 13.11).");
+        }
     }
 
     private static boolean plausible(String rawToken) {

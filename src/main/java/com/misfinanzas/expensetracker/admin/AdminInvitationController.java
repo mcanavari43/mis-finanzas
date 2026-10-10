@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.admin;
 
+import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Profile;
@@ -11,6 +12,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.Optional;
 
 /**
  * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
@@ -57,6 +60,23 @@ public class AdminInvitationController {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");
         }
         return INVITATIONS;
+    }
+
+    /**
+     * Replaces a pending invitation by a new link with the same note. Like {@link #create}, the new link is
+     * rendered in this response only (no redirect, no flash). An invitation that is no longer pending gets
+     * the same flash as a revoke.
+     */
+    @PostMapping("/regenerate")
+    public String regenerate(@CurrentUserId long adminId, @RequestParam("id") long id, Model model,
+                             RedirectAttributes redirect) {
+        Optional<IssuedLink> issued = accounts.regenerateInvitation(adminId, id);
+        if (issued.isEmpty()) {
+            redirect.addFlashAttribute("error", "admin.invitations.notPending");
+            return INVITATIONS;
+        }
+        model.addAttribute("issued", issued.get());
+        return page(model);
     }
 
     private String page(Model model) {

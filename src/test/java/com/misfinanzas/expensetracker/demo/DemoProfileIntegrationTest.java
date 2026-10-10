@@ -301,8 +301,8 @@ class DemoProfileIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke",
-            "/admin/invitations", "/admin/invitations/revoke"})
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
     void theAdminWritesDoNotExistInTheDemo(String path) throws Exception {
         mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
     }

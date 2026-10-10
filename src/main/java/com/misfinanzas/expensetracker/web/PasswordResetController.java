@@ -56,6 +56,7 @@ public class PasswordResetController {
         ResetForm form = new ResetForm();
         form.setToken(token);
         model.addAttribute("form", form);
+        withAccountEmail(model, token);
         return page(Page.FORM, response, model);
     }
 
@@ -83,8 +84,14 @@ public class PasswordResetController {
                 return failed(request, Page.INVALID, response, model);
             }
             bindingResult.rejectValue("password", e.getMessageKey());
+            withAccountEmail(model, form.getToken());
             return failed(request, Page.FORM, response, model);
         }
+    }
+
+    /** Only for a link that is still usable: whoever holds it may already set that account's password. */
+    private void withAccountEmail(Model model, String token) {
+        reset.accountEmail(token).ifPresent(email -> model.addAttribute("accountEmail", email));
     }
 
     private static String key(HttpServletRequest request) {

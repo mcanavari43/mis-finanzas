@@ -32,7 +32,7 @@
     </section>
 
     <form class="card form" th:if="${page == 'FORM'}" th:action="@{/register}" method="post" th:object="${form}"
-          novalidate autocomplete="off">
+          novalidate>
         <p class="muted" th:text="#{register.intro}">Choose the email and password you will sign in with.</p>
         <input type="hidden" name="token" th:value="*{token}"/>
         <div class="field" th:classappend="${#fields.hasErrors('email')} ? 'has-error'">
@@ -44,7 +44,7 @@
         <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'has-error'">
             <label class="field-label" for="password" th:text="#{register.password}">Password</label>
             <input id="password" class="input" type="password" name="password" autocomplete="new-password"
-                   minlength="12" maxlength="64" required/>
+                   minlength="12" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
             <span class="muted" th:text="#{register.passwordHint}">Between 12 and 64 characters.</span>
             <span class="fieldError" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Error</span>
         </div>
@@ -52,7 +52,7 @@
             <label class="field-label" for="confirmPassword" th:text="#{register.confirmPassword}">
                 Repeat the password</label>
             <input id="confirmPassword" class="input" type="password" name="confirmPassword"
-                   autocomplete="new-password" maxlength="64" required/>
+                   autocomplete="new-password" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
             <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
                   th:errors="*{confirmPassword}">Error</span>
         </div>

@@ -75,6 +75,22 @@ class SettingsControllerTest {
     }
 
     @Test
+    void thePasswordFormLetsPasswordManagersSaveWhileTheAiKeyFormStaysOptedOut() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(1)))).andReturn()
+                .getResponse().getContentAsString();
+
+        int passwordForm = html.indexOf("action=\"/settings/password\"");
+        String aiForm = html.substring(html.indexOf("action=\"/settings/ai\""), passwordForm);
+        String passwordPart = html.substring(passwordForm);
+        assertThat(aiForm).contains("autocomplete=\"off\"");
+        assertThat(passwordPart).doesNotContain("autocomplete=\"off\"");
+        assertThat(passwordPart).contains("autocomplete=\"username\"").contains("value=\"user1@example.com\"");
+        assertThat(passwordPart).contains("passwordrules=\"minlength: 12; maxlength: 64;\"");
+    }
+
+    @Test
     void settingsWithAKeyShowsOnlyTheMaskedHintAndTheProvider() throws Exception {
         when(aiSettings.find(1L)).thenReturn(Optional.of(new AiSettingsView(AiProvider.GEMINI, "6789")));
 
