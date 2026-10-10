@@ -50,7 +50,7 @@ class RegistrationServiceTest {
     @Autowired
     private UserRepository users;
 
-    @Autowired
+    @org.springframework.boot.test.mock.mockito.SpyBean
     private PasswordEncoder encoder;
 
     @Autowired
@@ -326,5 +326,26 @@ class RegistrationServiceTest {
         assertThatCode(rejected::toString).doesNotThrowAnyException();
         assertThatThrownBy(() -> registration.register("bad", "ana@example.com", PASSWORD))
                 .hasMessageNotContaining(PASSWORD).hasMessageNotContaining("bad");
+    }
+
+    @Test
+    void aRequestWithoutAValidTokenNeverRunsBCrypt() {
+        String expired = issue(Instant.now().minusSeconds(1));
+        String revoked = issue();
+        tokens.revokeInvitation(tokens.findByTokenHash(TokenCodec.hash(revoked)).orElseThrow().getId(), Instant.now());
+
+        for (String raw : new String[] {"no-such-token", null, "", expired, revoked}) {
+            assertThat(rejection(() -> registration.register(raw, "ana@example.com", PASSWORD)).getField())
+                    .isEqualTo("token");
+        }
+
+        org.mockito.Mockito.verify(encoder, org.mockito.Mockito.never()).encode(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void aValidTokenHashesThePasswordExactlyOnce() {
+        registration.register(issue(), "ana@example.com", PASSWORD);
+
+        org.mockito.Mockito.verify(encoder, org.mockito.Mockito.times(1)).encode(PASSWORD);
     }
 }

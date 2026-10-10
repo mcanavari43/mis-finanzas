@@ -21,6 +21,9 @@ import java.util.regex.Pattern;
  * never costs them the invitation. The redemption and the user insert share one
  * transaction: a duplicate email violates {@code uk_users_email}, the
  * transaction rolls back, and the token stays usable.
+ *
+ * <p>Accepted by design (review item, spec Q1): whoever holds a valid invitation can learn that an
+ * email is already registered. Invitees are trusted; the throttle bounds probing.
  */
 public class RegistrationService {
 
@@ -58,6 +61,11 @@ public class RegistrationService {
         List<PasswordPolicy.Violation> violations = policy.check(password, normalized);
         if (!violations.isEmpty()) {
             throw new RegistrationRejectedException("password", passwordKey(violations.get(0)));
+        }
+        // Cheap read-only gate so a request without a usable invitation never pays for BCrypt.
+        // The atomic redeem below stays authoritative (the link may be spent in between).
+        if (!tokens.isRedeemable(rawToken, TokenPurpose.INVITATION)) {
+            throw new RegistrationRejectedException("token", "register.token.invalid");
         }
         String hash = encoder.encode(password);
         try {
