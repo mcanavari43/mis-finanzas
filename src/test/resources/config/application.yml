@@ -31,3 +31,9 @@ gemini:
   api-key: ""
 openrouter:
   api-key: ""
+
+# Fixed, throwaway master key (32 zero bytes, base64) so the cipher bean exists in
+# every full-context test. Never a real key; CryptoConfigTest covers the
+# missing/invalid cases without this file.
+app:
+  master-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

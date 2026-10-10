@@ -77,7 +77,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5");
+                .containsExactly("1", "2", "3", "4", "5", "6");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -243,5 +243,51 @@ class PortableSchemaPostgresIT {
         assertThatThrownBy(() -> jdbc.update("UPDATE users SET tone = 'furious' WHERE id = ?", userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_users_tone");
+    }
+
+    // ---------- V6 user_ai_settings on a real PostgreSQL ----------
+
+    private static final String AI_SETTINGS = "INSERT INTO user_ai_settings (user_id, provider, api_key_ciphertext,"
+            + " key_hint, updated_at) VALUES (?, ?, 'v1:x', 'abcd', now())";
+
+    @Test
+    void bothAiProvidersAreAccepted() {
+        jdbc.update(AI_SETTINGS, userId, "GEMINI");
+
+        assertThat(jdbc.queryForObject("SELECT provider FROM user_ai_settings WHERE user_id = ?", String.class,
+                userId)).isEqualTo("GEMINI");
+    }
+
+    @Test
+    void anUnknownAiProviderIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, userId, "CLAUDE"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_user_ai_settings_provider");
+    }
+
+    @Test
+    void aUserHasAtMostOneAiSettingsRow() {
+        jdbc.update(AI_SETTINGS, userId, "OPENROUTER");
+
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, userId, "GEMINI"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aiSettingsMustBelongToAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, 987654321L, "GEMINI"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_user_ai_settings_user");
+    }
+
+    @Test
+    void deletingTheUserDeletesTheStoredAiKey() {
+        long other = secondUserId();
+        jdbc.update(AI_SETTINGS, other, "OPENROUTER");
+
+        jdbc.update("DELETE FROM users WHERE id = ?", other);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_ai_settings WHERE user_id = ?", Integer.class,
+                other)).isZero();
     }
 }

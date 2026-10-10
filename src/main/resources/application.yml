@@ -135,6 +135,11 @@ insights:
 # Optional public repository link shown in the demo banner (https only).
 app:
   repo-url: ${APP_REPO_URL:}
+  # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
+  # users' AI keys; required outside the demo profile (startup aborts without
+  # it). Losing it makes the stored AI keys unrecoverable; financial data is
+  # unaffected. See deploy/README.md, section 13.10.
+  master-key: ${APP_MASTER_KEY:}
   # First admin, created only while the users table is empty (ignored once any
   # account exists, and in the demo profile). Both must be set; the password
   # must meet the password policy (12-64 characters, not a common password).
