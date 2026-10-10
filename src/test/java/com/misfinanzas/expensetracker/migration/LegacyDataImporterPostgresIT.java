@@ -95,6 +95,15 @@ class LegacyDataImporterPostgresIT {
         assertThat(jdbc.queryForObject("SELECT monthly_limit FROM category_budgets WHERE id = 5", BigDecimal.class))
                 .isEqualByComparingTo("50.50");
 
+        // ops/migration/verify.sql reads these sequences by name: they must exist and sit past the highest id.
+        assertThat(jdbc.queryForObject("SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM categories_id_seq",
+                Long.class)).isEqualTo(11L);
+        assertThat(jdbc.queryForObject("SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM transactions_id_seq",
+                Long.class)).isEqualTo(21L);
+        assertThat(jdbc.queryForObject(
+                "SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM category_budgets_id_seq", Long.class))
+                .isEqualTo(6L);
+
         jdbc.update("INSERT INTO categories (user_id, display_name, normalized_key) VALUES (?, 'Nueva', 'nueva')", ownerId);
         jdbc.update("INSERT INTO transactions (user_id, type, amount, currency, date, concept, created_at, updated_at)"
                 + " VALUES (?, 'INCOME', 1, 'EUR', DATE '2026-03-01', 'Nueva', NOW(), NOW())", ownerId);
