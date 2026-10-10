@@ -155,4 +155,25 @@ class SlidingWindowRateLimiterTest {
 
         assertThat(bounded.trackedKeys()).isEqualTo(SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
+
+    @Test
+    void tryAcquireAllowsUpToTheLimitAndThenRefuses() {
+        for (int i = 0; i < 3; i++) {
+            assertThat(limiter.tryAcquire("upload:1", 3, WINDOW)).isTrue();
+        }
+
+        assertThat(limiter.tryAcquire("upload:1", 3, WINDOW)).isFalse();
+        assertThat(limiter.tryAcquire("upload:2", 3, WINDOW)).isTrue();
+    }
+
+    @Test
+    void tryAcquireDoesNotCountARefusedAttempt() {
+        limiter.tryAcquire("k", 1, WINDOW);
+        clock.advance(WINDOW.minusSeconds(1));
+        assertThat(limiter.tryAcquire("k", 1, WINDOW)).isFalse();
+
+        clock.advance(Duration.ofSeconds(2));
+
+        assertThat(limiter.tryAcquire("k", 1, WINDOW)).isTrue();
+    }
 }

@@ -2,10 +2,13 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
+import com.misfinanzas.expensetracker.extraction.MediaTypeSniffer;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +22,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Handles the receipt-photo capture flow (spec: "Photo-to-Expense
@@ -33,12 +38,19 @@ public class ReceiptController {
 
     private static final Logger log = LoggerFactory.getLogger(ReceiptController.class);
 
+    /** Each upload may trigger a paid provider call, so every user gets a small hourly budget. */
+    static final int MAX_UPLOADS_PER_HOUR = 20;
+    static final Duration UPLOAD_WINDOW = Duration.ofHours(1);
+
     private final ReceiptExtractor receiptExtractor;
     private final TransactionService transactionService;
+    private final RateLimiter rateLimiter;
 
-    public ReceiptController(ReceiptExtractor receiptExtractor, TransactionService transactionService) {
+    public ReceiptController(ReceiptExtractor receiptExtractor, TransactionService transactionService,
+                             RateLimiter rateLimiter) {
         this.receiptExtractor = receiptExtractor;
         this.transactionService = transactionService;
+        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/upload")
@@ -47,16 +59,20 @@ public class ReceiptController {
     }
 
     @PostMapping("/upload")
-    public String upload(@CurrentUserId long userId, @RequestParam("photo") MultipartFile photo, Model model) {
+    public String upload(@CurrentUserId long userId, @RequestParam("photo") MultipartFile photo, Model model,
+                         HttpServletResponse response) {
         if (receiptExtractor.isDisabled()) {
             // Scanning is off (e.g. the public demo): go straight to manual entry.
             return "redirect:/transactions/new?type=EXPENSE";
         }
-        if (!isSupportedImage(photo)) {
-            log.warn("Rejected receipt upload: contentType={} empty={}", LogSanitizer.clean(photo.getContentType()),
-                    photo.isEmpty());
-            model.addAttribute("uploadError", true);
+        if (!rateLimiter.tryAcquire("upload:" + userId, MAX_UPLOADS_PER_HOUR, UPLOAD_WINDOW)) {
+            log.warn("Receipt upload rate limit reached: userId={}", userId);
+            response.setStatus(429);
+            model.addAttribute("uploadRateLimited", true);
             return "upload";
+        }
+        if (photo.isEmpty()) {
+            return rejectUnsupported(photo, model, response);
         }
 
         byte[] bytes;
@@ -66,9 +82,15 @@ public class ReceiptController {
             log.warn("Could not read uploaded photo, falling back to manual entry", e);
             return renderUnreadableFallback(model);
         }
+        // The declared type is client-controlled: only a body whose magic bytes
+        // agree with it reaches the provider, and the sniffed type is what is sent.
+        Optional<String> mediaType = MediaTypeSniffer.verified(bytes, photo.getContentType());
+        if (mediaType.isEmpty()) {
+            return rejectUnsupported(photo, model, response);
+        }
 
         List<String> knownCategories = transactionService.categoryNames(userId);
-        ExtractionResult result = receiptExtractor.extract(bytes, photo.getContentType(), knownCategories);
+        ExtractionResult result = receiptExtractor.extract(bytes, mediaType.get(), knownCategories);
 
         model.addAttribute("form", toForm(result));
         model.addAttribute("formAction", "/confirm");
@@ -76,13 +98,12 @@ public class ReceiptController {
         return "confirm";
     }
 
-    /**
-     * Only the formats the extractor can actually send are accepted, so an
-     * unsupported image (e.g. HEIC, BMP) is rejected up front instead of
-     * silently failing extraction.
-     */
-    private boolean isSupportedImage(MultipartFile photo) {
-        return !photo.isEmpty() && ReceiptExtractor.isSupportedMediaType(photo.getContentType());
+    private String rejectUnsupported(MultipartFile photo, Model model, HttpServletResponse response) {
+        log.warn("Rejected receipt upload: contentType={} empty={}", LogSanitizer.clean(photo.getContentType()),
+                photo.isEmpty());
+        response.setStatus(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+        model.addAttribute("uploadError", true);
+        return "upload";
     }
 
     private String renderUnreadableFallback(Model model) {
