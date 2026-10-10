@@ -51,7 +51,9 @@ class AdminBaseUrlStartupTest {
 
         assertThatThrownBy(() -> application.run("--app.public-base-url=http://localhost:8080", H2,
                 "--spring.datasource.driver-class-name=org.h2.Driver", "--spring.datasource.username=sa",
-                "--spring.datasource.password=", "--DB_URL=x", "--DB_USER=x", "--DB_PASSWORD=x"))
+                "--spring.datasource.password=", "--DB_URL=x", "--DB_USER=x", "--DB_PASSWORD=x",
+                // The prod profile also insists on an owner for an empty database.
+                "--app.admin.email=owner@example.org", "--app.admin.password=correct-horse-battery"))
                 .hasStackTraceContaining("https");
     }
 }
