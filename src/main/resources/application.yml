@@ -140,6 +140,9 @@ app:
   # it). Losing it makes the stored AI keys unrecoverable; financial data is
   # unaffected. See deploy/README.md, section 13.10.
   master-key: ${APP_MASTER_KEY:}
+  tokens:
+    # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 7d, 48h).
+    invitation-ttl: ${APP_INVITATION_TTL:7d}
   # First admin, created only while the users table is empty (ignored once any
   # account exists, and in the demo profile). Both must be set; the password
   # must meet the password policy (12-64 characters, not a common password).
