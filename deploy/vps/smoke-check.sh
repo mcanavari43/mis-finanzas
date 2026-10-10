@@ -11,7 +11,8 @@
 #
 # What it verifies:
 #   both  health is UP; the manifest is public; internal actuator endpoints are
-#         not exposed; /admin answers 404 to an anonymous visitor
+#         not exposed (404, or 302 to the app's own /login); /admin answers 404
+#         to an anonymous visitor
 #   demo  the dashboard opens with no login (the visitor is signed in as the
 #         demo user); the login, registration, reset and settings routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); the
@@ -67,7 +68,15 @@ expect_status() { # expect_status <path> <code> [description]
 # ---------- both modes ----------
 if [[ "$(body /actuator/health)" == *'"status":"UP"'* ]]; then ok "health is UP"; else bad "health is not UP"; fi
 expect_status /manifest.webmanifest 200 "the manifest is public"
-expect_status /actuator/env 404 "internal actuator endpoints are not exposed"
+# An anonymous visitor gets 404, or a redirect to the app's own login page (Spring Security sends
+# unknown or protected paths there), which is just as safe.
+code="$(status /actuator/env)"
+got="$(headers /actuator/env | awk 'tolower($1) == "location:" { print $2 }')"
+if [[ "$code" == "404" ]] || [[ "$code" == "302" && ("$got" == "$BASE/login" || "$got" == "/login") ]]; then
+  ok "internal actuator endpoints are not exposed"
+else
+  bad "internal actuator endpoints are not exposed: expected 404 or a redirect to $BASE/login, got ${code:-none}${got:+ to $got}"
+fi
 expect_status /admin 404 "/admin answers 404 to an anonymous visitor"
 
 # ---------- per mode ----------

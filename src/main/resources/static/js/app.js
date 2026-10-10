@@ -191,6 +191,66 @@
         }
     }
 
+    // "Copy link" buttons (admin issued links): copy the text of the element named by
+    // data-copy-target, which is already in the page. Nothing is fetched, logged or put in a URL.
+    var COPY_FEEDBACK_MS = 3000;
+
+    function selectText(field) {
+        field.focus();
+        if (typeof field.select === 'function') {
+            field.select();
+        }
+        if (typeof field.setSelectionRange === 'function') {
+            // iOS Safari ignores select() on read-only fields without an explicit range.
+            field.setSelectionRange(0, field.value.length);
+        }
+    }
+
+    function legacyCopy(field) {
+        selectText(field);
+        try {
+            return document.execCommand('copy');
+        } catch (e) {
+            return false;
+        }
+    }
+
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest ? event.target.closest('[data-copy-target]') : null;
+        if (!button) {
+            return;
+        }
+        var field = document.getElementById(button.getAttribute('data-copy-target'));
+        if (!field) {
+            return;
+        }
+        var status = button.parentNode.querySelector('[data-copy-status]');
+        var text = field.value !== undefined ? field.value : field.textContent;
+        var report = function (copied) {
+            if (!copied) {
+                // Leave the text selected so it can be copied by hand.
+                selectText(field);
+            }
+            if (!status) {
+                return;
+            }
+            status.textContent = button.getAttribute(copied ? 'data-copied-message' : 'data-copy-failed-message') || '';
+            window.clearTimeout(status.copyTimer);
+            status.copyTimer = window.setTimeout(function () {
+                status.textContent = '';
+            }, COPY_FEEDBACK_MS);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(function () {
+                report(true);
+            }, function () {
+                report(legacyCopy(field));
+            });
+        } else {
+            report(legacyCopy(field));
+        }
+    });
+
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
 })();
