@@ -90,6 +90,33 @@ class AccountAuditRepositoryTest {
     }
 
     @Test
+    void searchByUserIdMatchesActorOrTargetNewestFirst() {
+        long ben = Owners.create(users, "ben@example.com");
+        AccountAudit first = audit.save(new AccountAudit(admin, ana, AuditAction.USER_DISABLED, NOW));
+        AccountAudit second = audit.save(new AccountAudit(ana, null, AuditAction.USER_ENABLED, NOW.plusSeconds(1)));
+        audit.save(new AccountAudit(admin, ben, AuditAction.USER_DISABLED, NOW.plusSeconds(2)));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(audit.searchByUserId(ana, org.springframework.data.domain.PageRequest.of(0, 50)))
+                .extracting(AccountAudit::getId).containsExactly(second.getId(), first.getId());
+        assertThat(audit.searchByUserId(ana, org.springframework.data.domain.PageRequest.of(0, 1))).hasSize(1);
+    }
+
+    @Test
+    void searchByEmailMatchesLowercasePatternsOnActorOrTargetAndHonoursTheEscape() {
+        audit.save(new AccountAudit(admin, ana, AuditAction.USER_DISABLED, NOW));
+        entityManager.flush();
+        entityManager.clear();
+        var page = org.springframework.data.domain.PageRequest.of(0, 50);
+
+        assertThat(audit.searchByEmail("%ana@%", page)).hasSize(1);
+        assertThat(audit.searchByEmail("%admin@%", page)).hasSize(1);
+        assertThat(audit.searchByEmail("%!%%", page)).isEmpty();
+        assertThat(audit.searchByEmail("%a!_a%", page)).isEmpty();
+    }
+
+    @Test
     void aNewAccountHasNoAdminResetMarker() {
         entityManager.flush();
         entityManager.clear();
