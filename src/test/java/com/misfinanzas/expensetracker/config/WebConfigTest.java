@@ -7,6 +7,7 @@ import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
 
 import com.misfinanzas.expensetracker.security.CurrentUserIdArgumentResolver;
+import com.misfinanzas.expensetracker.web.LanguageCookieLocaleResolver;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 
 import java.util.ArrayList;
@@ -20,11 +21,12 @@ class WebConfigTest {
     private final WebConfig webConfig = new WebConfig();
 
     @Test
-    void localeResolver_defaultsToSpanish_whenNoSessionLocaleSet() {
+    void localeResolver_followsTheBrowserAndTheLangCookie_andDefaultsToSpanish() {
         LocaleResolver resolver = webConfig.localeResolver();
 
         Locale resolved = resolver.resolveLocale(new MockHttpServletRequest());
 
+        assertThat(resolver).isInstanceOf(LanguageCookieLocaleResolver.class);
         assertThat(resolved).isEqualTo(Locale.forLanguageTag("es"));
     }
 

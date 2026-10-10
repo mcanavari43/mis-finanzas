@@ -59,12 +59,6 @@ public class DashboardController {
         this.resetNotice = resetNotice;
     }
 
-    // The bare domain has no page of its own: land on the dashboard.
-    @GetMapping("/")
-    public String root() {
-        return "redirect:/dashboard";
-    }
-
     @GetMapping("/dashboard")
     public String dashboard(@CurrentUserId long userId,
                             @RequestParam(required = false) String period,

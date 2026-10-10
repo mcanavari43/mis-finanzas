@@ -3,6 +3,8 @@
 <head>
     <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
     <title th:text="#{login.title}">Sign in</title>
+    <!-- The landing page is indexable; the sign-in form has nothing worth a search result. -->
+    <meta name="robots" content="noindex, nofollow"/>
 </head>
 <body>
 <header class="topbar">
@@ -51,6 +53,7 @@
             <button class="button button-primary" type="submit" th:text="#{login.submit}">Sign in</button>
         </div>
     </form>
+    <p class="login-about"><a th:href="@{/}" th:text="#{login.whatIs}">What is Mis Finanzas</a></p>
 </main>
 </body>
 </html>

@@ -34,11 +34,12 @@ spring:
       chain:
         # Content-hashed URLs for the stylesheet and script (rewritten in
         # templates via @{...}) so browsers and the iOS home-screen app never
-        # keep a stale copy after a deploy. Manifest and icons keep fixed URLs.
+        # keep a stale copy after a deploy; the landing screenshots too.
+        # Manifest and icons keep fixed URLs.
         strategy:
           content:
             enabled: true
-            paths: /css/**,/js/**
+            paths: /css/**,/js/**,/landing/**
   servlet:
     multipart:
       max-file-size: 10MB
@@ -123,6 +124,10 @@ insights:
 # Optional public repository link shown in the demo banner (https only).
 app:
   repo-url: ${APP_REPO_URL:}
+  # Optional "Escribime por Telegram" button on the public landing page. Empty (the default) hides it;
+  # otherwise it must be an https://t.me/<username> link, or startup aborts. See deploy/README.md,
+  # section 13.12.
+  contact-telegram-url: ${APP_CONTACT_TELEGRAM_URL:}
   # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
   # users' AI keys; required outside the demo profile (startup aborts without
   # it). Losing it makes the stored AI keys unrecoverable; financial data is

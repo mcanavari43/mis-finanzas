@@ -44,6 +44,7 @@ class DemoFilterIsolationTest {
 
     @Test
     void anAnonymousVisitorIsSentToTheLoginPage() throws Exception {
-        mockMvc.perform(get("/")).andExpect(status().isFound()).andExpect(redirectedUrlPattern("**/login"));
+        // "/" is the public landing page outside the demo; an app page shows the visitor is not signed in.
+        mockMvc.perform(get("/dashboard")).andExpect(status().isFound()).andExpect(redirectedUrlPattern("**/login"));
     }
 }

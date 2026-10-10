@@ -158,12 +158,20 @@ class SecurityIT {
 
     @Test
     void anonymousRequestsToProtectedPagesRedirectToLogin() throws Exception {
-        for (String path : List.of("/dashboard", "/transactions", "/")) {
+        for (String path : List.of("/dashboard", "/transactions", "/settings")) {
             Reply reply = get(path, Map.of());
 
             assertThat(reply.status()).as(path).isEqualTo(302);
             assertThat(reply.location()).as(path).endsWith("/login");
         }
+    }
+
+    @Test
+    void theBareDomainIsAPublicLandingPageForAnonymousVisitors() throws Exception {
+        Reply reply = get("/", Map.of());
+
+        assertThat(reply.status()).isEqualTo(200);
+        assertThat(reply.body()).contains("class=\"badge-beta\"");
     }
 
     @Test
@@ -315,7 +323,7 @@ class SecurityIT {
             + "form-action 'self'; frame-ancestors 'none'";
 
     @ParameterizedTest
-    @ValueSource(strings = {"/login", "/css/app.css", "/js/app.js", "/manifest.webmanifest", "/icons/icon.svg"})
+    @ValueSource(strings = {"/", "/login", "/css/app.css", "/js/app.js", "/manifest.webmanifest", "/icons/icon.svg"})
     void pagesAndStaticAssetsCarryEachSecurityHeaderExactlyOnce(String path) throws Exception {
         java.net.http.HttpHeaders headers = get(path, Map.of(), "X-Forwarded-Proto", "https").headers();
 

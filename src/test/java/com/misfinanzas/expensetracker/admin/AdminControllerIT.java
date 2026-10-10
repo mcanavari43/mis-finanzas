@@ -667,16 +667,20 @@ class AdminControllerIT {
     void everyAdminPageAndMessageIsTranslated(String language) throws Exception {
         account("ben@example.com", UserRole.USER);
         MockHttpSession session = new MockHttpSession();
-        mockMvc.perform(get("/admin/users").param("lang", language).session(session).with(user(adminPrincipal)));
-        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).session(session).param("label", "x"));
+        // The choice is remembered in the lang cookie, which MockMvc does not carry over by itself.
+        jakarta.servlet.http.Cookie lang = mockMvc.perform(get("/admin/users").param("lang", language).session(session)
+                .with(user(adminPrincipal))).andReturn().getResponse().getCookie("lang");
+        assertThat(lang).isNotNull();
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).session(session).cookie(lang)
+                .param("label", "x"));
 
         for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
-            String body = mockMvc.perform(get(page).session(session).with(user(adminPrincipal)))
+            String body = mockMvc.perform(get(page).session(session).cookie(lang).with(user(adminPrincipal)))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(body).as("%s in %s has no missing message keys", page, language).doesNotContain("??");
         }
         String issued = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
-                .session(session).param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString();
+                .session(session).cookie(lang).param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString();
         assertThat(issued).doesNotContain("??");
     }
 }

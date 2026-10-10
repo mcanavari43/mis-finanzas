@@ -76,14 +76,16 @@ healthy_prod() { # healthy_prod <base>
   local base="$1"
   healthy_common "$base"
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}"
-  route "$base/" 302 '' "location: $base/login"
+  route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}"
+  route "$base/dashboard" 302 '' "location: $base/login"
 }
 
 healthy_staging() { # healthy_staging <base>: prod plus the noindex header from nginx
   local base="$1"
   healthy_common "$base"
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
-  route "$base/" 302 '' "location: $base/login"
+  route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
+  route "$base/dashboard" 302 '' "location: $base/login"
 }
 
 http_redirect() { route "http://${1#https://}/" 301 ''; }
@@ -147,9 +149,27 @@ new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/login" 200 '
 run_smoke prod "$PROD"
 check "prod serving something that is not the login form fails" rc_is 1
 
-new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/" 200 '<html>dashboard</html>'
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/dashboard" 200 '<html>dashboard</html>'
 run_smoke prod "$PROD"
 check "prod opening the dashboard without logging in fails" rc_is 1
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/" 302 '' "location: $PROD/login"
+run_smoke prod "$PROD"
+check "prod sending an anonymous visitor of / to /login (no landing page) fails" rc_is 1
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/" 200 '<html>something else</html>'
+run_smoke prod "$PROD"
+check "prod serving something that is not the landing page at / fails" rc_is 1
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"
+route "$PROD/" 200 '<li class="tour-step">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
+run_smoke prod "$PROD"
+check "prod hiding the landing page from search engines (noindex) fails" rc_is 1
+check "  ... and says to remove it from the vhost" reports "remove it from the prod vhost"
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"
+run_smoke prod "$PROD"
+check "a healthy prod reports the landing page as indexable" reports "ok   the landing page can be indexed"
 
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/admin" 200 'admin'
 run_smoke prod "$PROD"
@@ -216,7 +236,7 @@ route "$STAGING/login" 200 '<input type="password">' "${SECURITY_HEADERS[@]}" "x
 run_smoke staging "$STAGING"
 check "staging with an x-robots-tag that allows indexing fails" rc_is 1
 
-new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/" 200 '<html>dashboard</html>'
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/dashboard" 200 '<html>dashboard</html>'
 run_smoke staging "$STAGING"
 check "staging opening the dashboard without logging in fails" rc_is 1
 

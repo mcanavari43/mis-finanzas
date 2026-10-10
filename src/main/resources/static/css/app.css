@@ -1709,3 +1709,286 @@ input[type="month"]:focus {
 html:not(.js) [data-copy-target] {
     display: none;
 }
+
+/* ---------- Public landing page (anonymous visitors to /) ---------- */
+/* No tab bar here, so the body keeps no room for it. */
+body.landing {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html:has(body.landing) {
+        scroll-behavior: smooth;
+    }
+}
+
+.login-about {
+    text-align: center;
+    font-size: 0.95rem;
+}
+
+.landing-page {
+    gap: var(--space-6);
+    padding-top: var(--space-5);
+}
+
+.landing-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    text-align: center;
+}
+
+.landing-mark {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+}
+
+.landing-title {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2) var(--space-3);
+    margin: 0;
+    font-size: clamp(1.9rem, 8vw, 2.6rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+}
+
+.badge-beta {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.landing-tagline {
+    max-width: 36rem;
+    color: var(--text-muted);
+    font-size: 1.08rem;
+}
+
+.landing-beta-notice {
+    max-width: 36rem;
+}
+
+.landing-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.landing-signin {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    color: var(--text-muted);
+}
+
+.landing-signin a,
+.landing-footer a {
+    font-weight: 600;
+}
+
+.landing-section-title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.landing-tour {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.landing-tour > .landing-section-title {
+    text-align: center;
+}
+
+.tour-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tour-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-5) var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    /* Anchored steps clear the sticky top bar. */
+    scroll-margin-top: calc(var(--topbar-height) + env(safe-area-inset-top) + var(--space-3));
+}
+
+.tour-shot {
+    width: min(100%, 260px);
+    margin: 0;
+}
+
+.tour-shot img {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--bg);
+    box-shadow: var(--shadow);
+}
+
+.tour-shot-install {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    aspect-ratio: 390 / 560;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: linear-gradient(160deg, var(--accent-soft), var(--surface-2));
+}
+
+.tour-shot-install img {
+    width: 96px;
+    border: 0;
+    border-radius: 24px;
+    background: none;
+}
+
+.tour-shot-name {
+    font-weight: 700;
+}
+
+.tour-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: 30rem;
+    text-align: center;
+}
+
+.tour-count {
+    display: inline-flex;
+    justify-content: center;
+    gap: var(--space-1);
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.tour-title {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 700;
+}
+
+.tour-text {
+    color: var(--text-muted);
+}
+
+.tour-nav {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.landing-contact {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-4);
+    text-align: center;
+}
+
+.button-icon {
+    width: 20px;
+    height: 20px;
+    fill: currentColor;
+}
+
+.landing-footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: var(--page-max);
+    margin: var(--space-4) auto 0;
+    padding: var(--space-5) max(var(--space-4), env(safe-area-inset-right)) var(--space-6) max(var(--space-4), env(safe-area-inset-left));
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+/* Same trade-off as the app's top bar: on a phone the logo stays, the name goes. */
+@media (max-width: 479px) {
+    .landing .topbar {
+        gap: var(--space-2);
+    }
+
+    .landing .topbar .brand-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+}
+
+.button.landing-topbar-signin {
+    white-space: nowrap;
+}
+
+/* Wide screens: screenshot and text side by side, alternating. */
+@media (min-width: 720px) {
+    .tour-step {
+        flex-direction: row;
+        justify-content: center;
+        gap: var(--space-6);
+        padding: var(--space-6);
+    }
+
+    .tour-step:nth-child(even) {
+        flex-direction: row-reverse;
+    }
+
+    .tour-shot {
+        flex: 0 0 260px;
+    }
+
+    .tour-body {
+        text-align: left;
+    }
+
+    .tour-count,
+    .tour-nav {
+        justify-content: flex-start;
+    }
+}
