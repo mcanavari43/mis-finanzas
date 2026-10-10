@@ -347,4 +347,21 @@ class PortableSchemaPostgresIT {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_account_token_user");
     }
+
+    @Test
+    void aMixedCaseEmailIsRejectedByTheLowercaseCheck() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('Mixed@Example.com', 'h', 'USER', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
+    }
+
+    @Test
+    void anEmailCannotBeUpdatedToMixedCase() {
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET email = upper(email) WHERE id = ?", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
+    }
 }

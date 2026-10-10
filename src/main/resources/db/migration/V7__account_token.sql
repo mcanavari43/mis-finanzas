@@ -21,3 +21,11 @@ CREATE TABLE account_token (
     CONSTRAINT fk_account_token_creator FOREIGN KEY (created_by) REFERENCES users (id));
 
 CREATE INDEX ix_account_token_user_purpose ON account_token (user_id, purpose);
+
+-- Email uniqueness is case-insensitive at the database, not only in the application:
+-- the app stores trimmed, lower-cased emails, and this CHECK refuses anything else.
+-- Existing rows are lower-cased first. If two accounts differ only by case, the UPDATE
+-- fails on uk_users_email and the migration aborts: resolve the duplicate by hand
+-- (disable or delete one account) and restart.
+UPDATE users SET email = LOWER(email) WHERE email <> LOWER(email);
+ALTER TABLE users ADD CONSTRAINT ck_users_email_lowercase CHECK (email = LOWER(email));
