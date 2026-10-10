@@ -311,6 +311,12 @@ public final class LegacyDataImporter {
         if (path.endsWith(".mv.db")) {
             path = path.substring(0, path.length() - ".mv.db".length());
         }
+        // The path goes into an H2 URL, where ';' starts options (INIT=RUNSCRIPT would run arbitrary SQL):
+        // only plain path characters are accepted (an optional drive letter keeps Windows paths working).
+        if (!path.matches("([A-Za-z]:)?[A-Za-z0-9_./-]+")) {
+            out.println("LEGACY_H2_PATH may contain only letters, digits and _ . / - (no ';', quotes or spaces)");
+            return 2;
+        }
         DriverManagerDataSource legacy = new DriverManagerDataSource(
                 "jdbc:h2:file:" + path + ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r", "sa", "");
         DriverManagerDataSource target = new DriverManagerDataSource(

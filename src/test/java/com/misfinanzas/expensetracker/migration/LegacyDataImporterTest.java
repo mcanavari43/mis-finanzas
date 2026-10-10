@@ -360,4 +360,23 @@ class LegacyDataImporterTest {
         assertThat(outcome.exitCode()).isEqualTo(1);
         assertThat(work.resolve("nothing-here.mv.db")).doesNotExist();
     }
+
+    @Test
+    void theCommandLineRejectsALegacyPathThatCouldInjectH2UrlOptions() throws Exception {
+        createLegacyFile("ENUM ('EXPENSE', 'INCOME')", LEGACY_ROWS);
+        Target target = migratedTarget();
+        String good = work.resolve("expenses").toString().replace('\\', '/');
+
+        for (String bad : new String[] {good + ";IFEXISTS=FALSE", good + ";INIT=RUNSCRIPT FROM 'x'", good + " x",
+                good + "'", "", good + "?a=b"}) {
+            Map<String, String> env = new java.util.HashMap<>(envFor(target));
+            env.put("LEGACY_H2_PATH", bad);
+
+            Outcome outcome = runMain(env, "--apply");
+
+            assertThat(outcome.exitCode()).as("path %s", bad).isEqualTo(2);
+            assertThat(outcome.output()).contains("LEGACY_H2_PATH");
+        }
+        assertThat(target.jdbc().queryForObject("SELECT COUNT(*) FROM transactions", Integer.class)).isZero();
+    }
 }
