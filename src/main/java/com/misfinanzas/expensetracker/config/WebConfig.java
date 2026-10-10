@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.security.CurrentUserIdArgumentResolver;
+import com.misfinanzas.expensetracker.web.LanguageCookieLocaleResolver;
 import org.springframework.boot.web.server.MimeMappings;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.servlet.server.ConfigurableServletWebServerFactory;
@@ -11,24 +12,21 @@ import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
-import org.springframework.web.servlet.i18n.SessionLocaleResolver;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
- * Wires session-scoped locale resolution so the ES/IT UI switch (spec:
- * "Multi-Locale UI") persists across requests without a restart or data
- * loss. Defaults to Spanish when no locale has been chosen yet.
+ * Wires locale resolution (spec: "Multi-Locale UI"): the first visit follows
+ * the browser's Accept-Language (Italian or Spanish, Spanish by default), and a
+ * choice made with the ES/IT switch is remembered across sessions in the
+ * {@code lang} cookie (see {@link LanguageCookieLocaleResolver}).
  */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
     @Bean
     public LocaleResolver localeResolver() {
-        SessionLocaleResolver resolver = new SessionLocaleResolver();
-        resolver.setDefaultLocale(Locale.forLanguageTag("es"));
-        return resolver;
+        return new LanguageCookieLocaleResolver();
     }
 
     @Bean

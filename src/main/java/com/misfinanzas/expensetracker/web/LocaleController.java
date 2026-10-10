@@ -15,7 +15,8 @@ import java.util.Locale;
 /**
  * Explicit ES/IT locale-switch endpoint (spec: "Multi-Locale UI").
  *
- * <p>Sets the session locale via the shared {@link LocaleResolver} and
+ * <p>Stores the choice via the shared {@link LocaleResolver} (the {@code lang}
+ * cookie, see {@link LanguageCookieLocaleResolver}) and
  * redirects back to whichever page the switch was requested from, so the
  * UI language changes without a restart or data loss.
  */

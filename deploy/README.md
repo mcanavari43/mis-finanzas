@@ -1050,6 +1050,23 @@ APP_CONTACT_TELEGRAM_URL=https://t.me/<your_bot_or_username>
   has that `add_header X-Robots-Tag` line, remove it (14.3); the smoke check
   (14.5) reports it.
 
+### 13.13 Language and cookies
+
+The first visit is shown in the browser's language: any Italian preference in
+`Accept-Language` (`it`, `it-IT`, `it-CH`, in the browser's order and weights)
+means Italian, anything else (Spanish, English, ...) means Spanish. A choice
+made with the ES/IT switch is remembered across sessions in the `lang` cookie
+and wins over the browser from then on.
+
+The app sets only technical cookies, so it needs no consent banner:
+
+| Cookie | Purpose | Lifetime |
+|---|---|---|
+| `JSESSIONID` | the signed-in session (HttpOnly, Secure, SameSite=Lax) | the browser session |
+| `remember-me` | "keep me signed in" (HttpOnly, Secure, SameSite=Lax) | 30 days |
+| `lang` | the language chosen with the ES/IT switch, `es` or `it` only (HttpOnly, SameSite=Lax, Secure over https) | 1 year |
+| `tone` | the tone chosen for the monthly insights (SameSite=Lax, Secure over https) | 1 year |
+
 ## 14. Production cutover to the multi-user instance
 
 Replaces the interim instance (section 13: one user, H2 file, nginx basic auth)
