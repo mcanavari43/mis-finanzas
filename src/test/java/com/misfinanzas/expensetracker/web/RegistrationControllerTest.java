@@ -72,6 +72,16 @@ class RegistrationControllerTest {
     }
 
     @Test
+    void theFormLetsPasswordManagersSaveAndGenerateThePassword() throws Exception {
+        String html = mockMvc.perform(get("/register").param("token", TOKEN)).andReturn().getResponse()
+                .getContentAsString();
+
+        assertThat(html).doesNotContain("autocomplete=\"off\"");
+        assertThat(html).contains("autocomplete=\"username\"").contains("autocomplete=\"new-password\"");
+        assertThat(html).contains("passwordrules=\"minlength: 12; maxlength: 64;\"");
+    }
+
+    @Test
     void aValidLinkShowsTheFormWithTheTokenInAHiddenField() throws Exception {
         mockMvc.perform(get("/register").param("token", TOKEN))
                 .andExpect(status().isOk())

@@ -92,6 +92,25 @@ class PasswordResetControllerTest {
     }
 
     @Test
+    void theFormLetsPasswordManagersSaveThePasswordForTheTargetAccount() throws Exception {
+        when(reset.accountEmail(TOKEN)).thenReturn(java.util.Optional.of("ana@example.com"));
+
+        String html = mockMvc.perform(get("/reset").param("token", TOKEN)).andReturn().getResponse()
+                .getContentAsString();
+
+        assertThat(html).doesNotContain("autocomplete=\"off\"");
+        assertThat(html).containsPattern("name=\"username\"[^>]*autocomplete=\"username\"|autocomplete=\"username\"[^>]*name=\"username\"");
+        assertThat(html).contains("value=\"ana@example.com\"");
+        assertThat(html).contains("passwordrules=\"minlength: 12; maxlength: 64;\"");
+    }
+
+    @Test
+    void withoutAKnownAccountThereIsNoUsernameField() throws Exception {
+        mockMvc.perform(get("/reset").param("token", TOKEN))
+                .andExpect(content().string(not(containsString("autocomplete=\"username\""))));
+    }
+
+    @Test
     void theFormPostsToResetAndNeverPutsTheTokenInTheActionUrl() throws Exception {
         mockMvc.perform(get("/reset").param("token", TOKEN))
                 .andExpect(content().string(containsString("action=\"/reset\"")))

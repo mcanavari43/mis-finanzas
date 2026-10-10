@@ -38,6 +38,14 @@ public class PasswordResetService {
     }
 
     /**
+     * The email of the account a usable link belongs to, for the username field of the form (so a password
+     * manager files the new password under the right account). Read-only; empty when the link is unusable.
+     */
+    public Optional<String> accountEmail(String rawToken) {
+        return usableTarget(rawToken).map(User::getEmail);
+    }
+
+    /**
      * @throws PasswordRejectedException with field {@code token} when the link is unusable, or
      *                                   {@code newPassword} when the password breaks the policy (the link stays usable)
      */

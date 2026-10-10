@@ -32,13 +32,16 @@
     </section>
 
     <form class="card form" th:if="${page == 'FORM'}" th:action="@{/reset}" method="post" th:object="${form}"
-          novalidate autocomplete="off">
+          novalidate>
         <p class="muted" th:text="#{reset.intro}">Choose the new password for your account.</p>
         <input type="hidden" name="token" th:value="*{token}"/>
+        <!-- Names the account for password managers only; the server ignores this field. -->
+        <input type="text" name="username" class="visually-hidden" th:if="${accountEmail != null}"
+               th:value="${accountEmail}" autocomplete="username" readonly tabindex="-1" aria-hidden="true"/>
         <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'has-error'">
             <label class="field-label" for="password" th:text="#{reset.password}">New password</label>
             <input id="password" class="input" type="password" name="password" autocomplete="new-password"
-                   minlength="12" maxlength="64" required autofocus/>
+                   minlength="12" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required autofocus/>
             <span class="muted" th:text="#{register.passwordHint}">Between 12 and 64 characters.</span>
             <span class="fieldError" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Error</span>
         </div>
@@ -46,7 +49,7 @@
             <label class="field-label" for="confirmPassword" th:text="#{register.confirmPassword}">
                 Repeat the password</label>
             <input id="confirmPassword" class="input" type="password" name="confirmPassword"
-                   autocomplete="new-password" maxlength="64" required/>
+                   autocomplete="new-password" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
             <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
                   th:errors="*{confirmPassword}">Error</span>
         </div>

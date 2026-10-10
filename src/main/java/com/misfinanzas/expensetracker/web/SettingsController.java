@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
@@ -14,6 +15,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -49,6 +51,12 @@ public class SettingsController {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
         this.resetNotice = resetNotice;
+    }
+
+    /** The signed-in account's email, for the username field next to the new-password inputs. */
+    @ModelAttribute("accountEmail")
+    String accountEmail(@AuthenticationPrincipal AppUserPrincipal principal) {
+        return principal == null ? null : principal.getUsername();
     }
 
     @GetMapping
