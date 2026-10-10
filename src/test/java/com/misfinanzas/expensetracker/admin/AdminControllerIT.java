@@ -141,8 +141,8 @@ class AdminControllerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke",
-            "/admin/invitations", "/admin/invitations/revoke"})
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
     void anonymousPostsGetNotFoundWithOrWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).param("id", "1")).andExpect(status().isNotFound());
         mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
@@ -158,8 +158,8 @@ class AdminControllerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke",
-            "/admin/invitations", "/admin/invitations/revoke"})
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
     void aSignedInNormalUserCannotPostAnythingEvenWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).param("id", String.valueOf(boss)))
                 .andExpect(status().isNotFound());
@@ -170,8 +170,8 @@ class AdminControllerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke",
-            "/admin/invitations", "/admin/invitations/revoke"})
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
     void everyAdminPostWithoutACsrfTokenIsForbidden(String path) throws Exception {
         mockMvc.perform(post(path).with(user(adminPrincipal)).param("id", String.valueOf(ana)))
                 .andExpect(status().isForbidden());
@@ -407,6 +407,48 @@ class AdminControllerIT {
                 .andExpect(flash().attribute("error", "admin.invitations.notPending"));
     }
 
+    @Test
+    void regeneratingAnInvitationShowsTheNewLinkOnceAndOnlyInThatResponse() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "for Ana")).andReturn().getResponse().getContentAsString(), "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(id)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(header().string("Expires", "0"))
+                .andReturn();
+        String second = rawTokenIn(regenerated.getResponse().getContentAsString(), "register");
+
+        assertThat(regenerated.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(second).isNotEqualTo(first);
+        assertThat(tokens.isRedeemable(first, TokenPurpose.INVITATION)).isFalse();
+        assertThat(tokens.isRedeemable(second, TokenPurpose.INVITATION)).isTrue();
+        assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class)).doesNotContain(second);
+        mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
+                .andExpect(content().string(containsString("for Ana")))
+                .andExpect(content().string(not(containsString(second))));
+    }
+
+    @Test
+    void regeneratingAnInvitationThatIsNoLongerPendingRedirectsWithTheNotPendingFlash() throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()));
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(id)));
+
+        for (String target : new String[] {String.valueOf(id), "987654"}) {
+            mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal)).with(csrf())
+                            .param("id", target))
+                    .andExpect(redirectedUrl("/admin/invitations"))
+                    .andExpect(flash().attribute("error", "admin.invitations.notPending"));
+        }
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
     // ---- password-reset links -------------------------------------------------------------
 
     @Test
@@ -463,6 +505,63 @@ class AdminControllerIT {
         assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isFalse();
     }
 
+    @Test
+    void regeneratingAResetLinkShowsTheNewLinkOnceAndKillsTheOldOne() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(id)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(header().string("Expires", "0"))
+                .andReturn();
+        String second = rawTokenIn(regenerated.getResponse().getContentAsString(), "reset");
+
+        assertThat(regenerated.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isFalse();
+        assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isTrue();
+        mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
+                .andExpect(content().string(containsString("ana@example.com")))
+                .andExpect(content().string(not(containsString(second))));
+    }
+
+    @Test
+    void regeneratingAResetLinkThatIsNoLongerPendingRedirectsWithTheNotPendingFlash() throws Exception {
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana)));
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        mockMvc.perform(post("/admin/resets/revoke").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(id)));
+
+        for (String target : new String[] {String.valueOf(id), "987654"}) {
+            mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal)).with(csrf())
+                            .param("id", target))
+                    .andExpect(redirectedUrl("/admin/users"))
+                    .andExpect(flash().attribute("error", "admin.resets.notPending"));
+        }
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
+    @Test
+    void regeneratingAResetLinkForAUserDisabledMeanwhileIsRefusedAndKeepsTheOldLink() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
+
+        mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(id)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
+
+        assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isTrue();
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
     // ---- isolation and hygiene ------------------------------------------------------------
 
     @Test
@@ -485,10 +584,20 @@ class AdminControllerIT {
                 .param("label", "for Ana")).andReturn().getResponse().getContentAsString(), "register");
         String reset = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
                 .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long invitationId = jdbc.queryForObject(
+                "SELECT id FROM account_token WHERE purpose = 'INVITATION'", Long.class);
+        long resetId = jdbc.queryForObject("SELECT id FROM account_token WHERE purpose = 'PASSWORD_RESET'", Long.class);
+        String newInvitation = rawTokenIn(mockMvc.perform(post("/admin/invitations/regenerate")
+                .with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(invitationId)))
+                .andReturn().getResponse().getContentAsString(), "register");
+        String newReset = rawTokenIn(mockMvc.perform(post("/admin/resets/regenerate")
+                .with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(resetId)))
+                .andReturn().getResponse().getContentAsString(), "reset");
         mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)));
         mockMvc.perform(get("/admin/users").with(user(adminPrincipal)));
 
-        assertThat(output.getAll()).doesNotContain(invitation).doesNotContain(reset);
+        assertThat(output.getAll()).doesNotContain(invitation).doesNotContain(reset)
+                .doesNotContain(newInvitation).doesNotContain(newReset);
     }
 
     @ParameterizedTest

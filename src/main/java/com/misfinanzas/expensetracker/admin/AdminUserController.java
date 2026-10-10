@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Optional;
+
 /**
  * The admin's account list: enable and disable accounts, issue password-reset links for normal users
  * and revoke pending ones. Only {@code ROLE_ADMIN} reaches {@code /admin/**} (everyone else gets 404,
@@ -93,6 +95,28 @@ public class AdminUserController {
             redirect.addFlashAttribute("error", "admin.resets.notPending");
         }
         return USERS;
+    }
+
+    /**
+     * Replaces a pending reset link by a new one for the same user; the new link is rendered in this
+     * response only. A link that is no longer pending gets the same flash as a revoke.
+     */
+    @PostMapping("/resets/regenerate")
+    public String regenerateReset(@CurrentUserId long adminId, @RequestParam("id") long id, Model model,
+                                  RedirectAttributes redirect) {
+        Optional<IssuedLink> issued;
+        try {
+            issued = accounts.regeneratePasswordReset(adminId, id);
+        } catch (AdminRejectedException e) {
+            redirect.addFlashAttribute("error", e.getMessageKey());
+            return USERS;
+        }
+        if (issued.isEmpty()) {
+            redirect.addFlashAttribute("error", "admin.resets.notPending");
+            return USERS;
+        }
+        model.addAttribute("issued", issued.get());
+        return page(model);
     }
 
     private String page(Model model) {

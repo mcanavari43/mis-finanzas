@@ -41,6 +41,12 @@
                 <span th:text="${dateTime.format(i.expiresAt)}">2026-10-08 08:00 UTC</span>
             </p>
             <div class="admin-actions">
+                <form th:action="@{/admin/invitations/regenerate}" method="post"
+                      th:attr="data-confirm=#{admin.invitations.regenerateConfirm}">
+                    <input type="hidden" name="id" th:value="${i.id}"/>
+                    <button class="button button-ghost button-small" type="submit"
+                            th:text="#{admin.invitations.regenerate}">Regenerate</button>
+                </form>
                 <form th:action="@{/admin/invitations/revoke}" method="post"
                       th:attr="data-confirm=#{admin.invitations.revokeConfirm}">
                     <input type="hidden" name="id" th:value="${i.id}"/>
