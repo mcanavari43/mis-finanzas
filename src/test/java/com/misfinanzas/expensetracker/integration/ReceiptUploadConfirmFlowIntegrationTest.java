@@ -1,9 +1,13 @@
 package com.misfinanzas.expensetracker.integration;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.misfinanzas.expensetracker.support.Owners;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.web.TransactionForm;
 import org.junit.jupiter.api.Test;
@@ -20,8 +24,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -34,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * End-to-end verification of the receipt capture flow (spec:
  * "Photo-to-Expense Extraction", "Extraction Failure Fallback") through the
  * real {@code ReceiptController -> TransactionService -> TransactionRepository}
- * stack, with only {@link ReceiptExtractor} mocked (no live vision-provider
+ * stack, with only {@link ReceiptExtractionService} mocked (no live vision-provider
  * calls). Confirms the spec's "MUST NOT persist any transaction before
  * explicit user confirmation" rule holds end-to-end for both a successful
  * and an unreadable extraction.
@@ -55,16 +62,26 @@ class ReceiptUploadConfirmFlowIntegrationTest {
     private TransactionRepository transactionRepository;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "owner@example.com");
+    }
 
     @Test
     void successfulExtraction_prefillsConfirmScreen_andPersistsOnlyAfterConfirm() throws Exception {
-        when(receiptExtractor.extract(any(), any(), any())).thenReturn(new ExtractionResult(
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(new ExtractionResult(
                 "Mercadona", new BigDecimal("42.50"), LocalDate.of(2026, 6, 10),
                 "Supermercado", "EUR", 0.92, true));
-        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
-        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(model().attribute("unreadableNotice", false))
@@ -75,9 +92,9 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(prefilled.getDate()).isEqualTo(LocalDate.of(2026, 6, 10));
         assertThat(prefilled.getConcept()).isEqualTo("Mercadona");
         assertThat(prefilled.getCategory()).isEqualTo("Supermercado");
-        assertThat(transactionRepository.findAll()).isEmpty();
+        assertThat(Owners.transactionsOf(transactionRepository, userId)).isEmpty();
 
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userId)))
                         .param("amount", "42.50")
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
@@ -86,7 +103,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
-        List<Transaction> persisted = transactionRepository.findAll();
+        List<Transaction> persisted = Owners.transactionsOf(transactionRepository, userId);
         assertThat(persisted).hasSize(1);
         Transaction saved = persisted.get(0);
         assertThat(saved.getType()).isEqualTo(TransactionType.EXPENSE);
@@ -97,10 +114,10 @@ class ReceiptUploadConfirmFlowIntegrationTest {
 
     @Test
     void unreadableExtraction_rendersEmptyConfirmScreen_andUserCanStillSaveManually() throws Exception {
-        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
-        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
-        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo))
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(model().attribute("unreadableNotice", true))
@@ -110,12 +127,12 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(emptyForm.getDate()).isNull();
         assertThat(emptyForm.getConcept()).isNull();
         assertThat(emptyForm.getCategory()).isNull();
-        assertThat(transactionRepository.findAll()).isEmpty();
+        assertThat(Owners.transactionsOf(transactionRepository, userId)).isEmpty();
 
         // Extraction failure is never a dead end (spec: "Extraction Failure
         // Fallback") — the same confirm screen renders empty, and the user
         // fills it manually; it saves like any normal expense.
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userId)))
                         .param("amount", "15.00")
                         .param("currency", "EUR")
                         .param("date", "2026-06-11")
@@ -124,7 +141,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
-        List<Transaction> persisted = transactionRepository.findAll();
+        List<Transaction> persisted = Owners.transactionsOf(transactionRepository, userId);
         assertThat(persisted).hasSize(1);
         assertThat(persisted.get(0).getConcept()).isEqualTo("Manual entry after unreadable photo");
         assertThat(persisted.get(0).getCategory().getDisplayName()).isEqualTo("Varios");

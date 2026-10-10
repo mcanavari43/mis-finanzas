@@ -19,6 +19,8 @@ import java.net.URISyntaxException;
  */
 final class SafeRedirects {
 
+    private static final String[] TOKEN_PAGES = {"/register", "/reset"};
+
     private SafeRedirects() {
     }
 
@@ -29,7 +31,7 @@ final class SafeRedirects {
             return null;
         }
         if (target.startsWith("/")) {
-            return isSafeRelativePath(target) ? target : null;
+            return isSafeRelativePath(target) ? withoutSecretQuery(target) : null;
         }
         URI uri;
         try {
@@ -46,7 +48,26 @@ final class SafeRedirects {
         }
         String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
         String relative = uri.getRawQuery() == null ? path : path + "?" + uri.getRawQuery();
-        return isSafeRelativePath(relative) ? relative : null;
+        return isSafeRelativePath(relative) ? withoutSecretQuery(relative) : null;
+    }
+
+    /**
+     * Pages whose query string carries a single-use token (invitation and reset
+     * links) are redirected to without it, so a language switch cannot copy the
+     * token into a Location header, a log line or the next Referer.
+     */
+    private static String withoutSecretQuery(String path) {
+        int query = path.indexOf('?');
+        if (query < 0) {
+            return path;
+        }
+        String base = path.substring(0, query);
+        for (String secret : TOKEN_PAGES) {
+            if (base.equals(secret) || base.startsWith(secret + "/")) {
+                return base;
+            }
+        }
+        return path;
     }
 
     private static boolean isSafeRelativePath(String path) {

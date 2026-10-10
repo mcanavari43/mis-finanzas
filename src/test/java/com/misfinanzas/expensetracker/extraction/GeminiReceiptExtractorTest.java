@@ -192,6 +192,21 @@ class GeminiReceiptExtractorTest {
     }
 
     @Test
+    void extract_logsOnlyTheExceptionType_whenTheCallFailsBeforeAnHttpStatus(CapturedOutput output) {
+        buildExtractor(API_KEY);
+        // A transport error message can echo request details (URL, headers):
+        // it must never reach the log, only the exception type.
+        server.expect(ExpectedCount.manyTimes(), requestTo(GENERATE_URL)).andRespond(request -> {
+            throw new org.springframework.web.client.ResourceAccessException(
+                    "I/O error on POST with SENSITIVE-REQUEST-DETAIL");
+        });
+
+        assertThat(extractor.extract(FAKE_IMAGE, "image/jpeg", List.of()).readable()).isFalse();
+        assertThat(output).contains("could not call Gemini API (ResourceAccessException)");
+        assertThat(output).doesNotContain("SENSITIVE-REQUEST-DETAIL");
+    }
+
+    @Test
     void extract_returnsUnreadable_whenApiRejectsRequest() {
         buildExtractor(API_KEY);
         server.expect(requestTo(GENERATE_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));

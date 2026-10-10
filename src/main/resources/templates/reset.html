@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{reset.title}">Set a new password</title>
+</head>
+<body>
+<header class="topbar">
+    <span class="brand">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span th:text="#{app.title}">Mis Finanzas</span>
+    </span>
+    <nav class="locale-switch" th:aria-label="#{nav.language}">
+        <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
+           th:classappend="${#locale.language == 'es'} ? 'is-active'">ES</a>
+        <a th:href="@{/locale/it}" th:text="#{locale.it}" hreflang="it" lang="it"
+           th:classappend="${#locale.language == 'it'} ? 'is-active'">IT</a>
+    </nav>
+</header>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{reset.title}">Set a new password</h1>
+
+    <section class="card" th:if="${page == 'INVALID'}">
+        <p class="notice notice-error" role="alert" th:text="#{reset.token.invalid}">
+            This link is not valid.</p>
+        <a class="button" th:href="@{/login}" th:text="#{register.toLogin}">Go to sign in</a>
+    </section>
+
+    <section class="card" th:if="${page == 'THROTTLED'}">
+        <p class="notice notice-error" role="alert" th:text="#{register.throttled}">Too many attempts.</p>
+    </section>
+
+    <form class="card form" th:if="${page == 'FORM'}" th:action="@{/reset}" method="post" th:object="${form}"
+          novalidate>
+        <p class="muted" th:text="#{reset.intro}">Choose the new password for your account.</p>
+        <input type="hidden" name="token" th:value="*{token}"/>
+        <!-- Names the account for password managers only; the server ignores this field. -->
+        <input type="text" name="username" class="visually-hidden" th:if="${accountEmail != null}"
+               th:value="${accountEmail}" autocomplete="username" readonly tabindex="-1" aria-hidden="true"/>
+        <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'has-error'">
+            <label class="field-label" for="password" th:text="#{reset.password}">New password</label>
+            <input id="password" class="input" type="password" name="password" autocomplete="new-password"
+                   minlength="12" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required autofocus/>
+            <span class="muted" th:text="#{register.passwordHint}">Between 12 and 64 characters.</span>
+            <span class="fieldError" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Error</span>
+        </div>
+        <div class="field" th:classappend="${#fields.hasErrors('confirmPassword')} ? 'has-error'">
+            <label class="field-label" for="confirmPassword" th:text="#{register.confirmPassword}">
+                Repeat the password</label>
+            <input id="confirmPassword" class="input" type="password" name="confirmPassword"
+                   autocomplete="new-password" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
+            <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
+                  th:errors="*{confirmPassword}">Error</span>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{reset.submit}">Set password</button>
+        </div>
+    </form>
+</main>
+</body>
+</html>

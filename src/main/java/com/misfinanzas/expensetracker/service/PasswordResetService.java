@@ -1,0 +1,67 @@
+package com.misfinanzas.expensetracker.service;
+
+import com.misfinanzas.expensetracker.domain.TokenPurpose;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+
+import java.util.Optional;
+
+/**
+ * Redeems a password-reset link: the account named by the link gets the chosen password, the link
+ * is spent, the account's other pending links are revoked and every session and remember-me token
+ * of the account ends. Nobody is signed in afterwards (the user goes to the login page).
+ *
+ * <p>Everything the user can get wrong (the password policy) is checked before any write, so a
+ * mistake never costs them the link. An unknown, used, revoked, expired or foreign-purpose link, and
+ * the link of a disabled account, are one and the same {@code reset.token.invalid} rejection.
+ *
+ * <p>Every reset link is issued by an administrator (there is no self-service "forgot password"), so
+ * each redemption flags the account ({@code users.password_reset_by_admin_at}); the user is told on
+ * their next sign-in (decision #119).
+ */
+public class PasswordResetService {
+
+    private final AccountTokenService tokens;
+    private final UserRepository users;
+    private final PasswordChangeService passwordChange;
+
+    public PasswordResetService(AccountTokenService tokens, UserRepository users,
+                                PasswordChangeService passwordChange) {
+        this.tokens = tokens;
+        this.users = users;
+        this.passwordChange = passwordChange;
+    }
+
+    /** Read-only check, for rendering the form; does not consume the link. */
+    public boolean isRedeemable(String rawToken) {
+        return usableTarget(rawToken).isPresent();
+    }
+
+    /**
+     * The email of the account a usable link belongs to, for the username field of the form (so a password
+     * manager files the new password under the right account). Read-only; empty when the link is unusable.
+     */
+    public Optional<String> accountEmail(String rawToken) {
+        return usableTarget(rawToken).map(User::getEmail);
+    }
+
+    /**
+     * @throws PasswordRejectedException with field {@code token} when the link is unusable, or
+     *                                   {@code newPassword} when the password breaks the policy (the link stays usable)
+     */
+    public void reset(String rawToken, String newPassword) {
+        User user = usableTarget(rawToken).orElseThrow(PasswordResetService::invalidLink);
+        passwordChange.apply(user, newPassword, null, () -> tokens.redeem(rawToken, TokenPurpose.PASSWORD_RESET),
+                true);
+    }
+
+    private Optional<User> usableTarget(String rawToken) {
+        return tokens.redeemableTarget(rawToken, TokenPurpose.PASSWORD_RESET)
+                .flatMap(users::findById)
+                .filter(User::isEnabled);
+    }
+
+    private static PasswordRejectedException invalidLink() {
+        return new PasswordRejectedException("token", "reset.token.invalid");
+    }
+}

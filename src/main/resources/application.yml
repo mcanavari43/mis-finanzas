@@ -2,7 +2,7 @@ spring:
   application:
     name: expense-tracker
   config:
-    # Local secrets (GEMINI_API_KEY=..., one per line) from a gitignored .env
+    # Local settings (APP_MASTER_KEY=..., one per line) from a gitignored .env
     # in the working directory; real environment variables still win.
     import: optional:file:.env[.properties]
   datasource:
@@ -25,7 +25,7 @@ spring:
   http:
     client:
       # Applied to the auto-configured RestClient.Builder used by the receipt
-      # extractors, so a hung vision API call fails (and is retried) instead
+      # extractors (each provider overrides it), so a hung vision API call fails (and is retried) instead
       # of blocking the upload request indefinitely.
       connect-timeout: 5s
       read-timeout: 30s
@@ -45,32 +45,41 @@ spring:
       max-request-size: 10MB
 
 server:
-  # The app has no authentication, so it only listens on loopback by default.
-  # To reach it from the phone, set SERVER_ADDRESS deliberately: to the
+  # Loopback by default, so a bare local run is reachable only from this
+  # machine. To reach it from the phone, set SERVER_ADDRESS deliberately: to the
   # machine's Tailscale IP (preferred) or to 0.0.0.0 for every interface.
   address: ${SERVER_ADDRESS:127.0.0.1}
   port: 8080
-  # Behind a reverse proxy (the public demo) set FORWARD_HEADERS_STRATEGY=framework
-  # so X-Forwarded-Proto/Host/Port drive redirects and the same-origin check.
-  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  # Behind a reverse proxy, X-Forwarded-Proto/Host/Port/For (sent by nginx) drive
+  # redirects and the secure-cookie decision. "native" lets Tomcat honour them
+  # only from internal proxy addresses (loopback and private ranges).
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  tomcat:
+    remoteip:
+      # The per-IP login throttle trusts request.getRemoteAddr(), which Tomcat
+      # rewrites from X-Forwarded-For only for connections from these proxies:
+      # loopback and the 172.16.0.0/12 Docker bridge range (host nginx reaches
+      # the container from the bridge gateway). Tomcat's default also trusts
+      # 10/8, 192.168/16 and others, which would let a LAN neighbour spoof it.
+      internal-proxies: '127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}'
+  servlet:
+    session:
+      cookie:
+        # Secure + HttpOnly + SameSite=Lax. Browsers accept Secure cookies on
+        # https and on http://localhost; to log in over plain http on a LAN
+        # address (e.g. Tailscale) set SESSION_COOKIE_SECURE=false.
+        secure: ${SESSION_COOKIE_SECURE:true}
+        http-only: true
+        same-site: lax
 
-# Optional: when ANTHROPIC_API_KEY is unset, receipt extraction is disabled
-# (logged at startup) and every upload falls back to the manual-entry form.
-anthropic:
-  api-key: ${ANTHROPIC_API_KEY:}
-  model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
+# Receipt reading uses each user's own provider key (saved in /settings and
+# stored encrypted, see app.master-key below), so there are no global API keys
+# here. Only the shared, non-secret settings below are configurable: model
+# chains, retries, timeouts and the OpenAI-compatible base URL.
 
-# Receipt vision provider: openrouter (default; any OpenAI-compatible API) |
-# gemini | claude.
-receipt:
-  extractor:
-    provider: ${RECEIPT_EXTRACTOR_PROVIDER:openrouter}
-
-# Optional: when GEMINI_API_KEY is unset, receipt extraction is disabled
-# (logged at startup) and every upload falls back to the manual-entry form.
-# The key is sent only in the x-goog-api-key header, never in the URL.
+# Google Gemini. The user's key is sent only in the x-goog-api-key header,
+# never in the URL.
 gemini:
-  api-key: ${GEMINI_API_KEY:}
   model: ${GEMINI_MODEL:gemini-3.8-flash}
   # The next model is tried after ~300ms on HTTP 400/402/403/404, 429, 5xx, a
   # timeout or an unusable reply; HTTP 401 (invalid key) stops at once. Only
@@ -86,19 +95,16 @@ gemini:
   # thinkingConfig.thinkingLevel (MINIMAL is raised to LOW where unsupported, e.g.
   # 3.8/3.7 Flash); Gemini 2.x get an equivalent thinkingBudget.
   thinking-level: ${GEMINI_THINKING_LEVEL:low}
-  # Gemini-only HTTP timeouts (spring.http.client stays the default for Claude);
-  # a short read timeout lets an overloaded model fail fast and fall back.
+  # Gemini-only HTTP timeouts; a short read timeout lets an overloaded model
+  # fail fast and fall back.
   connect-timeout: ${GEMINI_CONNECT_TIMEOUT:5s}
   read-timeout: ${GEMINI_READ_TIMEOUT:20s}
 
-# OpenAI-compatible Chat Completions provider (OpenRouter by default). Point
-# base-url at http://localhost:11434/v1 (Ollama) or https://api.mistral.ai/v1
-# (Mistral) to use those instead; the key is sent only as a Bearer header, so
-# base-url must be https (plain http is accepted only for localhost).
-# Without OPENROUTER_API_KEY uploads fall back to the manual-entry form.
+# OpenAI-compatible Chat Completions provider (OpenRouter). base-url is an
+# operator setting, never user input; the user's key is sent as a Bearer header,
+# so it must be https (plain http is accepted only for localhost).
 openrouter:
   base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
-  api-key: ${OPENROUTER_API_KEY:}
   # Free (":free"), image-capable models. Same fallback, retry and worst-case
   # rules as gemini above (at most retry-window + read-timeout - 5s).
   model: ${OPENROUTER_MODEL:google/gemma-4-31b-it:free}
@@ -117,6 +123,33 @@ insights:
 # Optional public repository link shown in the demo banner (https only).
 app:
   repo-url: ${APP_REPO_URL:}
+  # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
+  # users' AI keys; required outside the demo profile (startup aborts without
+  # it). Losing it makes the stored AI keys unrecoverable; financial data is
+  # unaffected. See deploy/README.md, section 13.10.
+  master-key: ${APP_MASTER_KEY:}
+  # The public address of this instance, used to build the invitation and password-reset links the
+  # admin panel hands out (never taken from the request's Host header). REQUIRED outside the demo
+  # profile, with no default: startup aborts without it. An absolute URL; https unless the host is
+  # localhost (a local run), and always https under the prod profile. The test configuration sets it.
+  # See deploy/README.md, section 13.11.
+  public-base-url: ${APP_PUBLIC_BASE_URL:}
+  # How long the "your password was reset with a link the administrator issued" notice stays
+  # visible to the user after the reset (a Spring duration, e.g. 2h, 30m). It is also cleared when
+  # the user changes their own password. Not dismissable on purpose (see AdminResetNoticeService).
+  password-reset-notice-window: ${APP_PASSWORD_RESET_NOTICE_WINDOW:2h}
+  tokens:
+    # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 24h). Default 48h.
+    # The maximum is 48h: startup fails with a clear message if it is configured higher.
+    invitation-ttl: ${APP_INVITATION_TTL:48h}
+    # How long an admin-issued password-reset link stays valid. Default 24h, same 48h maximum.
+    reset-ttl: ${APP_RESET_TTL:24h}
+  # First admin, created only while the users table is empty (ignored once any
+  # account exists, and in the demo profile). Both must be set; the password
+  # must meet the password policy (12-64 characters, not a common password).
+  admin:
+    email: ${APP_ADMIN_EMAIL:}
+    password: ${APP_ADMIN_PASSWORD:}
 
 # Only the health endpoint is exposed (used by the container HEALTHCHECK);
 # it reports UP/DOWN without details.

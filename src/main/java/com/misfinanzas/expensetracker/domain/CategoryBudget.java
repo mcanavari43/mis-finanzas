@@ -20,12 +20,15 @@ import java.math.BigDecimal;
  * never converted across currencies). Schema owned by Flyway V3.
  */
 @Entity
-@Table(name = "category_budgets", uniqueConstraints = @UniqueConstraint(columnNames = {"category_id", "currency"}))
+@Table(name = "category_budgets", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "category_id", "currency"}))
 public class CategoryBudget {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "user_id", nullable = false, updatable = false)
+    private Long userId;
 
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "category_id", nullable = false)
@@ -42,7 +45,8 @@ public class CategoryBudget {
         // JPA
     }
 
-    public CategoryBudget(Category category, String currency, BigDecimal monthlyLimit) {
+    public CategoryBudget(Long userId, Category category, String currency, BigDecimal monthlyLimit) {
+        this.userId = userId;
         this.category = category;
         this.currency = currency;
         this.monthlyLimit = monthlyLimit;
@@ -50,6 +54,10 @@ public class CategoryBudget {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public Category getCategory() {

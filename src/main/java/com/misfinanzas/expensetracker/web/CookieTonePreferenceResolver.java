@@ -11,8 +11,9 @@ import java.time.Duration;
 
 /**
  * Keeps the tone in a {@code tone} cookie (passive / normal / angry, one
- * year, SameSite=Lax). Not HttpOnly-sensitive: it holds no secret. To be
- * replaced by per-user storage with multi-user support.
+ * year, SameSite=Lax). Not HttpOnly-sensitive: it holds no secret. Used
+ * by {@link UserTonePreferenceResolver} when there is no app account and in
+ * the public demo, where all visitors share one account.
  */
 @Component
 public class CookieTonePreferenceResolver implements TonePreferenceResolver {

@@ -1,0 +1,653 @@
+package com.misfinanzas.expensetracker.admin;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.domain.TokenPurpose;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.support.TestUsers;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The admin panel through the real security chain and database: only an administrator reaches it
+ * (everyone else, anonymous included, gets 404), every POST needs a CSRF token, links come from the
+ * configured base URL and are shown exactly once, and no raw token reaches a log, a redirect or a
+ * page that is shown later. Not transactional: the services commit and roll back for real.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:AdminControllerIT;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
+                + "DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "app.public-base-url=https://finanzas.example.org",
+        "logging.level.com.misfinanzas=TRACE",
+        "logging.level.org.springframework.web=TRACE",
+        "logging.level.org.springframework.security=DEBUG",
+        "logging.level.org.hibernate.SQL=DEBUG",
+        "logging.level.org.hibernate.orm.jdbc.bind=TRACE"})
+@AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
+class AdminControllerIT {
+
+    private static final String BASE = "https://finanzas.example.org";
+    private static final Pattern LINK = Pattern.compile(Pattern.quote(BASE) + "/(register|reset)\\?token=([A-Za-z0-9_-]{43})");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private TransactionRepository transactions;
+
+    @Autowired
+    private CategoryRepository categories;
+
+    @Autowired
+    private AccountTokenService tokens;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private long boss;
+    private long ana;
+    private AppUserPrincipal adminPrincipal;
+
+    @BeforeEach
+    void seed() {
+        cleanUp();
+        boss = account("boss@example.com", UserRole.ADMIN);
+        ana = account("ana@example.com", UserRole.USER);
+        adminPrincipal = new AppUserPrincipal(boss, "boss@example.com", "{noop}unused", UserRole.ADMIN, true);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
+        jdbc.update("DELETE FROM account_token");
+        jdbc.update("DELETE FROM transactions");
+        jdbc.update("DELETE FROM category_budgets");
+        jdbc.update("DELETE FROM categories");
+        jdbc.update("DELETE FROM persistent_logins");
+        jdbc.update("DELETE FROM users");
+    }
+
+    private long account(String email, UserRole role) {
+        return users.saveAndFlush(new User(email, "$2a$10$secret-hash-marker", role, Instant.parse("2026-10-01T08:00:00Z")))
+                .getId();
+    }
+
+    private boolean enabled(long id) {
+        return jdbc.queryForObject("SELECT enabled FROM users WHERE id = ?", Boolean.class, id);
+    }
+
+    private int tokenCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class);
+    }
+
+    private static String rawTokenIn(String body, String purposePath) {
+        Matcher matcher = LINK.matcher(body);
+        assertThat(matcher.find()).as("a %s link in the page", purposePath).isTrue();
+        assertThat(matcher.group(1)).isEqualTo(purposePath);
+        return matcher.group(2);
+    }
+
+    // ---- who may open the panel -----------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
+    void anonymousVisitorsGetNotFoundNotALoginRedirect(String path) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().isNotFound())
+                .andExpect(header().doesNotExist("Location"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+    void anonymousPostsGetNotFoundWithOrWithoutACsrfToken(String path) throws Exception {
+        mockMvc.perform(post(path).param("id", "1")).andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
+        assertThat(enabled(ana)).isTrue();
+        assertThat(tokenCount()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
+    void aSignedInNormalUserGetsNotFound(String path) throws Exception {
+        mockMvc.perform(get(path).with(user(TestUsers.principal(ana))))
+                .andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+    void aSignedInNormalUserCannotPostAnythingEvenWithoutACsrfToken(String path) throws Exception {
+        mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).param("id", String.valueOf(boss)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).with(csrf()).param("id", String.valueOf(boss)))
+                .andExpect(status().isNotFound());
+        assertThat(enabled(boss)).isTrue();
+        assertThat(tokenCount()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+    void everyAdminPostWithoutACsrfTokenIsForbidden(String path) throws Exception {
+        mockMvc.perform(post(path).with(user(adminPrincipal)).param("id", String.valueOf(ana)))
+                .andExpect(status().isForbidden());
+        assertThat(enabled(ana)).isTrue();
+        assertThat(tokenCount()).isZero();
+    }
+
+    @Test
+    void theAdminRootGoesToTheUserList() throws Exception {
+        mockMvc.perform(get("/admin").with(user(adminPrincipal)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/users"));
+    }
+
+    @Test
+    void theRestOfTheAppKeepsItsLoginRedirectAndItsPlain403() throws Exception {
+        mockMvc.perform(get("/dashboard")).andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/login")));
+        mockMvc.perform(post("/tone").with(user(TestUsers.principal(ana))).param("tone", "angry"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/login").param("email", "ana@example.com").param("password", "x"))
+                .andExpect(status().isForbidden());
+    }
+
+    // ---- activity and disabled users ------------------------------------------------------
+
+    @Test
+    void theActivityPageListsWhatTheAdminDidWithoutAnyTokenOrLink() throws Exception {
+        String invitation = rawTokenIn(mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "for Ben")).andReturn().getResponse().getContentAsString(), "register");
+        String reset = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)));
+
+        String body = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("boss@example.com", "ana@example.com", "Cuenta desactivada", "Enlace de restablecimiento generado",
+                "Invitación creada");
+        assertThat(body).doesNotContain(invitation).doesNotContain(reset).doesNotContain("for Ben");
+        assertThat(jdbc.queryForList("SELECT action FROM account_audit ORDER BY id", String.class))
+                .containsExactly("INVITATION_ISSUED", "RESET_ISSUED", "USER_DISABLED");
+    }
+
+    @Test
+    void theActivitySearchFiltersAndShowsAnEmptyMessage() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)));
+
+        String hit = mockMvc.perform(get("/admin/activity").param("q", "ANA@").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String byId = mockMvc.perform(get("/admin/activity").param("q", String.valueOf(ana)).with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String miss = mockMvc.perform(get("/admin/activity").param("q", "nobody").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(hit).contains("Cuenta desactivada").contains("method=\"get\"").contains("value=\"ANA@\"");
+        assertThat(byId).contains("Cuenta desactivada");
+        assertThat(miss).doesNotContain("Cuenta desactivada").contains("Ninguna actividad coincide");
+    }
+
+    @Test
+    void theActivitySearchEchoesTheQueryEscaped() throws Exception {
+        String body = mockMvc.perform(get("/admin/activity").param("q", "\"><script>alert(1)</script>")
+                        .with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("<script>alert(1)").contains("&lt;script&gt;");
+    }
+
+    @Test
+    void aNormalUserGetsNotFoundOnTheActivitySearchToo() throws Exception {
+        mockMvc.perform(get("/admin/activity").param("q", "ana").with(user(TestUsers.principal(ana))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theActivityPageIsReadOnly() throws Exception {
+        String body = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)))
+                .andReturn().getResponse().getContentAsString();
+
+        // The only admin form is the GET search; no admin action is offered.
+        assertThat(body).doesNotContain("action=\"/admin/users").doesNotContain("action=\"/admin/invitations")
+                .doesNotContain("action=\"/admin/resets");
+        mockMvc.perform(post("/admin/activity").with(user(adminPrincipal)).with(csrf()))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test
+    void aResetLinkForADisabledUserIsRefusedWithAMessage() throws Exception {
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
+
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
+
+        assertThat(tokenCount()).isZero();
+    }
+
+    @Test
+    void theAdminLinkIsInTheNavOnlyForAdmins() throws Exception {
+        mockMvc.perform(get("/dashboard").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/admin\"")));
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(ana))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("/admin"))));
+    }
+
+    // ---- the user list --------------------------------------------------------------------
+
+    @Test
+    void theUserListShowsAccountDetailsAndNeverHashesOrFinancialData() throws Exception {
+        users.recordLogin(ana, Instant.parse("2026-10-09T12:34:00Z"));
+        Category groceries = categories.save(new Category(ana, "Supermercado", "supermercado"));
+        transactions.save(new Transaction(ana, TransactionType.EXPENSE, new BigDecimal("987654.32"), "EUR",
+                LocalDate.of(2026, 10, 5), "Ana-private-concept", groceries));
+
+        String body = mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("boss@example.com", "ana@example.com", "2026-10-01 08:00", "2026-10-09 12:34");
+        assertThat(body).doesNotContain("secret-hash-marker", "987654", "Ana-private-concept", "Supermercado");
+    }
+
+    @Test
+    void everyFormCarriesACsrfFieldAndOnlyNormalUsersGetAResetButton() throws Exception {
+        account("ben@example.com", UserRole.USER);
+
+        String body = mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(count(body, "action=\"/admin/users/reset\"")).as("one reset form per normal user").isEqualTo(2);
+        long forms = count(body, "<form") - count(body, "action=\"/logout\"");
+        assertThat(count(body, "name=\"_csrf\"")).isGreaterThanOrEqualTo(forms);
+    }
+
+    private static long count(String text, String needle) {
+        long found = 0;
+        for (int at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) {
+            found++;
+        }
+        return found;
+    }
+
+    @Test
+    void disablingAndEnablingAUserRedirectsBackWithANotice() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("notice", "admin.users.disabledNotice"));
+        assertThat(enabled(ana)).isFalse();
+
+        mockMvc.perform(post("/admin/users/enable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("notice", "admin.users.enabledNotice"));
+        assertThat(enabled(ana)).isTrue();
+    }
+
+    @Test
+    void theLastEnabledAdminCannotDisableThemselves() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(boss)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("error", "admin.error.lastAdmin"));
+
+        assertThat(enabled(boss)).isTrue();
+    }
+
+    @Test
+    void anAdminCanDisableAnotherAdmin() throws Exception {
+        long second = account("second@example.com", UserRole.ADMIN);
+
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(second)))
+                .andExpect(flash().attribute("notice", "admin.users.disabledNotice"));
+
+        assertThat(enabled(second)).isFalse();
+    }
+
+    @Test
+    void anUnknownUserIsNotFoundAndANonNumericIdIsABadRequest() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", "987654"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", "abc"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ---- invitations ----------------------------------------------------------------------
+
+    @Test
+    void creatingAnInvitationShowsTheLinkOnceAndOnlyInThatResponse() throws Exception {
+        MvcResult created = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .param("label", "for Ana"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn();
+        String body = created.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+
+        assertThat(created.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(tokens.isRedeemable(raw, TokenPurpose.INVITATION)).isTrue();
+        assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class)).doesNotContain(raw);
+        mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("for Ana")))
+                .andExpect(content().string(not(containsString(raw))));
+    }
+
+    @Test
+    void theResponsesThatRenderARawLinkAreNeverCached() throws Exception {
+        for (org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request : java.util.List.of(
+                post("/admin/invitations").param("label", "x"),
+                post("/admin/users/reset").param("id", String.valueOf(ana)))) {
+            MvcResult result = mockMvc.perform(request.with(user(adminPrincipal)).with(csrf()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                    .andExpect(header().string("Pragma", "no-cache"))
+                    .andExpect(header().string("Expires", "0"))
+                    .andReturn();
+            assertThat(LINK.matcher(result.getResponse().getContentAsString()).find()).isTrue();
+        }
+    }
+
+    @Test
+    void theLinkUsesTheConfiguredBaseUrlWhateverTheHostHeaderSays() throws Exception {
+        String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .header("Host", "evil.example.com").header("X-Forwarded-Host", "evil.example.com")
+                        .param("label", "x"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        rawTokenIn(body, "register");
+        assertThat(body).doesNotContain("evil.example.com");
+    }
+
+    @Test
+    void anOverlongLabelIsRejectedAndNothingIsIssued() throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", "x".repeat(101)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(tokenCount()).isZero();
+    }
+
+    @Test
+    void revokingAnInvitationRedirectsWithoutAnyTokenAndKillsTheLink() throws Exception {
+        String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()))
+                .andReturn().getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult revoked = mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(id)))
+                .andExpect(redirectedUrl("/admin/invitations"))
+                .andExpect(flash().attribute("notice", "admin.invitations.revokedNotice"))
+                .andReturn();
+
+        assertThat(revoked.getFlashMap().toString()).doesNotContain(raw);
+        assertThat(tokens.isRedeemable(raw, TokenPurpose.INVITATION)).isFalse();
+        mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(id)))
+                .andExpect(flash().attribute("error", "admin.invitations.notPending"));
+    }
+
+    @Test
+    void regeneratingAnInvitationShowsTheNewLinkOnceAndOnlyInThatResponse() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "for Ana")).andReturn().getResponse().getContentAsString(), "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(id)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(header().string("Expires", "0"))
+                .andReturn();
+        String second = rawTokenIn(regenerated.getResponse().getContentAsString(), "register");
+
+        assertThat(regenerated.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(second).isNotEqualTo(first);
+        assertThat(tokens.isRedeemable(first, TokenPurpose.INVITATION)).isFalse();
+        assertThat(tokens.isRedeemable(second, TokenPurpose.INVITATION)).isTrue();
+        assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class)).doesNotContain(second);
+        mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
+                .andExpect(content().string(containsString("for Ana")))
+                .andExpect(content().string(not(containsString(second))));
+    }
+
+    @Test
+    void regeneratingAnInvitationThatIsNoLongerPendingRedirectsWithTheNotPendingFlash() throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()));
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(id)));
+
+        for (String target : new String[] {String.valueOf(id), "987654"}) {
+            mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal)).with(csrf())
+                            .param("id", target))
+                    .andExpect(redirectedUrl("/admin/invitations"))
+                    .andExpect(flash().attribute("error", "admin.invitations.notPending"));
+        }
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
+    // ---- password-reset links -------------------------------------------------------------
+
+    @Test
+    void issuingAResetLinkForANormalUserShowsItOnceAndListsItWithoutTheToken() throws Exception {
+        MvcResult issued = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn();
+        String raw = rawTokenIn(issued.getResponse().getContentAsString(), "reset");
+
+        assertThat(issued.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(tokens.isRedeemable(raw, TokenPurpose.PASSWORD_RESET)).isTrue();
+        mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
+                .andExpect(content().string(containsString("ana@example.com")))
+                .andExpect(content().string(not(containsString(raw))));
+    }
+
+    @Test
+    void aResetLinkIsRefusedForAnotherAdminAndForOneself() throws Exception {
+        long second = account("second@example.com", UserRole.ADMIN);
+
+        for (long target : new long[] {second, boss}) {
+            mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                            .param("id", String.valueOf(target)))
+                    .andExpect(redirectedUrl("/admin/users"))
+                    .andExpect(flash().attribute("error", "admin.error.resetNotAllowed"));
+        }
+
+        assertThat(tokenCount()).isZero();
+    }
+
+    @Test
+    void aResetLinkForAnUnknownUserIsNotFound() throws Exception {
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf()).param("id", "987654"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aNewResetLinkRevokesTheEarlierOneAndTheListCanRevokeIt() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        String second = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+
+        assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isFalse();
+        assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isTrue();
+
+        long id = jdbc.queryForObject("SELECT id FROM account_token WHERE revoked_at IS NULL", Long.class);
+        mockMvc.perform(post("/admin/resets/revoke").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(id)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("notice", "admin.resets.revokedNotice"));
+        assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isFalse();
+    }
+
+    @Test
+    void regeneratingAResetLinkShowsTheNewLinkOnceAndKillsTheOldOne() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(id)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                .andExpect(header().string("Pragma", "no-cache"))
+                .andExpect(header().string("Expires", "0"))
+                .andReturn();
+        String second = rawTokenIn(regenerated.getResponse().getContentAsString(), "reset");
+
+        assertThat(regenerated.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isFalse();
+        assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isTrue();
+        mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
+                .andExpect(content().string(containsString("ana@example.com")))
+                .andExpect(content().string(not(containsString(second))));
+    }
+
+    @Test
+    void regeneratingAResetLinkThatIsNoLongerPendingRedirectsWithTheNotPendingFlash() throws Exception {
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana)));
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        mockMvc.perform(post("/admin/resets/revoke").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(id)));
+
+        for (String target : new String[] {String.valueOf(id), "987654"}) {
+            mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal)).with(csrf())
+                            .param("id", target))
+                    .andExpect(redirectedUrl("/admin/users"))
+                    .andExpect(flash().attribute("error", "admin.resets.notPending"));
+        }
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
+    @Test
+    void regeneratingAResetLinkForAUserDisabledMeanwhileIsRefusedAndKeepsTheOldLink() throws Exception {
+        String first = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long id = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
+
+        mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(id)))
+                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
+
+        assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isTrue();
+        assertThat(tokenCount()).isEqualTo(1);
+    }
+
+    // ---- isolation and hygiene ------------------------------------------------------------
+
+    @Test
+    void anAdminHasNoWayToOpenAnotherUsersFinancialRecords() throws Exception {
+        Category groceries = categories.save(new Category(ana, "Supermercado", "supermercado"));
+        Transaction secret = transactions.save(new Transaction(ana, TransactionType.EXPENSE, new BigDecimal("12.00"),
+                "EUR", LocalDate.of(2026, 10, 5), "Ana-private-concept", groceries));
+
+        mockMvc.perform(get("/transactions/{id}/edit", secret.getId()).with(user(adminPrincipal)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/transactions/{id}/delete", secret.getId()).with(user(adminPrincipal)).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void noRawTokenReachesTheLogsEvenWithVerboseLoggingOn(CapturedOutput output) throws Exception {
+        String invitation = rawTokenIn(mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "for Ana")).andReturn().getResponse().getContentAsString(), "register");
+        String reset = rawTokenIn(mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString(), "reset");
+        long invitationId = jdbc.queryForObject(
+                "SELECT id FROM account_token WHERE purpose = 'INVITATION'", Long.class);
+        long resetId = jdbc.queryForObject("SELECT id FROM account_token WHERE purpose = 'PASSWORD_RESET'", Long.class);
+        String newInvitation = rawTokenIn(mockMvc.perform(post("/admin/invitations/regenerate")
+                .with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(invitationId)))
+                .andReturn().getResponse().getContentAsString(), "register");
+        String newReset = rawTokenIn(mockMvc.perform(post("/admin/resets/regenerate")
+                .with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(resetId)))
+                .andReturn().getResponse().getContentAsString(), "reset");
+        mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)));
+        mockMvc.perform(get("/admin/users").with(user(adminPrincipal)));
+
+        assertThat(output.getAll()).doesNotContain(invitation).doesNotContain(reset)
+                .doesNotContain(newInvitation).doesNotContain(newReset);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"es", "it"})
+    void everyAdminPageAndMessageIsTranslated(String language) throws Exception {
+        account("ben@example.com", UserRole.USER);
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/admin/users").param("lang", language).session(session).with(user(adminPrincipal)));
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).session(session).param("label", "x"));
+
+        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
+            String body = mockMvc.perform(get(page).session(session).with(user(adminPrincipal)))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(body).as("%s in %s has no missing message keys", page, language).doesNotContain("??");
+        }
+        String issued = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .session(session).param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString();
+        assertThat(issued).doesNotContain("??");
+    }
+}

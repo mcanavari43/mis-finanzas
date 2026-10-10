@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.integration;
 
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.support.TestUsers;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -16,6 +17,7 @@ import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,7 +40,7 @@ class VendoredChartJsIntegrationTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
 
     @Test
     void vendoredFile_matchesTheVerifiedUpstreamRelease() throws Exception {
@@ -50,7 +52,7 @@ class VendoredChartJsIntegrationTest {
 
     @Test
     void dashboard_loadsChartJsFromAContentHashedLocalUrl_notACdn() throws Exception {
-        MvcResult result = mockMvc.perform(get("/dashboard")).andExpect(status().isOk()).andReturn();
+        MvcResult result = mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1)))).andExpect(status().isOk()).andReturn();
         String html = result.getResponse().getContentAsString();
 
         assertThat(html).doesNotContain("cdn.jsdelivr.net");

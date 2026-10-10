@@ -1,9 +1,11 @@
 package com.misfinanzas.expensetracker.demo;
 
+import com.misfinanzas.expensetracker.config.UserBootstrap;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
@@ -32,8 +34,9 @@ import java.util.Random;
  * months of fictitious, deterministic income and expenses so the dashboard
  * can be explored across past periods.
  *
- * <p>Runs only when the transactions table is empty, so restarts never
- * duplicate data. Every row goes through {@link TransactionService} (and so
+ * <p>Everything is owned by the demo user ({@link UserBootstrap#DEMO_EMAIL}),
+ * the account every visitor is signed in as. Runs only when that user has no
+ * transactions, so restarts never duplicate data. Every row goes through {@link TransactionService} (and so
  * the real {@code CategoryNormalizer}): the occasional category spelled
  * "supermercado" or "Supermercádo" merges into the existing "Supermercado".
  */
@@ -62,64 +65,76 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final BudgetService budgetService;
     private final CategoryRepository categoryRepository;
     private final CategoryBudgetRepository budgetRepository;
+    private final UserRepository userRepository;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private int variantUses;
 
     public DemoDataSeeder(TransactionService transactionService, TransactionRepository transactionRepository,
                           BudgetService budgetService, CategoryRepository categoryRepository,
-                          CategoryBudgetRepository budgetRepository, PlatformTransactionManager transactionManager,
-                          Clock clock) {
+                          CategoryBudgetRepository budgetRepository, UserRepository userRepository,
+                          PlatformTransactionManager transactionManager, Clock clock) {
         this.transactionService = transactionService;
         this.transactionRepository = transactionRepository;
         this.budgetService = budgetService;
         this.categoryRepository = categoryRepository;
         this.budgetRepository = budgetRepository;
+        this.userRepository = userRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        long existing = transactionRepository.count();
+        long userId = demoUserId();
+        long existing = transactionRepository.countByUserId(userId);
         if (existing > 0) {
-            log.info("Demo data seeding skipped: database already has {} transactions", existing);
+            log.info("Demo data seeding skipped: the demo user already has {} transactions", existing);
         } else {
-            Integer created = transactionTemplate.execute(status -> seed());
+            Integer created = transactionTemplate.execute(status -> seed(userId));
             log.info("Demo data seeded: {} fictitious transactions over the last {} months", created, MONTHS);
         }
         // Independent check, so demo databases seeded before budgets existed get them too.
-        transactionTemplate.executeWithoutResult(status -> seedBudgets());
+        transactionTemplate.executeWithoutResult(status -> seedBudgets(userId));
+    }
+
+    /** The account the demo profile signs every visitor in as; created by the migration strategy. */
+    private long demoUserId() {
+        return userRepository.findByEmail(UserBootstrap.DEMO_EMAIL)
+                .orElseThrow(() -> new IllegalStateException("The demo user does not exist"))
+                .getId();
     }
 
     /**
-     * Wipes budgets, transactions and categories and seeds a fresh year ending
+     * Wipes the demo user's budgets, transactions and categories (nobody
+     * else's) and seeds a fresh year ending
      * today (per the injected clock), all in one transaction so visitors never
      * see a half-empty demo. Used by the nightly {@link DemoResetJob}.
      */
     public int reseed() {
+        long userId = demoUserId();
         Integer created = transactionTemplate.execute(status -> {
-            budgetRepository.deleteAllInBatch();
-            transactionRepository.deleteAllInBatch();
-            categoryRepository.deleteAllInBatch();
-            int rows = seed();
-            seedBudgets();
+            budgetRepository.deleteAllByUserId(userId);
+            transactionRepository.deleteAllByUserId(userId);
+            categoryRepository.deleteAllByUserId(userId);
+            int rows = seed(userId);
+            seedBudgets(userId);
             return rows;
         });
         log.info("Demo data reset: {} fictitious transactions over the last {} months", created, MONTHS);
         return created == null ? 0 : created;
     }
 
-    private void seedBudgets() {
-        if (!budgetService.findAll().isEmpty()) {
+    private void seedBudgets(long userId) {
+        if (!budgetService.findAll(userId).isEmpty()) {
             return;
         }
-        BUDGETS.forEach((key, limit) -> categoryRepository.findByNormalizedKey(key)
-                .ifPresent(category -> budgetService.save(category.getId(), EUR, limit)));
+        BUDGETS.forEach((key, limit) -> categoryRepository.findByUserIdAndNormalizedKey(userId, key)
+                .ifPresent(category -> budgetService.save(userId, category.getId(), EUR, limit)));
         log.info("Demo budgets seeded for {}", BUDGETS.keySet());
     }
 
-    private int seed() {
+    private int seed(long userId) {
         Random random = new Random(SEED);
         LocalDate today = LocalDate.now(clock);
         YearMonth current = YearMonth.from(today);
@@ -128,28 +143,28 @@ public class DemoDataSeeder implements ApplicationRunner {
             YearMonth month = current.minusMonths(back);
             int lastDay = month.equals(current) ? today.getDayOfMonth() : month.lengthOfMonth();
             boolean variantsAllowed = back < MONTHS - 1; // canonical names are created first
-            created += seedMonth(random, month, lastDay, variantsAllowed, back == 4 || back == 3);
+            created += seedMonth(userId, random, month, lastDay, variantsAllowed, back == 4 || back == 3);
         }
         return created;
     }
 
-    private int seedMonth(Random random, YearMonth month, int lastDay, boolean variantsAllowed, boolean usdTrip) {
+    private int seedMonth(long userId, Random random, YearMonth month, int lastDay, boolean variantsAllowed, boolean usdTrip) {
         int created = 0;
         // Income: salary early in the month, plus occasional freelance work.
-        created += income(month, lastDay, 1 + random.nextInt(3), amount(random, 2_380, 2_460), "Nómina Acme S.L.");
+        created += income(userId, month, lastDay, 1 + random.nextInt(3), amount(random, 2_380, 2_460), "Nómina Acme S.L.");
         if (random.nextDouble() < 0.35) {
-            created += income(month, lastDay, 10 + random.nextInt(15), amount(random, 300, 950),
+            created += income(userId, month, lastDay, 10 + random.nextInt(15), amount(random, 300, 950),
                     "Proyecto freelance");
         }
 
         // Fixed monthly expenses.
-        created += expense(month, lastDay, 1, new BigDecimal("850.00"), "Alquiler piso", "Vivienda", EUR);
-        created += expense(month, lastDay, 5, amount(random, 38, 95), "Endesa luz", "Suministros", EUR);
-        created += expense(month, lastDay, 8, amount(random, 18, 42), "Canal de Isabel II", "Suministros", EUR);
-        created += expense(month, lastDay, 12, new BigDecimal("45.00"), "Movistar fibra", "Suministros", EUR);
-        created += expense(month, lastDay, 15, new BigDecimal("12.99"), "Netflix", "Suscripciones", EUR);
-        created += expense(month, lastDay, 17, new BigDecimal("10.99"), "Spotify", "Suscripciones", EUR);
-        created += expense(month, lastDay, 20, new BigDecimal("2.99"), "iCloud", "Suscripciones", EUR);
+        created += expense(userId, month, lastDay, 1, new BigDecimal("850.00"), "Alquiler piso", "Vivienda", EUR);
+        created += expense(userId, month, lastDay, 5, amount(random, 38, 95), "Endesa luz", "Suministros", EUR);
+        created += expense(userId, month, lastDay, 8, amount(random, 18, 42), "Canal de Isabel II", "Suministros", EUR);
+        created += expense(userId, month, lastDay, 12, new BigDecimal("45.00"), "Movistar fibra", "Suministros", EUR);
+        created += expense(userId, month, lastDay, 15, new BigDecimal("12.99"), "Netflix", "Suscripciones", EUR);
+        created += expense(userId, month, lastDay, 17, new BigDecimal("10.99"), "Spotify", "Suscripciones", EUR);
+        created += expense(userId, month, lastDay, 20, new BigDecimal("2.99"), "iCloud", "Suscripciones", EUR);
         int fixed = 7;
 
         // Variable expenses with seasonality; the current month is pro-rated.
@@ -167,16 +182,16 @@ public class DemoDataSeeder implements ApplicationRunner {
                 name = CATEGORY_VARIANTS.get(2);
                 variantUses++;
             }
-            created += expense(month, lastDay, 1 + random.nextInt(lastDay), spend.amount(), spend.concept(),
+            created += expense(userId, month, lastDay, 1 + random.nextInt(lastDay), spend.amount(), spend.concept(),
                     name, EUR);
         }
 
         if (usdTrip) {
-            created += expense(month, lastDay, 9, amount(random, 380, 520), "Hotel Manhattan", "Ocio", USD);
-            created += expense(month, lastDay, 10, amount(random, 25, 70), "Joe's Pizza", "Restaurantes", USD);
-            created += expense(month, lastDay, 11, amount(random, 30, 33), "MTA MetroCard", "Transporte", USD);
-            created += expense(month, lastDay, 12, amount(random, 40, 120), "Broadway show", "Ocio", USD);
-            created += expense(month, lastDay, 13, amount(random, 60, 140), "Macy's", "Ropa", USD);
+            created += expense(userId, month, lastDay, 9, amount(random, 380, 520), "Hotel Manhattan", "Ocio", USD);
+            created += expense(userId, month, lastDay, 10, amount(random, 25, 70), "Joe's Pizza", "Restaurantes", USD);
+            created += expense(userId, month, lastDay, 11, amount(random, 30, 33), "MTA MetroCard", "Transporte", USD);
+            created += expense(userId, month, lastDay, 12, amount(random, 40, 120), "Broadway show", "Ocio", USD);
+            created += expense(userId, month, lastDay, 13, amount(random, 60, 140), "Macy's", "Ropa", USD);
         }
         return created;
     }
@@ -236,21 +251,21 @@ public class DemoDataSeeder implements ApplicationRunner {
         };
     }
 
-    private int income(YearMonth month, int lastDay, int day, BigDecimal amount, String concept) {
+    private int income(long userId, YearMonth month, int lastDay, int day, BigDecimal amount, String concept) {
         if (day > lastDay) {
             return 0;
         }
-        transactionService.save(TransactionType.INCOME,
+        transactionService.save(userId, TransactionType.INCOME,
                 new TransactionCommand(amount, EUR, month.atDay(day), concept, null));
         return 1;
     }
 
-    private int expense(YearMonth month, int lastDay, int day, BigDecimal amount, String concept,
+    private int expense(long userId, YearMonth month, int lastDay, int day, BigDecimal amount, String concept,
                         String category, String currency) {
         if (day > lastDay) {
             return 0;
         }
-        transactionService.save(TransactionType.EXPENSE,
+        transactionService.save(userId, TransactionType.EXPENSE,
                 new TransactionCommand(amount, currency, month.atDay(day), concept, category));
         return 1;
     }

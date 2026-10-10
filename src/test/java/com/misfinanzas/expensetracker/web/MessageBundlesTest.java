@@ -49,6 +49,21 @@ class MessageBundlesTest {
         assertThat(it).isEqualTo("La categoria è obbligatoria per una spesa.");
     }
 
+    @Test
+    void loginLocked_isLocalizedAndTakesTheWaitInMinutes() {
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+
+        for (String tag : new String[] {"es", "it"}) {
+            assertThat(messages.getMessage("login.locked", new Object[] {15}, Locale.forLanguageTag(tag)))
+                    .as(tag).contains("15").isNotEqualTo(messages.getMessage("login.error", null, Locale.forLanguageTag(tag)));
+        }
+        assertThat(messages.getMessage("login.locked", new Object[] {15}, Locale.forLanguageTag("es")))
+                .isEqualTo("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.");
+    }
+
     private static Properties load(String bundle) throws IOException {
         Properties properties = new Properties();
         try (InputStream in = MessageBundlesTest.class.getResourceAsStream("/" + bundle)) {

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- The two admin sections. "active" is users | invitations | activity. -->
+<nav class="chips admin-tabs" th:fragment="tabs(active)" th:aria-label="#{admin.sections}">
+    <a class="chip" th:href="@{/admin/users}" th:classappend="${active == 'users'} ? 'is-active'"
+       th:attr="aria-current=${active == 'users'} ? 'page' : null" th:text="#{admin.tab.users}">Users</a>
+    <a class="chip" th:href="@{/admin/invitations}" th:classappend="${active == 'invitations'} ? 'is-active'"
+       th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
+    <a class="chip" th:href="@{/admin/activity}" th:classappend="${active == 'activity'} ? 'is-active'"
+       th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
+</nav>
+
+<!-- One-shot results: message KEYS only (flash attributes or the model), never a link or a token. -->
+<th:block th:fragment="messages">
+    <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}}">Done.</p>
+    <p class="notice notice-error" role="alert" th:if="${error != null}" th:text="#{${error}}">Error.</p>
+</th:block>
+
+<!-- The freshly created link. It exists only in the response to the POST that created it. -->
+<section class="card" th:fragment="issued" th:if="${issued != null}">
+    <h2 class="card-title" th:text="#{admin.issued.heading}">Link created</h2>
+    <p class="notice notice-warning" role="alert" th:text="#{admin.issued.warning}">Copy it now.</p>
+    <div class="field">
+        <label class="field-label" for="issuedLink" th:text="#{admin.issued.link}">Link</label>
+        <input id="issuedLink" class="input" type="text" readonly spellcheck="false" autocomplete="off"
+               th:value="${issued.url()}"/>
+    </div>
+    <p class="muted">
+        <span th:text="#{admin.issued.expires}">Expires</span>:
+        <span th:text="${dateTime.format(issued.expiresAt())}">2026-10-17 08:00 UTC</span>
+    </p>
+</section>
+</body>
+</html>

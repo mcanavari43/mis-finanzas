@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <!-- Shared <head> content: include with th:replace="~{fragments/layout :: appHead}". -->
     <th:block th:fragment="appHead">
@@ -47,6 +47,16 @@
                th:classappend="${#locale.language == 'it'} ? 'is-active'"
                th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
         </nav>
+        <!-- Administration: shown to admins only (the server answers 404 to everyone else). -->
+        <a class="button button-ghost" th:href="@{/admin}" th:unless="${demoMode}"
+           sec:authorize="hasRole('ADMIN')" th:text="#{admin.nav}">Administration</a>
+        <a class="button button-ghost" th:href="@{/settings}" th:unless="${demoMode}"
+           sec:authorize="isAuthenticated()" th:text="#{nav.settings}">Settings</a>
+        <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->
+        <form class="logout-form" th:action="@{/logout}" method="post" th:unless="${demoMode}"
+              sec:authorize="isAuthenticated()">
+            <button type="submit" class="button button-ghost" th:text="#{nav.logout}">Sign out</button>
+        </form>
     </header>
     <nav class="tabbar" th:aria-label="#{nav.main}">
         <a class="tab" th:href="@{/dashboard}" th:classappend="${active == 'dashboard'} ? 'is-active'"
@@ -99,6 +109,11 @@
 
 <!-- Insights tone selector: one same-origin POST form (works without JS) that
      stores the tone and returns to this same page, query string included. -->
+<!-- Shown on the dashboard and the settings page to a user whose password was reset with an admin-issued link. -->
+<p class="notice notice-warning" role="status" th:fragment="adminResetNotice(at)"
+   th:text="#{account.adminReset.notice(${#temporals.format(at, 'd MMM yyyy HH:mm')})}">
+    Your password was reset with a link issued by the administrator.</p>
+
 <div class="tone-switch" role="group" th:fragment="toneSwitch" th:aria-label="#{tone.switch}">
     <form th:action="@{/tone}" method="post">
         <input type="hidden" name="returnTo" th:value="${currentUrl}"/>

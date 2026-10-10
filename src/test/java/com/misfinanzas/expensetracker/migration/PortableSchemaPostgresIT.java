@@ -1,0 +1,422 @@
+package com.misfinanzas.expensetracker.migration;
+
+import org.junit.jupiter.api.BeforeEach;
+import com.misfinanzas.expensetracker.support.Owners;
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.support.PostgresContainerConfig;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Arrays;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * The same portable-schema guarantees as {@link EnumMappingTest}, proven on a real
+ * PostgreSQL. Skipped (not failed) when Docker is not available; run with
+ * {@code ./mvnw verify} or {@code ./mvnw verify -Dgroups=postgres}.
+ */
+@Tag("postgres")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@Import(PostgresContainerConfig.class)
+@Transactional
+class PortableSchemaPostgresIT {
+
+    @Autowired
+    private Flyway flyway;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionRepository transactions;
+
+    @Autowired
+    private CategoryRepository categories;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    private long userId;
+
+    @BeforeEach
+    void createOwner() {
+        userId = Owners.create(userRepository, "owner@example.com");
+    }
+
+    @Test
+    void runsOnRealPostgresqlWithEveryMigrationApplied() {
+        assertThat(jdbc.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL");
+
+        MigrationInfo[] applied = flyway.info().applied();
+        assertThat(applied).extracting(info -> info.getVersion().getVersion())
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
+    }
+
+    @Test
+    void transactionTypeIsVarcharGuardedByACheckConstraint() {
+        assertThat(jdbc.queryForObject("""
+                SELECT data_type FROM information_schema.columns
+                WHERE table_name = 'transactions' AND column_name = 'type'
+                """, String.class)).isEqualTo("character varying");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, user_id, created_at, updated_at)
+                VALUES ('BOGUS', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, now(), now())
+                """, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transactions_type");
+    }
+
+    @Test
+    void everyEnumValueRoundTripsAndJpqlLiteralsFilter() {
+        Category groceries = categories.save(new Category(userId, "Supermercado", "supermercado"));
+        Long expenseId = transactions.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal("40.00"),
+                "EUR", LocalDate.of(2026, 6, 10), "Mercadona", groceries)).getId();
+        Long incomeId = transactions.save(new Transaction(userId, TransactionType.INCOME, new BigDecimal("900.00"),
+                "EUR", LocalDate.of(2026, 6, 11), "Salary", null)).getId();
+        entityManager.flush();
+
+        assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, expenseId))
+                .isEqualTo("EXPENSE");
+        assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE id = ?", String.class, incomeId))
+                .isEqualTo("INCOME");
+        assertThat(transactions.findByIdAndUserId(incomeId, userId).orElseThrow().getType()).isEqualTo(TransactionType.INCOME);
+
+        var breakdown = transactions.sumAmountByCategoryAndPeriod(
+                userId, "EUR", LocalDate.of(2026, 6, 1), LocalDate.of(2026, 6, 30));
+        assertThat(breakdown).hasSize(1);
+        assertThat(breakdown.get(0).getTotal()).isEqualByComparingTo("40.00");
+    }
+
+    @Test
+    void usersRoundTripThroughJpa() {
+        users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.ADMIN, Instant.parse("2026-10-08T10:00:00Z")));
+
+        assertThat(users.findByEmail("ana@example.com").orElseThrow().getRole()).isEqualTo(UserRole.ADMIN);
+    }
+
+    // One violation per test: PostgreSQL aborts the surrounding transaction on the first error.
+    @Test
+    void usersEmailIsUnique() {
+        users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, Instant.parse("2026-10-08T10:00:00Z")));
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('ana@example.com', 'h', 'USER', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_users_email");
+    }
+
+    @Test
+    void usersRoleIsGuardedByACheckConstraint() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('x@example.com', 'h', 'ROOT', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_role");
+    }
+
+    // ---------- V5 tenant ownership on a real PostgreSQL (one violation per test) ----------
+
+    private long secondUserId() {
+        return Owners.create(userRepository, "second@example.com");
+    }
+
+    private long categoryOf(long owner, String key) {
+        jdbc.update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES (?, ?, ?)", key, key, owner);
+        return jdbc.queryForObject("SELECT id FROM categories WHERE user_id = ? AND normalized_key = ?", Long.class,
+                owner, key);
+    }
+
+    @Test
+    void aTransactionMayReferenceACategoryOfItsOwnUser() {
+        long category = categoryOf(userId, "food");
+
+        jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, category_id, user_id, created_at,
+                                          updated_at)
+                VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, ?, now(), now())
+                """, category, userId);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE user_id = ?", Integer.class, userId))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aTransactionCannotReferenceAnotherUsersCategory() {
+        long theirCategory = categoryOf(secondUserId(), "food");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, category_id, user_id, created_at,
+                                          updated_at)
+                VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, ?, now(), now())
+                """, theirCategory, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_transactions_category_owner");
+    }
+
+    @Test
+    void aBudgetCannotReferenceAnotherUsersCategory() {
+        long theirCategory = categoryOf(secondUserId(), "food");
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)
+                VALUES (?, 'EUR', 10, ?)
+                """, theirCategory, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_category_budgets_category_owner");
+    }
+
+    @Test
+    void theSameCategoryNameIsAllowedForDifferentUsers() {
+        categoryOf(userId, "food");
+        categoryOf(secondUserId(), "food");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE normalized_key = 'food'",
+                Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void aCategoryNameIsUniquePerUser() {
+        categoryOf(userId, "food");
+
+        assertThatThrownBy(() -> categoryOf(userId, "food"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_categories_user_key");
+    }
+
+    @Test
+    void budgetsAreUniquePerUserCategoryAndCurrency() {
+        long category = categoryOf(userId, "food");
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
+                + " VALUES (?, 'EUR', 10, ?)", category, userId);
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit,"
+                + " user_id) VALUES (?, 'EUR', 20, ?)", category, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_category_budgets_user_category_currency");
+    }
+
+    @Test
+    void everyFinancialRowMustHaveAnOwner() {
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO categories (display_name, normalized_key) VALUES ('NoOwner', 'noowner')"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void usersToneDefaultsToNormalAndIsGuardedByACheck() {
+        assertThat(jdbc.queryForObject("SELECT tone FROM users WHERE id = ?", String.class, userId))
+                .isEqualTo("normal");
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET tone = 'furious' WHERE id = ?", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_tone");
+    }
+
+    // ---------- V6 user_ai_settings on a real PostgreSQL ----------
+
+    private static final String AI_SETTINGS = "INSERT INTO user_ai_settings (user_id, provider, api_key_ciphertext,"
+            + " key_hint, updated_at) VALUES (?, ?, 'v1:x', 'abcd', now())";
+
+    @Test
+    void bothAiProvidersAreAccepted() {
+        jdbc.update(AI_SETTINGS, userId, "GEMINI");
+
+        assertThat(jdbc.queryForObject("SELECT provider FROM user_ai_settings WHERE user_id = ?", String.class,
+                userId)).isEqualTo("GEMINI");
+    }
+
+    @Test
+    void anUnknownAiProviderIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, userId, "CLAUDE"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_user_ai_settings_provider");
+    }
+
+    @Test
+    void aUserHasAtMostOneAiSettingsRow() {
+        jdbc.update(AI_SETTINGS, userId, "OPENROUTER");
+
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, userId, "GEMINI"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aiSettingsMustBelongToAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(AI_SETTINGS, 987654321L, "GEMINI"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_user_ai_settings_user");
+    }
+
+    @Test
+    void deletingTheUserDeletesTheStoredAiKey() {
+        long other = secondUserId();
+        jdbc.update(AI_SETTINGS, other, "OPENROUTER");
+
+        jdbc.update("DELETE FROM users WHERE id = ?", other);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_ai_settings WHERE user_id = ?", Integer.class,
+                other)).isZero();
+    }
+
+    // ---------- V7 account_token on a real PostgreSQL ----------
+
+    private static final String ACCOUNT_TOKEN = "INSERT INTO account_token (purpose, token_hash, user_id, created_by,"
+            + " created_at, expires_at) VALUES (?, ?, ?, ?, now(), now())";
+
+    @Test
+    void anInvitationHasNoTargetUserAndAResetHasOne() {
+        jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", null, userId);
+        jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h2", userId, userId);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void anUnknownTokenPurposeIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "SIGNUP", "h1", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_purpose");
+    }
+
+    @Test
+    void anInvitationWithATargetUserIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", userId, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_target");
+    }
+
+    @Test
+    void aResetWithoutATargetUserIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h1", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_target");
+    }
+
+    @Test
+    void aTokenHashIsUnique() {
+        jdbc.update(ACCOUNT_TOKEN, "INVITATION", "same", null, userId);
+
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "same", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_account_token_hash");
+    }
+
+    @Test
+    void aTokenCreatorMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", null, 987654321L))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_token_creator");
+    }
+
+    @Test
+    void aTokenTargetMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h1", 987654321L, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_token_user");
+    }
+
+    @Test
+    void aMixedCaseEmailIsRejectedByTheLowercaseCheck() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('Mixed@Example.com', 'h', 'USER', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
+    }
+
+    @Test
+    void anEmailCannotBeUpdatedToMixedCase() {
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET email = upper(email) WHERE id = ?", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
+    }
+
+    // ---------- V8 account_audit on a real PostgreSQL ----------
+
+    private static final String ACCOUNT_AUDIT = "INSERT INTO account_audit (actor_user_id, target_user_id, action,"
+            + " created_at) VALUES (?, ?, ?, now())";
+
+    @Test
+    void everyAuditedActionIsAccepted() {
+        for (String action : new String[] {"INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
+                "USER_ENABLED", "USER_DISABLED"}) {
+            jdbc.update(ACCOUNT_AUDIT, userId, userId, action);
+        }
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    void anUnknownAuditActionIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, userId, "PASSWORD_CHANGED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_audit_action");
+    }
+
+    // One violation per test: PostgreSQL aborts the test transaction after the first error.
+    @Test
+    void anAuditActorMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, 987654321L, userId, "USER_DISABLED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_audit_actor");
+    }
+
+    @Test
+    void anAuditTargetMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, 987654321L, "USER_DISABLED"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_audit_target");
+    }
+
+    @Test
+    void theActivitySearchRunsOnPostgresqlWithEscapedWildcards(@Autowired AccountAuditRepository audit) {
+        jdbc.update(ACCOUNT_AUDIT, userId, userId, "USER_DISABLED");
+        var page = org.springframework.data.domain.PageRequest.of(0, 50);
+
+        assertThat(audit.searchByUserId(userId, page)).hasSize(1);
+        assertThat(audit.searchByEmail("%owner@%", page)).hasSize(1);
+        assertThat(audit.searchByEmail("%!%%", page)).isEmpty(); // an escaped percent is literal
+        assertThat(audit.searchByEmail("%!_%", page)).isEmpty();
+    }
+
+    @Test
+    void usersHaveANullablePasswordResetByAdminMarker() {
+        assertThat(jdbc.queryForObject("SELECT password_reset_by_admin_at IS NULL FROM users WHERE id = ?",
+                Boolean.class, userId)).isTrue();
+    }
+}

@@ -18,6 +18,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class CategoryNormalizerTest {
 
+    private static final long USER = 7L;
+    private static final long OTHER = 8L;
+
     @Mock
     private CategoryRepository categoryRepository;
 
@@ -30,11 +33,11 @@ class CategoryNormalizerTest {
 
     @Test
     void resolve_silentlyReusesExistingCategory_whenNormalizedKeyMatches() {
-        Category existing = new Category("Supermercado", "supermercado");
-        when(categoryRepository.findByNormalizedKey("supermercado")).thenReturn(Optional.of(existing));
+        Category existing = new Category(USER, "Supermercado", "supermercado");
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "supermercado")).thenReturn(Optional.of(existing));
         CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
 
-        Category resolved = normalizer.resolve("SÚPERMERCADO ");
+        Category resolved = normalizer.resolve(USER, "SÚPERMERCADO ");
 
         assertThat(resolved).isSameAs(existing);
         verify(categoryRepository, never()).save(any());
@@ -42,12 +45,12 @@ class CategoryNormalizerTest {
 
     @Test
     void resolve_createsAndPersistsNewCategory_whenNoNormalizedKeyMatch() {
-        when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
-        Category saved = new Category("Farmacia", "farmacia");
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
+        Category saved = new Category(USER, "Farmacia", "farmacia");
         when(categoryRepository.save(any())).thenReturn(saved);
         CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
 
-        Category resolved = normalizer.resolve("Farmacia");
+        Category resolved = normalizer.resolve(USER, "Farmacia");
 
         assertThat(resolved).isSameAs(saved);
         verify(categoryRepository).save(any());
@@ -65,28 +68,55 @@ class CategoryNormalizerTest {
 
     @Test
     void resolve_createsNewCategory_withTrimmedDisplayName() {
-        when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
         when(categoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
 
-        Category resolved = normalizer.resolve("  Farmacia  ");
+        Category resolved = normalizer.resolve(USER, "  Farmacia  ");
 
         assertThat(resolved.getDisplayName()).isEqualTo("Farmacia");
     }
 
     @Test
     void resolve_keepsDissimilarCategoriesDistinct_noCrossMerge() {
-        when(categoryRepository.findByNormalizedKey("farmacia")).thenReturn(Optional.empty());
-        when(categoryRepository.findByNormalizedKey("ferreteria")).thenReturn(Optional.empty());
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "ferreteria")).thenReturn(Optional.empty());
         when(categoryRepository.save(any()))
-                .thenReturn(new Category("Farmacia", "farmacia"))
-                .thenReturn(new Category("Ferreteria", "ferreteria"));
+                .thenReturn(new Category(USER, "Farmacia", "farmacia"))
+                .thenReturn(new Category(USER, "Ferreteria", "ferreteria"));
         CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
 
-        Category farmacia = normalizer.resolve("Farmacia");
-        Category ferreteria = normalizer.resolve("Ferreteria");
+        Category farmacia = normalizer.resolve(USER, "Farmacia");
+        Category ferreteria = normalizer.resolve(USER, "Ferreteria");
 
         assertThat(farmacia.getNormalizedKey()).isNotEqualTo(ferreteria.getNormalizedKey());
         verify(categoryRepository, org.mockito.Mockito.times(2)).save(any());
+    }
+
+    @Test
+    void resolve_isPerUser_anotherUsersCategoryWithTheSameKeyIsNotReused() {
+        Category usersSupermercado = new Category(USER, "Supermercado", "supermercado");
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "supermercado"))
+                .thenReturn(Optional.of(usersSupermercado));
+        when(categoryRepository.findByUserIdAndNormalizedKey(OTHER, "supermercado")).thenReturn(Optional.empty());
+        when(categoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        Category mine = normalizer.resolve(USER, "Supermercado");
+        Category theirs = normalizer.resolve(OTHER, "Supermercado");
+
+        assertThat(mine).isSameAs(usersSupermercado);
+        assertThat(theirs).isNotSameAs(usersSupermercado);
+        assertThat(theirs.getUserId()).isEqualTo(OTHER);
+        assertThat(theirs.getNormalizedKey()).isEqualTo("supermercado");
+    }
+
+    @Test
+    void names_listsTheUsersCategoryDisplayNamesInOrder() {
+        when(categoryRepository.findByUserIdOrderByDisplayNameAsc(OTHER)).thenReturn(java.util.List.of(
+                new Category(OTHER, "Ocio", "ocio"), new Category(OTHER, "Zapatos", "zapatos")));
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        assertThat(normalizer.names(OTHER)).containsExactly("Ocio", "Zapatos");
     }
 }

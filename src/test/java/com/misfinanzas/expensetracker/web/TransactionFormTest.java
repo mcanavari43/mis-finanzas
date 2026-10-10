@@ -17,8 +17,8 @@ class TransactionFormTest {
 
     @Test
     void fromTransaction_copiesAllFieldsForEditing() {
-        Category category = new Category("Supermercado", "supermercado");
-        Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"),
+        Category category = new Category(1L, "Supermercado", "supermercado");
+        Transaction transaction = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("42.50"),
                 "EUR", LocalDate.of(2026, 6, 10), "Mercadona", category);
 
         TransactionForm form = TransactionForm.fromTransaction(transaction);
@@ -33,7 +33,7 @@ class TransactionFormTest {
 
     @Test
     void fromTransaction_leavesCategoryNull_forIncome() {
-        Transaction transaction = new Transaction(TransactionType.INCOME, new BigDecimal("1500.00"),
+        Transaction transaction = new Transaction(1L, TransactionType.INCOME, new BigDecimal("1500.00"),
                 "EUR", LocalDate.of(2026, 6, 1), "Salary", null);
 
         TransactionForm form = TransactionForm.fromTransaction(transaction);

@@ -1,6 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,11 +20,11 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class AppChromeAdvice {
 
     private final Environment environment;
-    private final ObjectProvider<ReceiptExtractor> receiptExtractor;
+    private final ObjectProvider<ReceiptExtractionService> receiptExtractor;
     private final ObjectProvider<TonePreferenceResolver> toneResolver;
     private final String repoUrl;
 
-    public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractor> receiptExtractor,
+    public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractionService> receiptExtractor,
                            ObjectProvider<TonePreferenceResolver> toneResolver, @Value("${app.repo-url:}") String repoUrl) {
         this.environment = environment;
         this.receiptExtractor = receiptExtractor;
@@ -51,13 +51,18 @@ public class AppChromeAdvice {
     /** Path and query of this page, the return target of the tone selector. */
     @ModelAttribute("currentUrl")
     public String currentUrl(HttpServletRequest request) {
-        String query = request.getQueryString();
-        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
+        // After a forward the original request is in the forward attributes (the 404 for hidden pages is a forward).
+        Object forwardedUri = request.getAttribute("jakarta.servlet.forward.request_uri");
+        Object forwardedQuery = request.getAttribute("jakarta.servlet.forward.query_string");
+        String uri = forwardedUri instanceof String path ? path : request.getRequestURI();
+        String query = forwardedUri instanceof String ? (forwardedQuery instanceof String q ? q : null)
+                : request.getQueryString();
+        return query == null ? uri : uri + "?" + query;
     }
 
     @ModelAttribute("scanEnabled")
     public boolean scanEnabled() {
-        ReceiptExtractor extractor = receiptExtractor.getIfAvailable();
+        ReceiptExtractionService extractor = receiptExtractor.getIfAvailable();
         return extractor == null || !extractor.isDisabled();
     }
 }

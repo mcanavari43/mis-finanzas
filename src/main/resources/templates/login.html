@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{login.title}">Sign in</title>
+</head>
+<body>
+<header class="topbar">
+    <span class="brand">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span th:text="#{app.title}">Mis Finanzas</span>
+    </span>
+    <nav class="locale-switch" th:aria-label="#{nav.language}">
+        <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
+           th:classappend="${#locale.language == 'es'} ? 'is-active'">ES</a>
+        <a th:href="@{/locale/it}" th:text="#{locale.it}" hreflang="it" lang="it"
+           th:classappend="${#locale.language == 'it'} ? 'is-active'">IT</a>
+    </nav>
+</header>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{login.title}">Sign in</h1>
+
+    <p class="notice notice-error" role="alert" th:if="${param.error}" th:text="#{login.error}">
+        Incorrect email or password.
+    </p>
+    <p class="notice notice-error" role="alert" th:if="${param.locked}" th:text="#{login.locked(${lockMinutes})}">
+        Too many attempts. Wait 15 minutes and try again.
+    </p>
+    <p class="notice" role="status" th:if="${param.logout}" th:text="#{login.loggedOut}">You have signed out.</p>
+    <p class="notice" role="status" th:if="${param.registered}" th:text="#{login.registered}">Account created.</p>
+
+    <p class="notice" role="status" th:if="${param.reset}" th:text="#{login.reset}">Password updated.</p>
+
+    <form class="card form" th:action="@{/login}" method="post">
+        <div class="field">
+            <label class="field-label" for="email" th:text="#{login.email}">Email</label>
+            <input id="email" class="input" type="email" name="email" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" maxlength="254" th:value="${typedEmail}"
+                   th:autofocus="${typedEmail == null}" required/>
+        </div>
+        <div class="field">
+            <label class="field-label" for="password" th:text="#{login.password}">Password</label>
+            <input id="password" class="input" type="password" name="password"
+                   autocomplete="current-password" th:autofocus="${typedEmail != null}" required/>
+        </div>
+        <label class="remember-me">
+            <input type="checkbox" name="remember-me"/>
+            <span th:text="#{login.remember}">Keep me signed in on this device</span>
+        </label>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{login.submit}">Sign in</button>
+        </div>
+    </form>
+</main>
+</body>
+</html>

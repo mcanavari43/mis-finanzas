@@ -1,6 +1,5 @@
 package com.misfinanzas.expensetracker.web;
 
-import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -32,16 +31,16 @@ class LogSanitizerTest {
     }
 
     @Test
-    void sameOriginFilter_cannotBeUsedToForgeLogLines(CapturedOutput output) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/transactions");
+    void rejectedRedirectTarget_cannotBeUsedToForgeLogLines(CapturedOutput output) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/tone");
         request.setScheme("http");
         request.setServerName("127.0.0.1");
         request.setServerPort(8080);
-        request.addHeader("Origin", "https://evil.example.com\r\n2026-10-07 INFO forged entry");
 
-        new SameOriginWriteFilter().doFilter(request, new MockHttpServletResponse(), mock(FilterChain.class));
+        new ToneController(mock(TonePreferenceResolver.class)).setTone("angry",
+                "https://evil.example.com\r\n2026-10-07 INFO forged entry", request, new MockHttpServletResponse());
 
-        assertThat(output).contains("from Origin=https://evil.example.com??2026-10-07 INFO forged entry");
+        assertThat(output).contains("target: https://evil.example.com??2026-10-07 INFO forged entry");
         assertThat(output).doesNotContain("\n2026-10-07 INFO forged entry");
     }
 }

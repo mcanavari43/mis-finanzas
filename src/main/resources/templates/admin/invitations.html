@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{admin.title}">Administration</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page">
+    <h1 class="page-title" th:text="#{admin.title}">Administration</h1>
+    <th:block th:replace="~{admin/fragments :: tabs(${section})}"></th:block>
+    <th:block th:replace="~{admin/fragments :: messages}"></th:block>
+    <th:block th:replace="~{admin/fragments :: issued}"></th:block>
+
+    <form class="card form" th:action="@{/admin/invitations}" method="post" autocomplete="off">
+        <p class="muted" th:text="#{admin.invitations.intro}">Create an invitation.</p>
+        <div class="field">
+            <label class="field-label" for="label" th:text="#{admin.invitations.label}">Note (optional)</label>
+            <input id="label" class="input" type="text" name="label" maxlength="100" autocomplete="off"/>
+            <span class="muted" th:text="#{admin.invitations.labelHint}">So you remember who it is for.</span>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{admin.invitations.create}">Create invitation</button>
+        </div>
+    </form>
+
+    <h2 class="card-title" th:text="#{admin.invitations.heading}">Pending invitations</h2>
+    <p class="muted" th:if="${invitations.isEmpty()}" th:text="#{admin.invitations.none}">None.</p>
+    <ul class="admin-list" th:unless="${invitations.isEmpty()}">
+        <li class="card admin-item" th:each="i : ${invitations}">
+            <div class="admin-main">
+                <strong class="admin-email"
+                        th:text="${i.label != null} ? ${i.label} : #{admin.invitations.noLabel}">for Ana</strong>
+            </div>
+            <p class="muted admin-meta">
+                <span th:text="#{admin.invitations.created}">Created</span>:
+                <span th:text="${dateTime.format(i.createdAt)}">2026-10-01 08:00 UTC</span>
+                &middot;
+                <span th:text="#{admin.invitations.expires}">Expires</span>:
+                <span th:text="${dateTime.format(i.expiresAt)}">2026-10-08 08:00 UTC</span>
+            </p>
+            <div class="admin-actions">
+                <form th:action="@{/admin/invitations/regenerate}" method="post"
+                      th:attr="data-confirm=#{admin.invitations.regenerateConfirm}">
+                    <input type="hidden" name="id" th:value="${i.id}"/>
+                    <button class="button button-ghost button-small" type="submit"
+                            th:text="#{admin.invitations.regenerate}">Regenerate</button>
+                </form>
+                <form th:action="@{/admin/invitations/revoke}" method="post"
+                      th:attr="data-confirm=#{admin.invitations.revokeConfirm}">
+                    <input type="hidden" name="id" th:value="${i.id}"/>
+                    <button class="button button-danger-ghost button-small" type="submit"
+                            th:text="#{admin.invitations.revoke}">Revoke</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+</main>
+</body>
+</html>

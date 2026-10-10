@@ -11,7 +11,7 @@ import org.springframework.web.servlet.view.RedirectView;
 
 /**
  * Sets the insights tone from the emoji selector (a plain same-origin POST
- * form, so it works without JS and passes SameOriginWriteFilter) and
+ * form with a CSRF token, so it works without JS) and
  * redirects back to the page it came from, period and currency included.
  * The {@code returnTo} target is validated exactly like the locale switch's
  * Referer ({@link SafeRedirects}); anything unsafe goes to the dashboard.

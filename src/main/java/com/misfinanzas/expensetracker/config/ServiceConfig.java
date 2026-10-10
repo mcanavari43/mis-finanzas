@@ -1,17 +1,39 @@
 package com.misfinanzas.expensetracker.config;
 
+import com.misfinanzas.expensetracker.admin.AdminAccountService;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
+import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.PasswordPolicy;
+import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SecretCipher;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
+import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
+import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordResetService;
+import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 
 /**
@@ -61,5 +83,94 @@ public class ServiceConfig {
     public TransactionService transactionService(TransactionRepository transactionRepository,
                                                   CategoryNormalizer categoryNormalizer) {
         return new TransactionService(transactionRepository, categoryNormalizer);
+    }
+
+    /** Per-user AI keys. No cipher exists in the demo profile, so neither does this service. */
+    @Bean
+    @Profile("!demo")
+    public AiSettingsService aiSettingsService(UserAiSettingsRepository repository, SecretCipher cipher,
+                                               Clock clock) {
+        return new AiSettingsService(repository, cipher, clock);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public TokenCodec tokenCodec() {
+        return new TokenCodec();
+    }
+
+    /**
+     * Invitations live {@code app.tokens.invitation-ttl} (48 hours by default) and password-reset links
+     * {@code app.tokens.reset-ttl} (24 hours). Neither may exceed 48 hours: startup fails otherwise.
+     * No accounts are issued in the demo.
+     */
+    @Bean
+    @Profile("!demo")
+    public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
+                                                   @Value("${app.tokens.invitation-ttl:48h}") Duration invitationTtl,
+                                                   @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl) {
+        return new AccountTokenService(repository, codec, clock, invitationTtl, resetTtl);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public PasswordPolicy passwordPolicy() {
+        return PasswordPolicy.bundled();
+    }
+
+    /** Invitation-only sign-up. There is no registration in the demo profile. */
+    @Bean
+    @Profile("!demo")
+    public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
+                                                   PasswordEncoder encoder, PasswordPolicy policy,
+                                                   PlatformTransactionManager transactionManager, Clock clock) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /**
+     * The "your password was reset with an admin link" notice stays visible for
+     * {@code app.password-reset-notice-window} (two hours by default) after the reset.
+     */
+    @Bean
+    public AdminResetNoticeService adminResetNoticeService(UserRepository users, Clock clock,
+                                                           @Value("${app.password-reset-notice-window:2h}") Duration window) {
+        return new AdminResetNoticeService(users, clock, window);
+    }
+
+    /** Changing one's own password; also the second half of a reset-link redemption. */
+    @Bean
+    @Profile("!demo")
+    public PasswordChangeService passwordChangeService(UserRepository users, AccountTokenService tokens,
+                                                       PasswordEncoder encoder, PasswordPolicy policy,
+                                                       SessionRevoker sessionRevoker, RateLimiter limiter,
+                                                       PlatformTransactionManager transactionManager, Clock clock) {
+        return new PasswordChangeService(users, tokens, encoder, policy, sessionRevoker, limiter,
+                transactionManager, clock);
+    }
+
+    /** Redemption of an admin-issued reset link. There is no reset in the demo profile. */
+    @Bean
+    @Profile("!demo")
+    public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
+                                                     PasswordChangeService passwordChange) {
+        return new PasswordResetService(tokens, users, passwordChange);
+    }
+
+    /**
+     * Account administration. Invitation and reset links are built from {@code app.public-base-url},
+     * never from the request, so a forged Host header cannot redirect them. There is no default: startup
+     * fails if it is missing, not an absolute URL, or plain http for anything but localhost (and under the
+     * prod profile it must be https). There is no admin panel in the demo profile.
+     */
+    @Bean
+    @Profile("!demo")
+    public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
+                                                   AccountAuditRepository audit, SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   Environment environment,
+                                                   @Value("${app.public-base-url:}") String publicBaseUrl) {
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl,
+                prod);
     }
 }

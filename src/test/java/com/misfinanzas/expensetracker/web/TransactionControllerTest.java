@@ -1,9 +1,9 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
@@ -21,7 +21,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -44,19 +47,16 @@ class TransactionControllerTest {
     @MockBean
     private TransactionService transactionService;
 
-    @MockBean
-    private TransactionRepository transactionRepository;
-
     @Test
     void newForm_rendersConfirmView_withRequestedType() throws Exception {
-        mockMvc.perform(get("/transactions/new").param("type", "INCOME"))
+        mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1))).param("type", "INCOME"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
     }
 
     @Test
     void create_savesTransactionThroughService() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", "EUR")
@@ -65,13 +65,13 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions?period=2026-06"));
 
-        verify(transactionService).save(eq(TransactionType.INCOME), eq(new TransactionCommand(
+        verify(transactionService).save(eq(1L), eq(TransactionType.INCOME), eq(new TransactionCommand(
                 new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "Salary", null)));
     }
 
     @Test
     void create_rejectsCurrencyLongerThanThreeLetters_withLocalizedMessage() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", "EURO")
@@ -82,12 +82,12 @@ class TransactionControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "La moneda debe ser un código de 3 letras (p. ej., EUR).")));
 
-        verify(transactionService, org.mockito.Mockito.never()).save(any(), any());
+        verify(transactionService, org.mockito.Mockito.never()).save(anyLong(), any(), any());
     }
 
     @Test
     void create_normalizesLowercaseCurrency() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", " usd ")
@@ -95,16 +95,16 @@ class TransactionControllerTest {
                         .param("concept", "Salary"))
                 .andExpect(status().is3xxRedirection());
 
-        verify(transactionService).save(eq(TransactionType.INCOME), eq(new TransactionCommand(
+        verify(transactionService).save(eq(1L), eq(TransactionType.INCOME), eq(new TransactionCommand(
                 new BigDecimal("1500.00"), "USD", LocalDate.of(2026, 6, 1), "Salary", null)));
     }
 
     @Test
     void create_rendersConflictErrorPage_whenDatabaseRejectsTheWrite() throws Exception {
-        when(transactionService.save(any(), any()))
+        when(transactionService.save(anyLong(), any(), any()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("value too long"));
 
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", "EUR")
@@ -118,12 +118,12 @@ class TransactionControllerTest {
 
     @Test
     void editForm_prefillsFormFromExistingTransaction() throws Exception {
-        Category category = new Category("Farmacia", "farmacia");
-        Transaction existing = new Transaction(TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
+        Category category = new Category(1L, "Farmacia", "farmacia");
+        Transaction existing = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
                 LocalDate.of(2026, 6, 1), "Farmacia Central", category);
-        when(transactionRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(transactionService.find(1L, 1L)).thenReturn(existing);
 
-        mockMvc.perform(get("/transactions/1/edit"))
+        mockMvc.perform(get("/transactions/1/edit").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Farmacia Central")));
@@ -131,7 +131,7 @@ class TransactionControllerTest {
 
     @Test
     void update_editsTransactionThroughService() throws Exception {
-        mockMvc.perform(post("/transactions/1")
+        mockMvc.perform(post("/transactions/1").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE")
                         .param("amount", "25.00")
                         .param("currency", "EUR")
@@ -141,22 +141,30 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        verify(transactionService).edit(eq(1L), eq(new TransactionCommand(
+        verify(transactionService).edit(eq(1L), eq(1L), eq(new TransactionCommand(
                 new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", "Supermercado")));
     }
 
     @Test
     void delete_removesTransactionThroughService() throws Exception {
-        mockMvc.perform(post("/transactions/7/delete"))
+        mockMvc.perform(post("/transactions/7/delete").with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        verify(transactionService).delete(7L);
+        verify(transactionService).delete(1L, 7L);
+    }
+
+    @Test
+    void delete_withoutACsrfToken_isForbiddenAndChangesNothing() throws Exception {
+        mockMvc.perform(post("/transactions/7/delete").with(user(TestUsers.principal(1))))
+                .andExpect(status().isForbidden());
+
+        verify(transactionService, never()).delete(anyLong(), anyLong());
     }
 
     @Test
     void create_rejectsNegativeAmount_andDoesNotPersist() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "-5.00")
                         .param("currency", "EUR")
@@ -165,12 +173,12 @@ class TransactionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(transactionService, never()).save(any(), any());
+        verify(transactionService, never()).save(anyLong(), any(), any());
     }
 
     @Test
     void create_rejectsBlankConcept_andDoesNotPersist() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", "EUR")
@@ -179,12 +187,12 @@ class TransactionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(transactionService, never()).save(any(), any());
+        verify(transactionService, never()).save(anyLong(), any(), any());
     }
 
     @Test
     void create_rejectsBlankCategory_forExpense_andDoesNotPersist() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE")
                         .param("amount", "25.00")
                         .param("currency", "EUR")
@@ -194,12 +202,12 @@ class TransactionControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(transactionService, never()).save(any(), any());
+        verify(transactionService, never()).save(anyLong(), any(), any());
     }
 
     @Test
     void create_showsTheLocalizedCategoryRequiredMessage_forBlankExpenseCategory() throws Exception {
-        mockMvc.perform(post("/transactions")
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .header("Accept-Language", "es")
                         .param("type", "EXPENSE")
                         .param("amount", "25.00")
@@ -216,18 +224,18 @@ class TransactionControllerTest {
 
     @Test
     void editForm_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
-        when(transactionRepository.findById(999L)).thenReturn(Optional.empty());
+        when(transactionService.find(1L, 999L)).thenThrow(new java.util.NoSuchElementException("Transaction not found: 999"));
 
-        mockMvc.perform(get("/transactions/999/edit"))
+        mockMvc.perform(get("/transactions/999/edit").with(user(TestUsers.principal(1))))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void update_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
         org.mockito.Mockito.doThrow(new java.util.NoSuchElementException("Transaction not found: 999"))
-                .when(transactionService).edit(eq(999L), any());
+                .when(transactionService).edit(eq(1L), eq(999L), any());
 
-        mockMvc.perform(post("/transactions/999")
+        mockMvc.perform(post("/transactions/999").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE")
                         .param("amount", "25.00")
                         .param("currency", "EUR")
@@ -240,17 +248,17 @@ class TransactionControllerTest {
     @Test
     void delete_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
         org.mockito.Mockito.doThrow(new java.util.NoSuchElementException("Transaction not found: 999"))
-                .when(transactionService).delete(999L);
+                .when(transactionService).delete(1L, 999L);
 
-        mockMvc.perform(post("/transactions/999/delete"))
+        mockMvc.perform(post("/transactions/999/delete").with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void list_rendersEmptyStateMessage_whenNoTransactions() throws Exception {
-        when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of());
+        when(transactionService.transactionsInPeriod(eq(1L), any(), any())).thenReturn(List.of());
 
-        mockMvc.perform(get("/transactions"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("ledger"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("No hay movimientos en este período.")));
@@ -258,13 +266,33 @@ class TransactionControllerTest {
 
     @Test
     void list_rendersLedgerView_withAllTransactions() throws Exception {
-        Transaction transaction = new Transaction(TransactionType.EXPENSE, new BigDecimal("42.50"), "EUR",
-                LocalDate.of(2026, 6, 10), "Mercadona", new Category("Supermercado", "supermercado"));
-        when(transactionService.transactionsInPeriod(any(), any())).thenReturn(List.of(transaction));
+        Transaction transaction = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("42.50"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", new Category(1L, "Supermercado", "supermercado"));
+        when(transactionService.transactionsInPeriod(eq(1L), any(), any())).thenReturn(List.of(transaction));
 
-        mockMvc.perform(get("/transactions"))
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("ledger"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")));
+    }
+
+    @Test
+    void everyRouteActsOnTheAuthenticatedUsersId() throws Exception {
+        Transaction theirs = new Transaction(2L, TransactionType.INCOME, new BigDecimal("5.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Theirs", null);
+        when(transactionService.find(2L, 5L)).thenReturn(theirs);
+        when(transactionService.transactionsInPeriod(eq(2L), any(), any())).thenReturn(List.of(theirs));
+
+        mockMvc.perform(get("/transactions/5/edit").with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Theirs")));
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(2)))).andExpect(status().isOk());
+        mockMvc.perform(post("/transactions/5/delete").with(csrf()).with(user(TestUsers.principal(2))))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).find(2L, 5L);
+        verify(transactionService).delete(2L, 5L);
+        verify(transactionService, never()).find(eq(1L), any());
+        verify(transactionService, never()).delete(eq(1L), any());
     }
 }

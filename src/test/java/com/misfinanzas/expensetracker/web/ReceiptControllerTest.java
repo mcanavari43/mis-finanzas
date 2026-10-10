@@ -1,12 +1,13 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
-import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
+import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -22,7 +23,11 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -44,24 +49,51 @@ class ReceiptControllerTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
-
-    @MockBean
-    private CategoryRepository categoryRepository;
+    private ReceiptExtractionService receiptExtractor;
 
     @MockBean
     private TransactionService transactionService;
 
+    @MockBean
+    private RateLimiter rateLimiter;
+
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10};
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0};
+
+    @BeforeEach
+    void allowUploads() {
+        when(rateLimiter.tryAcquire(any(), anyInt(), any())).thenReturn(true);
+    }
+
     @Test
     void getUpload_rendersUploadForm() throws Exception {
-        mockMvc.perform(get("/upload"))
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("upload"));
     }
 
     @Test
+    void getUpload_formCarriesACsrfTokenAndThePageASignOutForm() throws Exception {
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.matchesRegex("(?s).*action=\"/upload\".*name=\"_csrf\".*"),
+                        org.hamcrest.Matchers.containsString("action=\"/logout\""))));
+    }
+
+    @Test
+    void postUpload_withoutACsrfToken_isForbiddenAndNeverReachesTheExtractor() throws Exception {
+        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(user(TestUsers.principal(1))))
+                .andExpect(status().isForbidden());
+
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
+    }
+
+    @Test
     void getUpload_rendersAccessibleLoadingOverlayWithLocalizedMessages() throws Exception {
-        mockMvc.perform(get("/upload"))
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.allOf(
                         org.hamcrest.Matchers.containsString("data-loading-form aria-busy=\"false\""),
@@ -72,18 +104,17 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString(
                                 "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""),
                         org.hamcrest.Matchers.containsString("Saca o elige una foto del recibo y se lee automáticamente."),
-                        org.hamcrest.Matchers.containsString("<script src=\"/js/early.js\"></script>"))));
+                        org.hamcrest.Matchers.matchesRegex("(?s).*<script src=\"/js/early(-[0-9a-f]+)?\\.js\"></script>.*"))));
     }
 
     @Test
     void postUpload_prefillsConfirmForm_whenExtractionSucceeds() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of(new Category("Supermercado", "supermercado")));
         ExtractionResult result = new ExtractionResult("Mercadona", new BigDecimal("42.50"),
                 LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true);
-        when(receiptExtractor.extract(any(), eq("image/jpeg"), eq(List.of("Supermercado")))).thenReturn(result);
-        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(result);
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", JPEG);
 
-        mockMvc.perform(multipart("/upload").file(photo))
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Mercadona")))
@@ -93,11 +124,10 @@ class ReceiptControllerTest {
 
     @Test
     void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of());
-        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
-        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", JPEG);
 
-        mockMvc.perform(multipart("/upload").file(photo))
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(
@@ -106,7 +136,7 @@ class ReceiptControllerTest {
 
     @Test
     void postConfirm_persistsAsExpense_onlyOnExplicitConfirm() throws Exception {
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("amount", "42.50")
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
@@ -115,16 +145,16 @@ class ReceiptControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
-        verify(transactionService).save(eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
                 new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", "Supermercado")));
     }
 
     @Test
     void postUpload_rendersUploadFormWithError_whenContentTypeIsNotImage() throws Exception {
-        MockMultipartFile file = new MockMultipartFile("photo", "receipt.pdf", "application/pdf", "fake".getBytes());
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.pdf", "application/pdf", JPEG);
 
-        mockMvc.perform(multipart("/upload").file(file))
-                .andExpect(status().isOk())
+        mockMvc.perform(multipart("/upload").file(file).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
@@ -132,36 +162,35 @@ class ReceiptControllerTest {
 
     @Test
     void postUpload_rendersUploadFormWithError_whenImageFormatIsNotSupportedByExtractor() throws Exception {
-        MockMultipartFile file = new MockMultipartFile("photo", "receipt.heic", "image/heic", "fake".getBytes());
+        MockMultipartFile file = new MockMultipartFile("photo", "receipt.heic", "image/heic", JPEG);
 
-        mockMvc.perform(multipart("/upload").file(file))
-                .andExpect(status().isOk())
+        mockMvc.perform(multipart("/upload").file(file).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
         // No extraction attempt (only the cheap isDisabled() availability check).
-        verify(receiptExtractor, never()).extract(any(), any(), any());
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }
 
     @Test
     void postUpload_passesActualContentTypeToExtractor() throws Exception {
-        when(categoryRepository.findAll()).thenReturn(List.of());
-        when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
-        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", "fake".getBytes());
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", PNG);
 
-        mockMvc.perform(multipart("/upload").file(photo))
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(receiptExtractor).extract(any(), eq("image/png"), eq(List.of()));
+        verify(receiptExtractor).extract(eq(1L), any(), eq("image/png"));
     }
 
     @Test
     void postUpload_rendersUploadFormWithError_whenFileIsEmpty() throws Exception {
         MockMultipartFile file = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[0]);
 
-        mockMvc.perform(multipart("/upload").file(file))
-                .andExpect(status().isOk())
+        mockMvc.perform(multipart("/upload").file(file).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
@@ -174,21 +203,20 @@ class ReceiptControllerTest {
         when(brokenFile.getContentType()).thenReturn("image/jpeg");
         when(brokenFile.getBytes()).thenThrow(new IOException("disk read error"));
 
-        ReceiptController controller = new ReceiptController(receiptExtractor, categoryRepository,
-                transactionService);
+        ReceiptController controller = new ReceiptController(receiptExtractor, transactionService, rateLimiter);
         org.springframework.ui.Model model = new org.springframework.ui.ExtendedModelMap();
 
-        String view = controller.upload(brokenFile, model);
+        String view = controller.upload(1L, brokenFile, model, new org.springframework.mock.web.MockHttpServletResponse());
 
         org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
         org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
         // No extraction attempt (only the cheap isDisabled() availability check).
-        verify(receiptExtractor, never()).extract(any(), any(), any());
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }
 
     @Test
     void postConfirm_rejectsBlankCategory_andDoesNotPersist() throws Exception {
-        mockMvc.perform(post("/confirm")
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("amount", "42.50")
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
@@ -197,6 +225,103 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
-        verify(transactionService, never()).save(any(), any());
+        verify(transactionService, never()).save(org.mockito.ArgumentMatchers.anyLong(), any(), any());
+    }
+
+    @Test
+    void postUpload_extractsForTheAuthenticatedUserOnly() throws Exception {
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.png", "image/png", PNG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk());
+
+        verify(receiptExtractor).extract(eq(2L), any(), eq("image/png"));
+        verify(receiptExtractor, never()).extract(eq(1L), any(), any());
+    }
+
+    @Test
+    void postConfirm_savesUnderTheAuthenticatedUser() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(2)))
+                        .param("amount", "1.00").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Dia").param("category", "Zapatos"))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(2L), eq(TransactionType.EXPENSE), any());
+        verify(transactionService, never()).save(eq(1L), any(), any());
+    }
+
+    @Test
+    void postUpload_rejectsABodyThatIsNotTheDeclaredImageType_with415() throws Exception {
+        // PNG bytes declared as JPEG, and a PDF declared as an image.
+        MockMultipartFile mismatch = new MockMultipartFile("photo", "r.jpg", "image/jpeg", PNG);
+        MockMultipartFile pdf = new MockMultipartFile("photo", "r.jpg", "image/jpeg", "%PDF-1.7".getBytes());
+
+        for (MockMultipartFile file : List.of(mismatch, pdf)) {
+            mockMvc.perform(multipart("/upload").file(file).with(csrf()).with(user(TestUsers.principal(1))))
+                    .andExpect(status().isUnsupportedMediaType())
+                    .andExpect(view().name("upload"))
+                    .andExpect(content().string(
+                            org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
+        }
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
+    }
+
+    @Test
+    void postUpload_limitsEachUserToTwentyUploadsPerHour_with429() throws Exception {
+        when(rateLimiter.tryAcquire("upload:1", 20, java.time.Duration.ofHours(1))).thenReturn(false);
+        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(view().name("upload"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Has subido demasiados recibos")));
+
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
+    }
+
+    @Test
+    void postUpload_rateLimitIsPerUser() throws Exception {
+        when(rateLimiter.tryAcquire("upload:1", 20, java.time.Duration.ofHours(1))).thenReturn(false);
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk());
+
+        verify(rateLimiter).tryAcquire("upload:2", 20, java.time.Duration.ofHours(1));
+    }
+
+    @Test
+    void getUpload_tellsAUserWithoutAKeyToConfigureOneInSettings() throws Exception {
+        when(receiptExtractor.hasKey(1L)).thenReturn(false);
+
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("href=\"/settings\""),
+                        org.hamcrest.Matchers.containsString("Para leer recibos automáticamente"))));
+    }
+
+    @Test
+    void getUpload_hidesTheKeyHintOnceTheUserHasAKey() throws Exception {
+        when(receiptExtractor.hasKey(1L)).thenReturn(true);
+
+        mockMvc.perform(get("/upload").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("Para leer recibos automáticamente"))));
+    }
+
+    @Test
+    void postUpload_whenScanningIsDisabled_goesStraightToManualEntryWithoutSpendingTheQuota() throws Exception {
+        when(receiptExtractor.isDisabled()).thenReturn(true);
+        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(redirectedUrl("/transactions/new?type=EXPENSE"));
+
+        verify(rateLimiter, never()).tryAcquire(any(), anyInt(), any());
+        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }
 }

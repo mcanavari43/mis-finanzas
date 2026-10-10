@@ -1,0 +1,236 @@
+package com.misfinanzas.expensetracker.config;
+
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.AppUserDetailsService;
+import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
+import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
+import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
+import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
+import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
+import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
+import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.access.AccessDeniedHandlerImpl;
+import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
+import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.rememberme.JdbcTokenRepositoryImpl;
+import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
+import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
+
+import javax.sql.DataSource;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+
+/**
+ * Authentication for everything except the public demo. Two chains share
+ * {@link #common}: the production chain (form login by email, CSRF tokens,
+ * DB-backed remember-me, session registry) and the demo chain, which signs
+ * every visitor in as the demo user.
+ *
+ * <p>CSRF uses Spring Security's default session-backed token (rendered by
+ * Thymeleaf's {@code th:action}); there is no origin check any more.
+ */
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    static final String REMEMBER_ME_COOKIE = "remember-me";
+    static final Duration REMEMBER_ME_VALIDITY = Duration.ofDays(30);
+
+    private static final String ADMIN_PATHS = "/admin/**";
+
+    private static final String[] PUBLIC_PATHS = {
+            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
+            "/actuator/health", "/actuator/health/**"
+    };
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public UserDetailsService userDetailsService(UserRepository users) {
+        return new AppUserDetailsService(users);
+    }
+
+    @Bean
+    public SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    /** Lets the registry see sessions end (logout, timeout) so it does not leak. */
+    @Bean
+    public HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
+    }
+
+    /** The session cookie's SameSite comes from server.servlet.session.cookie; this covers remember-me. */
+    @Bean
+    public CookieSameSiteSupplier rememberMeCookieSameSite() {
+        return CookieSameSiteSupplier.ofLax().whenHasName(REMEMBER_ME_COOKIE);
+    }
+
+    /** Also present in the demo: the upload limit lives in a controller, whatever the profile. */
+    @Bean
+    public RateLimiter rateLimiter(Clock clock) {
+        return new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public PersistentTokenRepository persistentTokenRepository(DataSource dataSource) {
+        JdbcTokenRepositoryImpl repository = new JdbcTokenRepositoryImpl();
+        repository.setDataSource(dataSource);
+        return repository; // the persistent_logins table is created by Flyway (V4)
+    }
+
+    /** The signing key is random per boot: persistent tokens do not depend on it, so remember-me survives a redeploy. */
+    private static String randomKey() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public SessionRevoker sessionRevoker(SessionRegistry sessionRegistry, PersistentTokenRepository tokens) {
+        return new SessionRevoker(sessionRegistry, tokens);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public PersistentTokenBasedRememberMeServices rememberMeServices(
+            UserDetailsService userDetailsService, PersistentTokenRepository tokens,
+            @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies) {
+        PersistentTokenBasedRememberMeServices services =
+                new PersistentTokenBasedRememberMeServices(randomKey(), userDetailsService, tokens);
+        services.setCookieName(REMEMBER_ME_COOKIE);
+        services.setTokenValiditySeconds((int) REMEMBER_ME_VALIDITY.toSeconds());
+        services.setUseSecureCookie(secureCookies);
+        return services;
+    }
+
+    @Bean
+    @Profile("!demo")
+    public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
+                                              SessionRegistry sessionRegistry, RateLimiter rateLimiter,
+                                              UserRepository users, Clock clock) throws Exception {
+        common(http);
+        LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock);
+        HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
+        AntPathRequestMatcher adminPaths = new AntPathRequestMatcher(ADMIN_PATHS);
+        http.authorizeHttpRequests(requests -> requests
+                        .requestMatchers(PUBLIC_PATHS).permitAll()
+                        // The internal forward that renders the ordinary 404 page for the hidden admin area.
+                        .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
+                                new AntPathRequestMatcher(HiddenAdminHandlers.UNMAPPED_PATH))).permitAll()
+                        // Admin only; everyone else (anonymous included) is answered 404, see HiddenAdminHandlers.
+                        .requestMatchers(ADMIN_PATHS).hasRole("ADMIN")
+                        .anyRequest().authenticated())
+                // Explicit handlers, because with a single registered default Spring would apply it to EVERY
+                // path (and with several it falls back to the first): /admin/** is answered 404, everything
+                // else keeps the login redirect and the plain 403.
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint(entryPoint(hiddenAdmin, adminPaths))
+                        .accessDeniedHandler(deniedHandler(hiddenAdmin, adminPaths)))
+                .formLogin(form -> form
+                        .loginPage("/login")
+                        .usernameParameter("email")
+                        .successHandler(outcomes.success("/dashboard"))
+                        .failureHandler(outcomes.failure()))
+                .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/login?logout"))
+                .rememberMe(remember -> remember.rememberMeServices(rememberMe).key(rememberMe.getKey()))
+                .sessionManagement(sessions -> sessions
+                        .sessionFixation(fixation -> fixation.changeSessionId())
+                        .sessionConcurrency(concurrency -> concurrency
+                                .maximumSessions(-1)
+                                // A revoked (expired) session is sent to the login page, not shown a bare text reply.
+                                .expiredUrl("/login")
+                                .sessionRegistry(sessionRegistry)))
+                .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class);
+        return http.build();
+    }
+
+    private static AuthenticationEntryPoint entryPoint(HiddenAdminHandlers hiddenAdmin, RequestMatcher adminPaths) {
+        LinkedHashMap<RequestMatcher, AuthenticationEntryPoint> byPath = new LinkedHashMap<>();
+        byPath.put(adminPaths, hiddenAdmin);
+        DelegatingAuthenticationEntryPoint delegating = new DelegatingAuthenticationEntryPoint(byPath);
+        delegating.setDefaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"));
+        return delegating;
+    }
+
+    private static AccessDeniedHandler deniedHandler(HiddenAdminHandlers hiddenAdmin, RequestMatcher adminPaths) {
+        LinkedHashMap<RequestMatcher, AccessDeniedHandler> byPath = new LinkedHashMap<>();
+        byPath.put(adminPaths, hiddenAdmin);
+        return new RequestMatcherDelegatingAccessDeniedHandler(byPath, new AccessDeniedHandlerImpl());
+    }
+
+    /**
+     * Demo chain: no form login, remember-me or logout. {@link DemoAutoLoginFilter}
+     * signs every request in as the seeded demo user before anonymous handling,
+     * so the usual authorization and CSRF still apply. The filter is created
+     * here with {@code new} and is deliberately not a bean (see its javadoc).
+     */
+    @Bean
+    @Profile("demo")
+    public SecurityFilterChain demoFilterChain(HttpSecurity http, UserRepository users) throws Exception {
+        common(http);
+        http.authorizeHttpRequests(requests -> requests
+                        .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .anyRequest().authenticated())
+                .addFilterBefore(new DemoAutoLoginFilter(demoUserSupplier(users)), AnonymousAuthenticationFilter.class);
+        return http.build();
+    }
+
+    /** Looks the demo user up once; fails closed if the bootstrap did not create it. */
+    private static Supplier<AppUserPrincipal> demoUserSupplier(UserRepository users) {
+        AtomicReference<AppUserPrincipal> cached = new AtomicReference<>();
+        return () -> {
+            AppUserPrincipal principal = cached.get();
+            if (principal == null) {
+                principal = users.findByEmail(UserBootstrap.DEMO_EMAIL).map(AppUserPrincipal::from)
+                        .orElseThrow(() -> new IllegalStateException("The demo user has not been created"));
+                cached.set(principal);
+            }
+            return principal;
+        };
+    }
+
+    private static void common(HttpSecurity http) throws Exception {
+        http.headers(headers -> headers
+                .frameOptions(frames -> frames.deny())
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
+                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'")));
+    }
+}

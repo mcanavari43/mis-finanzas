@@ -4,10 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Where the user's insights tone is remembered. Today a cookie
- * ({@link CookieTonePreferenceResolver}); the upcoming multi-user change can
- * swap in per-user storage behind this interface without touching the
- * controllers or templates.
+ * Where the user's insights tone is remembered: the signed-in account's
+ * {@code users.tone} column ({@link UserTonePreferenceResolver}), or a cookie
+ * ({@link CookieTonePreferenceResolver}) when no account applies.
  */
 public interface TonePreferenceResolver {
 

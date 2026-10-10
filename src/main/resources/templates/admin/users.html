@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{admin.title}">Administration</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page">
+    <h1 class="page-title" th:text="#{admin.title}">Administration</h1>
+    <th:block th:replace="~{admin/fragments :: tabs(${section})}"></th:block>
+    <th:block th:replace="~{admin/fragments :: messages}"></th:block>
+    <th:block th:replace="~{admin/fragments :: issued}"></th:block>
+
+    <p class="muted" th:text="#{admin.users.intro}">Accounts of this instance.</p>
+
+    <ul class="admin-list">
+        <li class="card admin-item" th:each="a : ${accounts}">
+            <div class="admin-main">
+                <strong class="admin-email" th:text="${a.email}">ana@example.com</strong>
+                <span class="pill" th:text="#{'admin.users.role.' + ${a.role.name()}}">User</span>
+                <span class="pill" th:text="${a.enabled} ? #{admin.users.enabled} : #{admin.users.disabled}">Active</span>
+            </div>
+            <p class="muted admin-meta">
+                <span th:text="#{admin.users.created}">Created</span>:
+                <span th:text="${dateTime.format(a.createdAt)}">2026-10-01 08:00 UTC</span>
+                &middot;
+                <span th:text="#{admin.users.lastLogin}">Last login</span>:
+                <span th:text="${a.lastLoginAt != null} ? ${dateTime.format(a.lastLoginAt)} : #{admin.users.never}">Never</span>
+            </p>
+            <div class="admin-actions">
+                <form th:action="@{/admin/users/disable}" method="post" th:if="${a.enabled}"
+                      th:attr="data-confirm=#{admin.users.disableConfirm}">
+                    <input type="hidden" name="id" th:value="${a.id}"/>
+                    <button class="button button-danger-ghost button-small" type="submit"
+                            th:text="#{admin.users.disable}">Disable</button>
+                </form>
+                <form th:action="@{/admin/users/enable}" method="post" th:unless="${a.enabled}">
+                    <input type="hidden" name="id" th:value="${a.id}"/>
+                    <button class="button button-secondary button-small" type="submit"
+                            th:text="#{admin.users.enable}">Enable</button>
+                </form>
+                <!-- Reset links exist for normal users only; the server refuses anything else too. -->
+                <form th:action="@{/admin/users/reset}" method="post" th:if="${a.role.name() == 'USER'}">
+                    <input type="hidden" name="id" th:value="${a.id}"/>
+                    <button class="button button-secondary button-small" type="submit"
+                            th:text="#{admin.users.reset}">Reset link</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+
+    <h2 class="card-title" th:text="#{admin.resets.heading}">Pending reset links</h2>
+    <p class="muted" th:if="${resets.isEmpty()}" th:text="#{admin.resets.none}">None.</p>
+    <ul class="admin-list" th:unless="${resets.isEmpty()}">
+        <li class="card admin-item" th:each="r : ${resets}">
+            <div class="admin-main">
+                <span class="muted" th:text="#{admin.resets.for}">For</span>
+                <strong class="admin-email" th:text="${r.userEmail}">ana@example.com</strong>
+            </div>
+            <p class="muted admin-meta">
+                <span th:text="#{admin.resets.expires}">Expires</span>:
+                <span th:text="${dateTime.format(r.expiresAt)}">2026-10-11 08:00 UTC</span>
+            </p>
+            <div class="admin-actions">
+                <form th:action="@{/admin/resets/regenerate}" method="post"
+                      th:attr="data-confirm=#{admin.resets.regenerateConfirm}">
+                    <input type="hidden" name="id" th:value="${r.id}"/>
+                    <button class="button button-ghost button-small" type="submit"
+                            th:text="#{admin.resets.regenerate}">Regenerate</button>
+                </form>
+                <form th:action="@{/admin/resets/revoke}" method="post"
+                      th:attr="data-confirm=#{admin.resets.revokeConfirm}">
+                    <input type="hidden" name="id" th:value="${r.id}"/>
+                    <button class="button button-danger-ghost button-small" type="submit"
+                            th:text="#{admin.resets.revoke}">Revoke</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+</main>
+</body>
+</html>

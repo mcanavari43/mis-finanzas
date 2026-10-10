@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{admin.title}">Administration</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page">
+    <h1 class="page-title" th:text="#{admin.title}">Administration</h1>
+    <th:block th:replace="~{admin/fragments :: tabs(${section})}"></th:block>
+
+    <p class="muted" th:text="#{admin.activity.intro}">The latest admin actions.</p>
+
+    <form class="admin-search" th:action="@{/admin/activity}" method="get">
+        <label class="field-label" for="q" th:text="#{admin.activity.search.label}">User ID or email</label>
+        <input id="q" class="input" type="search" name="q" maxlength="254" autocomplete="off"
+               th:value="${q}" th:placeholder="#{admin.activity.search.placeholder}"/>
+        <button class="btn" type="submit" th:text="#{admin.activity.search.submit}">Search</button>
+        <a th:if="${!q.isEmpty()}" th:href="@{/admin/activity}" th:text="#{admin.activity.search.clear}">Clear</a>
+    </form>
+
+    <p class="muted" th:if="${activity.isEmpty() and q.isEmpty()}" th:text="#{admin.activity.none}">No activity yet.</p>
+    <p class="muted" th:if="${activity.isEmpty() and !q.isEmpty()}" th:text="#{admin.activity.noMatch}">No matching activity.</p>
+
+    <!-- Read-only: metadata only (who, whom, what, when); never a link or a token. -->
+    <ul class="admin-list" th:unless="${activity.isEmpty()}">
+        <li class="card admin-item" th:each="a : ${activity}">
+            <div class="admin-main">
+                <strong th:text="#{'admin.activity.action.' + ${a.action().name()}}">Account disabled</strong>
+            </div>
+            <p class="muted admin-meta">
+                <span th:text="#{admin.activity.actor}">Admin</span>:
+                <span class="admin-email" th:text="${a.actorEmail()}">boss@example.com</span>
+                <th:block th:if="${a.targetEmail() != null}">
+                    &middot;
+                    <span th:text="#{admin.activity.target}">Account</span>:
+                    <span class="admin-email" th:text="${a.targetEmail()}">ana@example.com</span>
+                </th:block>
+                &middot;
+                <span th:text="#{admin.activity.when}">Date</span>:
+                <span th:text="${dateTime.format(a.createdAt())}">2026-10-10 10:00 UTC</span>
+            </p>
+        </li>
+    </ul>
+</main>
+</body>
+</html>
