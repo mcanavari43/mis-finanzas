@@ -6,6 +6,8 @@ https://finanzas.omnigestion.app is in section 13, and the multi-user
 production stack that replaces it (PostgreSQL, the app's own login, the data
 migration and the rollback) is in section 14.
 
+Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](../docs/machete-operaciones.md).
+
 ## What you get
 
 | Piece | Where |
