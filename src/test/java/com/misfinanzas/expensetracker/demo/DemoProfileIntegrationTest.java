@@ -320,6 +320,32 @@ class DemoProfileIntegrationTest {
                 .andExpect(content().string(not(containsString("href=\"/admin\""))));
     }
 
+    /** Same values as the production chain (SecurityIT): nginx no longer adds any of them. */
+    private static final String EXPECTED_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
+            + "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; "
+            + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/dashboard", "/css/app.css", "/js/app.js", "/manifest.webmanifest", "/icons/icon.svg"})
+    void pagesAndStaticAssetsBehindTheTlsProxyCarryEachSecurityHeaderExactlyOnce(String path) throws Exception {
+        mockMvc.perform(get(path).header("X-Forwarded-Proto", "https"))
+                .andExpect(status().isOk())
+                .andExpect(header().stringValues("Strict-Transport-Security", "max-age=31536000"))
+                .andExpect(header().stringValues("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().stringValues("X-Frame-Options", "DENY"))
+                .andExpect(header().stringValues("Referrer-Policy", "same-origin"))
+                .andExpect(header().stringValues("Content-Security-Policy", EXPECTED_CSP));
+    }
+
+    @Test
+    void hstsIsSentOnSecureRequestsOnly() throws Exception {
+        mockMvc.perform(get("/dashboard").secure(true))
+                .andExpect(header().stringValues("Strict-Transport-Security", "max-age=31536000"));
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"))
+                .andExpect(header().stringValues("Content-Security-Policy", EXPECTED_CSP));
+    }
+
     @Test
     void healthIsTheOnlyExposedEndpoint_withoutDetails() throws Exception {
         mockMvc.perform(get("/actuator/health"))

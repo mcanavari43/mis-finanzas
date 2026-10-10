@@ -6,6 +6,8 @@ https://finanzas.omnigestion.app is in section 13, and the multi-user
 production stack that replaces it (PostgreSQL, the app's own login, the data
 migration and the rollback) is in section 14.
 
+Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](../docs/machete-operaciones.md).
+
 ## What you get
 
 | Piece | Where |
@@ -192,7 +194,7 @@ If `nginx -t` fails, the subshell stops before the reload. Remove the
 symlink (`sudo rm /etc/nginx/sites-enabled/demo.finanzas.omnigestion.app`),
 run `sudo nginx -t` again and investigate.
 
-## 7. TLS with Let's Encrypt, then HSTS
+## 7. TLS with Let's Encrypt
 
 ```bash
 sudo certbot --nginx -d demo.finanzas.omnigestion.app --redirect
@@ -206,28 +208,27 @@ sudo certbot renew --dry-run
 sudo nginx -T 2>/dev/null | grep -c 'server_name demo.finanzas.omnigestion.app'   # expect 2
 ```
 
-HSTS only takes effect on HTTPS responses, so it ships commented out.
-
-1. Open `/etc/nginx/sites-available/demo.finanzas.omnigestion.app`.
-2. In the server block that now contains `listen 443 ssl`, uncomment the
-   `Strict-Transport-Security` line.
-3. Keep exactly `max-age=31536000`. Do **NOT** add `includeSubDomains` or
-   `preload`: other `omnigestion.app` sites must not be forced onto HTTPS by
-   this demo.
-
-```bash
-sudo nano /etc/nginx/sites-available/demo.finanzas.omnigestion.app
-sudo nginx -t && sudo systemctl reload nginx
-```
+There is **no HSTS step** after certbot: the app sends HSTS itself
+(`max-age=31536000`, no `includeSubDomains`, no `preload`) on every request
+nginx forwards with `X-Forwarded-Proto: https`. Do **NOT** add a
+`Strict-Transport-Security` `add_header` to the vhost: browsers would then get
+the header twice.
 
 ## 8. Verify
 
+The app is the single owner of `Strict-Transport-Security`,
+`X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy` and
+`Referrer-Policy`; nginx adds only `Permissions-Policy`.
+
 ```bash
-# Each security header must appear exactly once.
-curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -icE '^strict-transport-security:'   # expect 1
-curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -icE '^content-security-policy:'     # expect 1
-curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -iE 'strict-transport|content-security'
-# Expect max-age=31536000 with no includeSubDomains, and the self-only CSP.
+# Each security header must appear exactly once: every line must end in 1.
+for h in strict-transport-security x-content-type-options x-frame-options content-security-policy referrer-policy permissions-policy; do
+  printf '%s: ' "$h"; curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -ci "^$h:"
+done
+curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -iE '^(strict-transport|referrer-policy|content-security)'
+# Expect: strict-transport-security: max-age=31536000   (no includeSubDomains, no preload)
+#         referrer-policy: same-origin
+#         content-security-policy: default-src 'self'; script-src 'self'; ... frame-ancestors 'none'
 curl -fsSI http://demo.finanzas.omnigestion.app/ | head -n 3            # 301 to https
 curl -fsS https://demo.finanzas.omnigestion.app/actuator/health; echo   # {"status":"UP"}
 curl -fsSI https://finanzas.omnigestion.app/ | head -n 1                # existing site still answers as before
@@ -245,6 +246,47 @@ Logs, including the nightly `Demo data reset: ...` line:
 ```bash
 docker compose -f /opt/mis-finanzas/deploy/demo/compose.yml logs -f --tail=100
 ```
+
+### 8.1 Apply the single-owner headers to the running demo
+
+Older copies of the demo vhost added the five headers in nginx as well, so the
+live demo sent each one twice. Remove them **after** an app image with the
+single-owner headers is deployed (otherwise the old image's weaker CSP is all
+that is left).
+
+Do **not** copy the repo file over the live vhost: certbot edited the live file
+(the `listen 443 ssl` listener, the `ssl_certificate*` lines, the
+`options-ssl-nginx.conf` include and the HTTP->HTTPS redirect block), and the
+repo file only holds the plain-HTTP block, so a copy would drop TLS. Delete
+only the five `add_header` lines instead:
+
+```bash
+V=/etc/nginx/sites-available/demo.finanzas.omnigestion.app
+H='^[[:space:]]*add_header[[:space:]]+(Strict-Transport-Security|X-Content-Type-Options|X-Frame-Options|Content-Security-Policy|Referrer-Policy)[[:space:]]'
+B=/root/demo.finanzas.vhost.pre-single-owner.bak
+sudo test -e "$B" || sudo cp -a "$V" "$B"                        # the rollback copy; a re-run keeps the original
+sudo grep -nE "$H" "$V"                                          # the lines that will go
+sudo sed -i -E "/$H/d" "$V"
+sudo grep -cE "$H" "$V"                                          # expect 0
+sudo grep -c 'listen 443 ssl' "$V"                               # certbot's listener is still there (expect 1 or more)
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Then check that each header appears exactly once (every line must end in 1):
+
+```bash
+for h in strict-transport-security x-content-type-options x-frame-options content-security-policy referrer-policy permissions-policy; do
+  printf '%s: ' "$h"; curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -ci "^$h:"
+done
+```
+
+If `nginx -t` fails, nothing was reloaded: restore the copy and test again
+(`sudo cp -a "$B" "$V" && sudo nginx -t`).
+
+nginx-generated responses (429 from `limit_req`, 413, 502/504 while the app is
+down) now carry only `Permissions-Policy`; they are static bodies without user
+data, so this is accepted.
+The personal instance gets the same change in 14.3.
 
 ## 9. Update (manual fallback)
 
@@ -797,7 +839,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$U/dashboard"                    # 401
 curl -s -o /dev/null -w '%{http_code}\n' -u <user> "$U/dashboard"          # 200 (prompts for the password)
 curl -s -o /dev/null -w '%{http_code}\n' "$U/manifest.webmanifest"         # 200 without credentials
 curl -s -o /dev/null -w '%{http_code}\n' "$U/icons/apple-touch-icon.png"   # 200 without credentials
-curl -sI "$U/dashboard" | grep -i -E 'strict-transport|content-security|x-content-type'
+curl -sI "$U/dashboard" | grep -i -E 'strict-transport|content-security|x-content-type'   # each exactly once
 ```
 
 ### 13.6 Install on the iPhone
@@ -857,6 +899,11 @@ rewrites from `X-Forwarded-For`. That is only safe because all three hold:
 - Tomcat honours the header only from `server.tomcat.remoteip.internal-proxies`:
   loopback and `172.16.0.0/12` (the Docker bridge, where nginx appears from).
   Tomcat's default would also trust `10/8` and `192.168/16`.
+- HSTS depends on the same rule: the app sends it only when Tomcat trusts
+  nginx's `X-Forwarded-Proto: https`. If nginx ever reaches the container from
+  outside these ranges (e.g. a custom Docker address pool), HSTS disappears
+  silently and redirects switch to http. The smoke check (14.5) catches it, so
+  run it after every deploy.
 
 Keep `FORWARD_HEADERS_STRATEGY` unset (native) for this instance; with
 `framework` every visitor would share nginx's address and the per-address cap
@@ -1079,7 +1126,18 @@ sudo cp -a /etc/nginx/conf.d/finanzas-device.conf /root/finanzas-device.conf.pre
    BEGIN and END of `deploy/nginx/finanzas.omnigestion.app.conf`. That removes:
    `auth_basic` and `auth_basic_user_file`, the `add_header Set-Cookie
    $finanzas_set_cookie`, the `location = /remember-this-device`, and the
-   `auth_basic off` manifest and icon locations. Leave every certbot line alone.
+   `auth_basic off` manifest and icon locations. It also removes the
+   `add_header` lines for `Strict-Transport-Security`,
+   `X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy` and
+   `Referrer-Policy`: the app sends those itself, and nginx keeps only
+   `Permissions-Policy`. Leave every certbot line alone.
+
+   If the multi-user block is already pasted and still has those five lines,
+   delete just them with the same commands as 8.1, with
+   `V=/etc/nginx/sites-available/finanzas` (or the snippet file, if the block
+   lives there) and a backup named after this vhost, then `sudo nginx -t &&
+   sudo systemctl reload nginx` and check with
+   `deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app` (14.5).
 
 3. **Mandatory:** in the **port-80** server block that certbot manages, add
    this line, so a plain-http request to a token link is not logged with its
