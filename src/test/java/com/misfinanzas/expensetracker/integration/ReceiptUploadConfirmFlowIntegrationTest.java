@@ -78,7 +78,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         when(receiptExtractor.extract(any(), any(), any())).thenReturn(new ExtractionResult(
                 "Mercadona", new BigDecimal("42.50"), LocalDate.of(2026, 6, 10),
                 "Supermercado", "EUR", 0.92, true));
-        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", "fake".getBytes());
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
         MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
                 .andExpect(status().isOk())
@@ -114,7 +114,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
     @Test
     void unreadableExtraction_rendersEmptyConfirmScreen_andUserCanStillSaveManually() throws Exception {
         when(receiptExtractor.extract(any(), any(), any())).thenReturn(ExtractionResult.unreadable());
-        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", "fake".getBytes());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
         MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
                 .andExpect(status().isOk())

@@ -86,8 +86,8 @@ public class SecurityConfig {
         return CookieSameSiteSupplier.ofLax().whenHasName(REMEMBER_ME_COOKIE);
     }
 
+    /** Also present in the demo: the upload limit lives in a controller, whatever the profile. */
     @Bean
-    @Profile("!demo")
     public RateLimiter rateLimiter(Clock clock) {
         return new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
