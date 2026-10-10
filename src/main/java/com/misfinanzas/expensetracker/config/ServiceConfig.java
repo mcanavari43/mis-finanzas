@@ -19,6 +19,7 @@ import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
@@ -133,6 +134,14 @@ public class ServiceConfig {
                                                        PlatformTransactionManager transactionManager, Clock clock) {
         return new PasswordChangeService(users, tokens, encoder, policy, sessionRevoker, limiter,
                 transactionManager, clock);
+    }
+
+    /** Redemption of an admin-issued reset link. There is no reset in the demo profile. */
+    @Bean
+    @Profile("!demo")
+    public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
+                                                     PasswordChangeService passwordChange) {
+        return new PasswordResetService(tokens, users, passwordChange);
     }
 
     /**
