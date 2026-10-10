@@ -9,6 +9,7 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
+import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SecretCipher;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
@@ -17,6 +18,7 @@ import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
@@ -120,6 +122,17 @@ public class ServiceConfig {
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /** Changing one's own password; also the second half of a reset-link redemption. */
+    @Bean
+    @Profile("!demo")
+    public PasswordChangeService passwordChangeService(UserRepository users, AccountTokenService tokens,
+                                                       PasswordEncoder encoder, PasswordPolicy policy,
+                                                       SessionRevoker sessionRevoker, RateLimiter limiter,
+                                                       PlatformTransactionManager transactionManager, Clock clock) {
+        return new PasswordChangeService(users, tokens, encoder, policy, sessionRevoker, limiter,
+                transactionManager, clock);
     }
 
     /**
