@@ -31,10 +31,8 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
      * @param provider short provider name used for the key, e.g. "Gemini"
      * @param apiName  e.g. "Gemini API"
      * @param replyName e.g. "Gemini" in "could not parse Gemini response"
-     * @param keyProperty e.g. "gemini.api-key"
-     * @param keyEnv e.g. "GEMINI_API_KEY"
      */
-    record Labels(String provider, String apiName, String replyName, String keyProperty, String keyEnv) {
+    record Labels(String provider, String apiName, String replyName) {
     }
 
     private final Logger log;
@@ -49,10 +47,6 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
         this.fallback = new ModelFallbackExecutor(labels.provider(), log, models, policy, sleeper, jitter,
                 clockMillis);
-        if (!apiKeyConfigured) {
-            log.warn("{} ({}) is not set: receipt extraction is disabled and every upload will fall back to "
-                    + "manual entry", labels.keyProperty(), labels.keyEnv());
-        }
     }
 
     final boolean apiKeyConfigured() {
@@ -77,8 +71,7 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
     @Override
     public final ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories) {
         if (!apiKeyConfigured) {
-            log.warn("Receipt extraction skipped: no {} API key configured (set {})", labels.provider(),
-                    labels.keyEnv());
+            log.warn("Receipt extraction skipped: no {} API key configured", labels.provider());
             return ExtractionResult.unreadable();
         }
         if (!ReceiptExtractor.isSupportedMediaType(mediaType)) {
@@ -91,13 +84,15 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
         } catch (RestClientResponseException e) {
             log.warn("Receipt extraction failed: {} returned HTTP {}", labels.apiName(), e.getStatusCode().value());
         } catch (RestClientException e) {
-            log.warn("Receipt extraction failed: could not call {} ({}: {})", labels.apiName(),
-                    e.getClass().getSimpleName(), e.getMessage());
+            // Type only: transport error messages can echo request details.
+            log.warn("Receipt extraction failed: could not call {} ({})", labels.apiName(),
+                    e.getClass().getSimpleName());
         } catch (ModelResponseException e) {
             log.warn("Receipt extraction failed: could not parse {} response ({}: {})", labels.replyName(),
                     e.getClass().getSimpleName(), e.getMessage());
         } catch (RuntimeException e) {
-            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName(), e);
+            // No stack trace: a cause message could carry request data or the key.
+            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName());
         }
         return ExtractionResult.unreadable();
     }

@@ -3,7 +3,7 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.MediaTypeSniffer;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
@@ -23,7 +23,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -42,11 +41,11 @@ public class ReceiptController {
     static final int MAX_UPLOADS_PER_HOUR = 20;
     static final Duration UPLOAD_WINDOW = Duration.ofHours(1);
 
-    private final ReceiptExtractor receiptExtractor;
+    private final ReceiptExtractionService receiptExtractor;
     private final TransactionService transactionService;
     private final RateLimiter rateLimiter;
 
-    public ReceiptController(ReceiptExtractor receiptExtractor, TransactionService transactionService,
+    public ReceiptController(ReceiptExtractionService receiptExtractor, TransactionService transactionService,
                              RateLimiter rateLimiter) {
         this.receiptExtractor = receiptExtractor;
         this.transactionService = transactionService;
@@ -54,7 +53,8 @@ public class ReceiptController {
     }
 
     @GetMapping("/upload")
-    public String uploadForm() {
+    public String uploadForm(@CurrentUserId long userId, Model model) {
+        addKeyHint(userId, model);
         return "upload";
     }
 
@@ -69,10 +69,11 @@ public class ReceiptController {
             log.warn("Receipt upload rate limit reached: userId={}", userId);
             response.setStatus(429);
             model.addAttribute("uploadRateLimited", true);
+            addKeyHint(userId, model);
             return "upload";
         }
         if (photo.isEmpty()) {
-            return rejectUnsupported(photo, model, response);
+            return rejectUnsupported(userId, photo, model, response);
         }
 
         byte[] bytes;
@@ -86,11 +87,10 @@ public class ReceiptController {
         // agree with it reaches the provider, and the sniffed type is what is sent.
         Optional<String> mediaType = MediaTypeSniffer.verified(bytes, photo.getContentType());
         if (mediaType.isEmpty()) {
-            return rejectUnsupported(photo, model, response);
+            return rejectUnsupported(userId, photo, model, response);
         }
 
-        List<String> knownCategories = transactionService.categoryNames(userId);
-        ExtractionResult result = receiptExtractor.extract(bytes, mediaType.get(), knownCategories);
+        ExtractionResult result = receiptExtractor.extract(userId, bytes, mediaType.get());
 
         model.addAttribute("form", toForm(result));
         model.addAttribute("formAction", "/confirm");
@@ -98,12 +98,18 @@ public class ReceiptController {
         return "confirm";
     }
 
-    private String rejectUnsupported(MultipartFile photo, Model model, HttpServletResponse response) {
+    private String rejectUnsupported(long userId, MultipartFile photo, Model model, HttpServletResponse response) {
         log.warn("Rejected receipt upload: contentType={} empty={}", LogSanitizer.clean(photo.getContentType()),
                 photo.isEmpty());
         response.setStatus(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
         model.addAttribute("uploadError", true);
+        addKeyHint(userId, model);
         return "upload";
+    }
+
+    /** Signed-in users who never saved a provider key are pointed to /settings; their upload ends in manual entry. */
+    private void addKeyHint(long userId, Model model) {
+        model.addAttribute("aiKeyMissing", !receiptExtractor.hasKey(userId));
     }
 
     private String renderUnreadableFallback(Model model) {

@@ -19,6 +19,11 @@
         Too many receipts uploaded in the last hour.
     </p>
 
+    <p class="notice" th:if="${scanEnabled and aiKeyMissing != null and aiKeyMissing}">
+        <span th:text="#{upload.noKeyNotice}">To read receipts automatically, save your own AI key.</span>
+        <a th:href="@{/settings}" href="/settings" th:text="#{upload.noKeyLink}">Go to settings</a>
+    </p>
+
     <section class="card empty-state" th:unless="${scanEnabled}">
         <p th:text="#{upload.disabledNotice}">Receipt scanning is turned off here. Enter the expense by hand.</p>
         <div class="actions">

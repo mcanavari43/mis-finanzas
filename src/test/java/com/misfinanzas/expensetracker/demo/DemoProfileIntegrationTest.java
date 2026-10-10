@@ -2,8 +2,8 @@ package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import com.misfinanzas.expensetracker.extraction.DisabledReceiptExtractor;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ManualOnlyReceiptExtractionService;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
@@ -56,15 +56,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * The public demo: extraction is off whatever the environment says, every
+ * The public demo: extraction is off (manual entry only, no cipher or keys), every
  * page shows the "nothing is kept" banner, the nightly reset restores a fresh
  * year, and it works behind a TLS-terminating proxy.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:DemoProfileIntegrationTest;DB_CLOSE_DELAY=-1",
-        // Keys and a provider are present on purpose: the demo must ignore them.
-        "receipt.extractor.provider=gemini", "gemini.api-key=present-but-ignored",
-        "openrouter.api-key=present-but-ignored",
         "app.repo-url=https://github.com/example/mis-finanzas",
         "management.endpoints.web.exposure.include=health",
         "management.endpoint.health.show-details=never",
@@ -82,7 +79,7 @@ class DemoProfileIntegrationTest {
     private org.springframework.context.ApplicationContext applicationContext;
 
     @Autowired
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
 
     @Autowired
     private DemoResetJob resetJob;
@@ -107,7 +104,7 @@ class DemoProfileIntegrationTest {
 
     @Test
     void extractionIsDisabled_andTheUiOffersManualEntry() throws Exception {
-        assertThat(receiptExtractor).isInstanceOf(DisabledReceiptExtractor.class);
+        assertThat(receiptExtractor).isInstanceOf(ManualOnlyReceiptExtractionService.class);
         assertThat(receiptExtractor.isDisabled()).isTrue();
 
         mockMvc.perform(get("/dashboard"))

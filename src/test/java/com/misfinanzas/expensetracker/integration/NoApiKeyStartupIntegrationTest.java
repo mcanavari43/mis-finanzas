@@ -25,15 +25,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 /**
- * Boots the full context with blank API keys and the real default
- * {@code OpenAiCompatibleReceiptExtractor} (not mocked): the app must start, uploads
- * must fall back to the manual-entry form without any network call, and
+ * Boots the full context with the real extraction service (not mocked) and
+ * a user who saved no AI key: the app must start, uploads must fall back to the manual-entry form without any network call, and
  * manual entry, ledger and dashboard must keep working.
  */
 @SpringBootTest(properties = {
-        "anthropic.api-key=",
-        "gemini.api-key=",
-        "openrouter.api-key=",
         "spring.datasource.url=jdbc:h2:mem:NoApiKeyStartupIntegrationTest;DB_CLOSE_DELAY=-1"})
 @AutoConfigureMockMvc
 @Transactional
@@ -56,7 +52,7 @@ class NoApiKeyStartupIntegrationTest {
     }
 
     @Test
-    void upload_fallsBackToManualEntry_whenNoApiKeyIsConfigured() throws Exception {
+    void upload_fallsBackToManualEntry_whenTheUserHasNoKey() throws Exception {
         MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
 
         mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(userId))))
@@ -66,7 +62,7 @@ class NoApiKeyStartupIntegrationTest {
     }
 
     @Test
-    void manualEntryLedgerAndDashboard_work_whenNoApiKeyIsConfigured() throws Exception {
+    void manualEntryLedgerAndDashboard_work_whenTheUserHasNoKey() throws Exception {
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(userId)))
                         .param("type", "EXPENSE")
                         .param("amount", "12.30")

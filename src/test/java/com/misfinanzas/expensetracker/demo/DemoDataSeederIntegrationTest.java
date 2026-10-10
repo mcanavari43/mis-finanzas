@@ -31,8 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * demo file nor the real expenses file is touched.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:DemoDataSeederIntegrationTest;DB_CLOSE_DELAY=-1",
-        "gemini.api-key=", "anthropic.api-key="})
+        "spring.datasource.url=jdbc:h2:mem:DemoDataSeederIntegrationTest;DB_CLOSE_DELAY=-1"})
 @ActiveProfiles("demo")
 @Import(PinnedClockConfig.class)
 class DemoDataSeederIntegrationTest {

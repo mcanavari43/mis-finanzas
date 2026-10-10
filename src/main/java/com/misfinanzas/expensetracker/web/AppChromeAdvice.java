@@ -1,6 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,11 +20,11 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class AppChromeAdvice {
 
     private final Environment environment;
-    private final ObjectProvider<ReceiptExtractor> receiptExtractor;
+    private final ObjectProvider<ReceiptExtractionService> receiptExtractor;
     private final ObjectProvider<TonePreferenceResolver> toneResolver;
     private final String repoUrl;
 
-    public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractor> receiptExtractor,
+    public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractionService> receiptExtractor,
                            ObjectProvider<TonePreferenceResolver> toneResolver, @Value("${app.repo-url:}") String repoUrl) {
         this.environment = environment;
         this.receiptExtractor = receiptExtractor;
@@ -57,7 +57,7 @@ public class AppChromeAdvice {
 
     @ModelAttribute("scanEnabled")
     public boolean scanEnabled() {
-        ReceiptExtractor extractor = receiptExtractor.getIfAvailable();
+        ReceiptExtractionService extractor = receiptExtractor.getIfAvailable();
         return extractor == null || !extractor.isDisabled();
     }
 }
