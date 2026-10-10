@@ -387,11 +387,16 @@ class PortableSchemaPostgresIT {
                 .hasMessageContaining("ck_account_audit_action");
     }
 
+    // One violation per test: PostgreSQL aborts the test transaction after the first error.
     @Test
-    void anAuditActorAndTargetMustBeExistingUsers() {
+    void anAuditActorMustBeAnExistingUser() {
         assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, 987654321L, userId, "USER_DISABLED"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_account_audit_actor");
+    }
+
+    @Test
+    void anAuditTargetMustBeAnExistingUser() {
         assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, 987654321L, "USER_DISABLED"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_account_audit_target");
