@@ -27,7 +27,10 @@ class PostgresBackupRestoreIT {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+            new PostgreSQLContainer<>(DockerImageName.parse(
+                    // The image deploy/prod/compose.yml runs, so the tools tested are the production ones.
+                    "postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea")
+                    .asCompatibleSubstituteFor("postgres"));
 
     private static void exec(String command) throws Exception {
         ExecResult result = POSTGRES.execInContainer("sh", "-c", command);

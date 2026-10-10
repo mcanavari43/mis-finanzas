@@ -6,7 +6,7 @@
 #
 #   bash deploy/nginx/check.sh
 #
-# Uses a local nginx when there is one, otherwise the nginx Docker image.
+# Needs Docker: nginx runs from a pinned image (tag and digest).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,6 +44,8 @@ done
 check "the proxy overwrites X-Forwarded-For" has "$WORK/block.conf" 'proxy_set_header X-Forwarded-For   $remote_addr;'
 check "the general rate-limit zone is used" has "$WORK/block.conf" 'zone=finanzas_personal'
 check "the sign-in rate-limit zone is used" has "$WORK/block.conf" 'zone=finanzas_auth'
+check "rejected requests are logged at warn level" has "$WORK/block.conf" 'limit_req_log_level warn;'
+check "the access-log note covers rate-limit rejections" has "$HERE/finanzas-logging.conf" 'limit_req'
 check "the app is only reached on loopback port 9201" bash -c   "[[ \$(grep -c 'proxy_pass' '$WORK/block.conf') == \$(grep -c 'proxy_pass http://127.0.0.1:9201;' '$WORK/block.conf') ]]"
 
 # ---------- nginx -t on the assembled configuration ----------
@@ -71,14 +73,9 @@ http {
 }
 NGINX
 
-if command -v nginx >/dev/null 2>&1; then
-  # Local nginx: point the /work placeholder at the real temp directory.
-  real="$(cd "$WORK" && { pwd -W 2>/dev/null || pwd; })"
-  sed -i "s#/work/#$real/#g" "$WORK/nginx.conf" "$WORK/block.test.conf"
-  check "nginx -t accepts the assembled configuration" nginx -p "$real" -c "$real/nginx.conf" -t
-else
-  check "nginx -t accepts the assembled configuration (Docker)" \
-    docker run --rm -v "$WORK:/work" nginx:stable-alpine nginx -p /work -c /work/nginx.conf -t
-fi
+# One deterministic path everywhere (CI and a workstation): the pinned nginx image, run as in the
+# VPS layout. Docker is required; the version and digest are bumped on purpose.
+readonly NGINX_IMAGE="nginx:1.30.5-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94"
+check "nginx -t accepts the assembled configuration (Docker, pinned image)"   docker run --rm -v "$WORK:/work" "$NGINX_IMAGE" nginx -e /dev/stderr -p /work -c /work/nginx.conf -t
 
 ((fail == 0))
