@@ -164,4 +164,59 @@ class AccountTokenRepositoryTest {
 
         assertThat(tokens.revokeInvitation(reset.getId(), NOW)).isZero();
     }
+
+    @Test
+    void pendingTokensAreTheUnusedUnrevokedUnexpiredOnesOfThePurposeNewestFirst() {
+        AccountToken older = tokens.save(AccountToken.invitation("1".repeat(64), admin, "older", NOW.minusSeconds(300),
+                NOW.plusSeconds(3600)));
+        AccountToken newer = tokens.save(AccountToken.invitation("2".repeat(64), admin, "newer", NOW.minusSeconds(60),
+                NOW.plusSeconds(3600)));
+        AccountToken revoked = invitation("3".repeat(64), NOW.plusSeconds(3600));
+        invitation("4".repeat(64), NOW.plusSeconds(3600));
+        invitation("5".repeat(64), NOW.minusSeconds(1));
+        long target = Owners.create(users, "ben@example.com");
+        tokens.save(AccountToken.passwordReset("6".repeat(64), target, admin, NOW.minusSeconds(60),
+                NOW.plusSeconds(3600)));
+        tokens.revokeInvitation(revoked.getId(), NOW);
+        tokens.redeem("4".repeat(64), TokenPurpose.INVITATION, NOW);
+
+        assertThat(tokens.findPending(TokenPurpose.INVITATION, NOW)).extracting(AccountToken::getId)
+                .containsExactly(newer.getId(), older.getId());
+        assertThat(tokens.findPending(TokenPurpose.PASSWORD_RESET, NOW)).extracting(AccountToken::getUserId)
+                .containsExactly(target);
+    }
+
+    @Test
+    void revokingPendingResetsAffectsOnlyThatUsersPendingResets() {
+        long ben = Owners.create(users, "ben@example.com");
+        long eva = Owners.create(users, "eva@example.com");
+        tokens.save(AccountToken.passwordReset("1".repeat(64), ben, admin, NOW.minusSeconds(60), NOW.plusSeconds(3600)));
+        tokens.save(AccountToken.passwordReset("2".repeat(64), ben, admin, NOW.minusSeconds(30), NOW.plusSeconds(3600)));
+        tokens.save(AccountToken.passwordReset("3".repeat(64), eva, admin, NOW.minusSeconds(30), NOW.plusSeconds(3600)));
+        tokens.save(AccountToken.passwordReset("4".repeat(64), ben, admin, NOW.minusSeconds(90), NOW.plusSeconds(3600)));
+        tokens.redeem("4".repeat(64), TokenPurpose.PASSWORD_RESET, NOW);
+        invitation("5".repeat(64), NOW.plusSeconds(3600));
+
+        assertThat(tokens.revokePendingResets(ben, NOW)).isEqualTo(2);
+        assertThat(tokens.revokePendingResets(ben, NOW)).isZero();
+
+        assertThat(tokens.isRedeemable("1".repeat(64), TokenPurpose.PASSWORD_RESET, NOW)).isFalse();
+        assertThat(tokens.isRedeemable("2".repeat(64), TokenPurpose.PASSWORD_RESET, NOW)).isFalse();
+        assertThat(tokens.isRedeemable("3".repeat(64), TokenPurpose.PASSWORD_RESET, NOW)).isTrue();
+        assertThat(tokens.isRedeemable("5".repeat(64), TokenPurpose.INVITATION, NOW)).isTrue();
+    }
+
+    @Test
+    void revokingAResetByIdAppliesOnlyToPendingResets() {
+        long ben = Owners.create(users, "ben@example.com");
+        AccountToken reset = tokens.save(
+                AccountToken.passwordReset(HASH, ben, admin, NOW.minusSeconds(60), NOW.plusSeconds(3600)));
+        AccountToken invitation = invitation("7".repeat(64), NOW.plusSeconds(3600));
+
+        assertThat(tokens.revokePasswordReset(invitation.getId(), NOW)).isZero();
+        assertThat(tokens.revokePasswordReset(reset.getId(), NOW)).isEqualTo(1);
+        assertThat(tokens.revokePasswordReset(reset.getId(), NOW)).isZero();
+        assertThat(tokens.revokePasswordReset(987654L, NOW)).isZero();
+        assertThat(tokens.isRedeemable(HASH, TokenPurpose.PASSWORD_RESET, NOW)).isFalse();
+    }
 }

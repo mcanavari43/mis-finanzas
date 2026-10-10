@@ -1,5 +1,7 @@
 package com.misfinanzas.expensetracker.config;
 
+import com.misfinanzas.expensetracker.admin.AdminAccountService;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
@@ -8,6 +10,7 @@ import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
 import com.misfinanzas.expensetracker.security.SecretCipher;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
@@ -20,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -90,12 +95,16 @@ public class ServiceConfig {
         return new TokenCodec();
     }
 
-    /** Invitations live {@code app.tokens.invitation-ttl} (7 days by default). No accounts are issued in the demo. */
+    /**
+     * Invitations live {@code app.tokens.invitation-ttl} (7 days by default) and password-reset links
+     * {@code app.tokens.reset-ttl} (24 hours). No accounts are issued in the demo.
+     */
     @Bean
     @Profile("!demo")
     public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
-                                                   @Value("${app.tokens.invitation-ttl:7d}") Duration invitationTtl) {
-        return new AccountTokenService(repository, codec, clock, invitationTtl);
+                                                   @Value("${app.tokens.invitation-ttl:7d}") Duration invitationTtl,
+                                                   @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl) {
+        return new AccountTokenService(repository, codec, clock, invitationTtl, resetTtl);
     }
 
     @Bean
@@ -111,5 +120,23 @@ public class ServiceConfig {
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /**
+     * Account administration. Invitation and reset links are built from {@code app.public-base-url},
+     * never from the request, so a forged Host header cannot redirect them. There is no default: startup
+     * fails if it is missing, not an absolute URL, or plain http for anything but localhost (and under the
+     * prod profile it must be https). There is no admin panel in the demo profile.
+     */
+    @Bean
+    @Profile("!demo")
+    public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
+                                                   AccountAuditRepository audit, SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   Environment environment,
+                                                   @Value("${app.public-base-url:}") String publicBaseUrl) {
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl,
+                prod);
     }
 }

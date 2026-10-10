@@ -1,0 +1,68 @@
+package com.misfinanzas.expensetracker.admin;
+
+import com.misfinanzas.expensetracker.security.CurrentUserId;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+/**
+ * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
+ * that creates it and nowhere else: never in a redirect, a flash attribute or a URL, and never again
+ * from the list (the database holds only a hash). Absent in the demo profile.
+ */
+@Controller
+@Profile("!demo")
+@RequestMapping("/admin/invitations")
+public class AdminInvitationController {
+
+    static final int MAX_LABEL_LENGTH = 100;
+
+    private static final String INVITATIONS = "redirect:/admin/invitations";
+
+    private final AdminAccountService accounts;
+
+    public AdminInvitationController(AdminAccountService accounts) {
+        this.accounts = accounts;
+    }
+
+    @GetMapping
+    public String list(Model model) {
+        return page(model);
+    }
+
+    @PostMapping
+    public String create(@CurrentUserId long adminId, @RequestParam(name = "label", required = false) String label,
+                         Model model, HttpServletResponse response) {
+        if (label != null && label.strip().length() > MAX_LABEL_LENGTH) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("error", "admin.invitations.labelTooLong");
+            return page(model);
+        }
+        model.addAttribute("issued", accounts.issueInvitation(adminId, label));
+        return page(model);
+    }
+
+    @PostMapping("/revoke")
+    public String revoke(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
+        if (accounts.revokeInvitation(adminId, id)) {
+            redirect.addFlashAttribute("notice", "admin.invitations.revokedNotice");
+        } else {
+            redirect.addFlashAttribute("error", "admin.invitations.notPending");
+        }
+        return INVITATIONS;
+    }
+
+    private String page(Model model) {
+        model.addAttribute("invitations", accounts.pendingInvitations());
+        model.addAttribute("dateTime", AdminDates.FORMAT);
+        model.addAttribute("section", "invitations");
+        return "admin/invitations";
+    }
+}

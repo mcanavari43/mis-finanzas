@@ -47,6 +47,9 @@
                th:classappend="${#locale.language == 'it'} ? 'is-active'"
                th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
         </nav>
+        <!-- Administration: shown to admins only (the server answers 404 to everyone else). -->
+        <a class="button button-ghost" th:href="@{/admin}" th:unless="${demoMode}"
+           sec:authorize="hasRole('ADMIN')" th:text="#{admin.nav}">Administration</a>
         <a class="button button-ghost" th:href="@{/settings}" th:unless="${demoMode}"
            sec:authorize="isAuthenticated()" th:text="#{nav.settings}">Settings</a>
         <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->

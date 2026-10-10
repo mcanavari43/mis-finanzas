@@ -128,9 +128,17 @@ app:
   # it). Losing it makes the stored AI keys unrecoverable; financial data is
   # unaffected. See deploy/README.md, section 13.10.
   master-key: ${APP_MASTER_KEY:}
+  # The public address of this instance, used to build the invitation and password-reset links the
+  # admin panel hands out (never taken from the request's Host header). REQUIRED outside the demo
+  # profile, with no default: startup aborts without it. An absolute URL; https unless the host is
+  # localhost (a local run), and always https under the prod profile. The test configuration sets it.
+  # See deploy/README.md, section 13.11.
+  public-base-url: ${APP_PUBLIC_BASE_URL:}
   tokens:
     # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 7d, 48h).
     invitation-ttl: ${APP_INVITATION_TTL:7d}
+    # How long an admin-issued password-reset link stays valid.
+    reset-ttl: ${APP_RESET_TTL:24h}
   # First admin, created only while the users table is empty (ignored once any
   # account exists, and in the demo profile). Both must be set; the password
   # must meet the password policy (12-64 characters, not a common password).

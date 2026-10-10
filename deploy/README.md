@@ -888,6 +888,45 @@ casually, and keep it out of the backups of the data volume.
 
 The demo does not use it (it never stores a key).
 
+### 13.11 Public address for invitation and reset links (APP_PUBLIC_BASE_URL)
+
+The admin panel (`/admin`, visible to administrators only) creates invitation
+links (`/register?token=...`) and password-reset links (`/reset?token=...`).
+Those links are built from `APP_PUBLIC_BASE_URL`, **never from the request's
+Host header**, so a forged `Host` or `X-Forwarded-Host` cannot make the app hand
+out a link that points at another site.
+
+Set it in `deploy/prod/.env` to the address people really use, as an absolute
+URL with no trailing path, no query string and no credentials:
+
+```
+APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
+```
+
+- **There is no default, and the value is required.** Outside the demo
+  profile the app refuses to start without `APP_PUBLIC_BASE_URL` (the message
+  names the variable and this section). This includes this instance (default
+  profile): add the line to `deploy/prod/.env` **before** deploying any image
+  that includes the admin panel, or the container exits at startup.
+- It must be `https`. Plain `http` is accepted only for a loopback host
+  (`localhost`, `127.x.x.x`, `[::1]`), for a local run such as
+  `APP_PUBLIC_BASE_URL=http://localhost:9201` in a gitignored `.env`; and under
+  the `prod` profile even a loopback address must be `https`. A name that only
+  starts like localhost (`localhost.example.com`) is not loopback.
+- The app also refuses to start when the value is not an absolute http(s) URL
+  (credentials, a query string or a fragment are rejected too); the message
+  names `app.public-base-url` and never echoes the value.
+- A link is shown once, in the page that creates it: the database keeps only a
+  hash, so a lost link cannot be recovered, only revoked and replaced. Send it
+  over a private channel.
+- Lifetimes: invitations last 7 days (`APP_INVITATION_TTL`), reset links 24
+  hours (`APP_RESET_TTL`); both accept values such as `48h` or `7d`.
+- nginx access logs record the query string of `/register?token=...` and
+  `/reset?token=...`. Strip the query string for those two paths from the access
+  log format (S7 of the multi-user rollout ships the nginx notes).
+- The reset page itself arrives with the next slice; until then reset links can
+  be created and revoked but not redeemed.
+
 ## Notes
 
 - **Security posture.** Several measures limit what the public instance can

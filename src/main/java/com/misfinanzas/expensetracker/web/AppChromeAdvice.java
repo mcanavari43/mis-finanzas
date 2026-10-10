@@ -51,8 +51,13 @@ public class AppChromeAdvice {
     /** Path and query of this page, the return target of the tone selector. */
     @ModelAttribute("currentUrl")
     public String currentUrl(HttpServletRequest request) {
-        String query = request.getQueryString();
-        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
+        // After a forward the original request is in the forward attributes (the 404 for hidden pages is a forward).
+        Object forwardedUri = request.getAttribute("jakarta.servlet.forward.request_uri");
+        Object forwardedQuery = request.getAttribute("jakarta.servlet.forward.query_string");
+        String uri = forwardedUri instanceof String path ? path : request.getRequestURI();
+        String query = forwardedUri instanceof String ? (forwardedQuery instanceof String q ? q : null)
+                : request.getQueryString();
+        return query == null ? uri : uri + "?" + query;
     }
 
     @ModelAttribute("scanEnabled")

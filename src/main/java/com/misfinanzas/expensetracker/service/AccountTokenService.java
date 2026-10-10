@@ -8,10 +8,12 @@ import com.misfinanzas.expensetracker.security.TokenCodec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 /**
- * Issues, checks, redeems and revokes account tokens. The raw token is
- * returned once by {@link #issueInvitation} and never stored or logged; the
+ * Issues, checks, redeems and revokes account tokens (invitations and password
+ * resets). The raw token is returned once by {@link #issueInvitation} or
+ * {@link #issuePasswordReset} and never stored or logged; the
  * database only ever sees its SHA-256.
  *
  * <p>{@link #redeem} is a single conditional UPDATE (see
@@ -37,12 +39,15 @@ public class AccountTokenService {
     private final TokenCodec codec;
     private final Clock clock;
     private final Duration invitationTtl;
+    private final Duration resetTtl;
 
-    public AccountTokenService(AccountTokenRepository tokens, TokenCodec codec, Clock clock, Duration invitationTtl) {
+    public AccountTokenService(AccountTokenRepository tokens, TokenCodec codec, Clock clock, Duration invitationTtl,
+                               Duration resetTtl) {
         this.tokens = tokens;
         this.codec = codec;
         this.clock = clock;
         this.invitationTtl = invitationTtl;
+        this.resetTtl = resetTtl;
     }
 
     public IssuedToken issueInvitation(long createdBy, String label) {
@@ -56,6 +61,30 @@ public class AccountTokenService {
         AccountToken saved = tokens.save(
                 AccountToken.invitation(TokenCodec.hash(raw), createdBy, cleanLabel, now, expiresAt));
         return new IssuedToken(saved.getId(), raw, expiresAt);
+    }
+
+    /**
+     * Issues a password-reset link for one user. Who may be the target is the caller's decision; the
+     * database only checks that the user exists. Earlier pending links are NOT revoked here: pair this
+     * with {@link #revokePendingPasswordResets} in one transaction.
+     */
+    public IssuedToken issuePasswordReset(long createdBy, long targetUserId) {
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(resetTtl);
+        String raw = codec.newToken();
+        AccountToken saved = tokens.save(
+                AccountToken.passwordReset(TokenCodec.hash(raw), targetUserId, createdBy, now, expiresAt));
+        return new IssuedToken(saved.getId(), raw, expiresAt);
+    }
+
+    /** Invitations that could still be redeemed, newest first. */
+    public List<AccountToken> pendingInvitations() {
+        return tokens.findPending(TokenPurpose.INVITATION, clock.instant());
+    }
+
+    /** Password-reset links that could still be redeemed, newest first. */
+    public List<AccountToken> pendingPasswordResets() {
+        return tokens.findPending(TokenPurpose.PASSWORD_RESET, clock.instant());
     }
 
     /** Read-only validity check (for rendering a form); does not consume the token. */
@@ -78,6 +107,16 @@ public class AccountTokenService {
     /** Revokes a pending invitation; false when it was unknown, already used or already revoked. */
     public boolean revokeInvitation(long id) {
         return tokens.revokeInvitation(id, clock.instant()) == 1;
+    }
+
+    /** Revokes every pending reset link of the user; returns how many were revoked. */
+    public int revokePendingPasswordResets(long userId) {
+        return tokens.revokePendingResets(userId, clock.instant());
+    }
+
+    /** Revokes one pending reset link; false when it was unknown, already used or already revoked. */
+    public boolean revokePasswordReset(long id) {
+        return tokens.revokePasswordReset(id, clock.instant()) == 1;
     }
 
     private static boolean plausible(String rawToken) {
