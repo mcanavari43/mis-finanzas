@@ -276,4 +276,57 @@ class PasswordResetFlowIntegrationTest {
         assertThat(output.getAll()).doesNotContain(raw).doesNotContain(NEW).doesNotContain("short-pw-1")
                 .doesNotContain(OLD);
     }
+
+    private static final String NOTICE = "enlace emitido por el administrador";
+
+    @Test
+    void theResetUserSeesTheAdminNoticeOnTheDashboardAndSettingsAndNobodyElseDoes() throws Exception {
+        users.saveAndFlush(new User("ben@example.com", encoder.encode(OLD), UserRole.USER, Instant.now()));
+        mockMvc.perform(post("/reset").with(csrf()).param("token", resetLink()).param("password", NEW)
+                .param("confirmPassword", NEW)).andExpect(redirectedUrl("/login?reset"));
+
+        MockHttpSession anas = (MockHttpSession) mockMvc.perform(post("/login").with(csrf())
+                        .param("email", "ana@example.com").param("password", NEW))
+                .andExpect(redirectedUrl("/dashboard")).andReturn().getRequest().getSession(false);
+        mockMvc.perform(get("/dashboard").session(anas)).andExpect(status().isOk())
+                .andExpect(content().string(containsString(NOTICE)));
+        mockMvc.perform(get("/settings").session(anas)).andExpect(status().isOk())
+                .andExpect(content().string(containsString(NOTICE)));
+
+        MockHttpSession bens = login("ben@example.com", OLD);
+        mockMvc.perform(get("/dashboard").session(bens)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(NOTICE))));
+        mockMvc.perform(get("/settings").session(bens)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(NOTICE))));
+        mockMvc.perform(get("/dashboard").with(org.springframework.security.test.web.servlet.request
+                        .SecurityMockMvcRequestPostProcessors.user(
+                                com.misfinanzas.expensetracker.support.TestUsers.principal(admin))))
+                .andExpect(status().isOk()).andExpect(content().string(not(containsString(NOTICE))));
+    }
+
+    @Test
+    void theNoticeFadesOnceTheResetIsOlderThanTheWindow() throws Exception {
+        mockMvc.perform(post("/reset").with(csrf()).param("token", resetLink()).param("password", NEW)
+                .param("confirmPassword", NEW)).andExpect(redirectedUrl("/login?reset"));
+        MockHttpSession anas = (MockHttpSession) mockMvc.perform(post("/login").with(csrf())
+                        .param("email", "ana@example.com").param("password", NEW))
+                .andReturn().getRequest().getSession(false);
+
+        jdbc.update("UPDATE users SET password_reset_by_admin_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofDays(31))), ana);
+
+        mockMvc.perform(get("/dashboard").session(anas)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(NOTICE))));
+    }
+
+    @Test
+    void changingYourOwnPasswordNeverRaisesTheNotice() throws Exception {
+        MockHttpSession anas = login("ana@example.com", OLD);
+
+        mockMvc.perform(post("/settings/password").session(anas).with(csrf()).param("currentPassword", OLD)
+                .param("newPassword", NEW).param("confirmPassword", NEW)).andExpect(redirectedUrl("/settings"));
+
+        mockMvc.perform(get("/dashboard").session(anas)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(NOTICE))));
+    }
 }

@@ -14,6 +14,7 @@ import com.misfinanzas.expensetracker.security.SecretCipher;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
@@ -123,6 +124,16 @@ public class ServiceConfig {
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /**
+     * The "your password was reset with an admin link" notice stays visible for
+     * {@code app.password-reset-notice-days} days (30 by default) after the reset.
+     */
+    @Bean
+    public AdminResetNoticeService adminResetNoticeService(UserRepository users, Clock clock,
+                                                           @Value("${app.password-reset-notice-days:30}") int days) {
+        return new AdminResetNoticeService(users, clock, Duration.ofDays(days));
     }
 
     /** Changing one's own password; also the second half of a reset-link redemption. */

@@ -134,6 +134,9 @@ app:
   # localhost (a local run), and always https under the prod profile. The test configuration sets it.
   # See deploy/README.md, section 13.11.
   public-base-url: ${APP_PUBLIC_BASE_URL:}
+  # How many days the "your password was reset with a link the administrator issued" notice stays
+  # visible to the user after the reset. Not dismissable on purpose (see AdminResetNoticeService).
+  password-reset-notice-days: 30
   tokens:
     # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 7d, 48h).
     invitation-ttl: ${APP_INVITATION_TTL:7d}

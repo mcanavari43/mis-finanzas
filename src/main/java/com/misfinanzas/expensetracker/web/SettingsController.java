@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
@@ -41,10 +42,13 @@ public class SettingsController {
 
     private final AiSettingsService aiSettings;
     private final PasswordChangeService passwordChange;
+    private final AdminResetNoticeService resetNotice;
 
-    public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange) {
+    public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
+                              AdminResetNoticeService resetNotice) {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
+        this.resetNotice = resetNotice;
     }
 
     @GetMapping
@@ -58,6 +62,7 @@ public class SettingsController {
         if (!model.containsAttribute("passwordForm")) {
             model.addAttribute("passwordForm", new PasswordChangeForm());
         }
+        resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         model.addAttribute("providers", AiProvider.values());
         model.addAttribute("maskedKey", current.map(view -> MASK + view.keyHint()).orElse(null));
         return "settings";

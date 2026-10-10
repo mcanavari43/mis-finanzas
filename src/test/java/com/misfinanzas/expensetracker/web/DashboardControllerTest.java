@@ -42,6 +42,9 @@ class DashboardControllerTest {
     @MockBean
     private com.misfinanzas.expensetracker.service.InsightsService insightsService;
 
+    @MockBean
+    private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
+
     @Test
     void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
         YearMonth currentMonth = PinnedClockConfig.CURRENT_MONTH;
@@ -167,5 +170,27 @@ class DashboardControllerTest {
                 .isEqualByComparingTo("7.50");
         assertThat(DashboardController.balance(null, new BigDecimal("3.00"))).isEqualByComparingTo("-3.00");
         assertThat(DashboardController.balance(new BigDecimal("4.00"), null)).isEqualByComparingTo("4.00");
+    }
+
+    @Test
+    void dashboard_showsTheAdminResetNoticeWithItsDateToTheUserItBelongsTo() throws Exception {
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDate.of(2026, 10, 7)));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("adminResetNotice", LocalDate.of(2026, 10, 7)))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("enlace emitido por el administrador")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("7 oct 2026")));
+    }
+
+    @Test
+    void dashboard_showsNoNoticeToAUserWithoutAnAdminReset() throws Exception {
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDate.of(2026, 10, 7)));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeDoesNotExist("adminResetNotice"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("enlace emitido por el administrador"))));
     }
 }

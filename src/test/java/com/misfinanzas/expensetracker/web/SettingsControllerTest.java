@@ -58,6 +58,9 @@ class SettingsControllerTest {
     @MockBean
     private PasswordChangeService passwordChange;
 
+    @MockBean
+    private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
+
     @Test
     void settingsWithoutAKeyOffersBothProvidersAndNoHint() throws Exception {
         when(aiSettings.find(1L)).thenReturn(Optional.empty());
@@ -313,5 +316,19 @@ class SettingsControllerTest {
         form.setConfirmPassword(NEXT);
 
         assertThat(form.toString()).doesNotContain(CURRENT).doesNotContain(NEXT);
+    }
+
+    @Test
+    void settingsShowsTheAdminResetNoticeOnlyToTheUserItBelongsTo() throws Exception {
+        when(aiSettings.find(anyLong())).thenReturn(Optional.empty());
+        when(resetNotice.noticeFor(1L)).thenReturn(Optional.of(java.time.LocalDate.of(2026, 10, 7)));
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+                .andExpect(model().attribute("adminResetNotice", java.time.LocalDate.of(2026, 10, 7)))
+                .andExpect(content().string(containsString("enlace emitido por el administrador")))
+                .andExpect(content().string(containsString("7 oct 2026")));
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(2))))
+                .andExpect(model().attributeDoesNotExist("adminResetNotice"))
+                .andExpect(content().string(not(containsString("enlace emitido por el administrador"))));
     }
 }

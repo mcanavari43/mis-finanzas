@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.web;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,16 +44,19 @@ public class DashboardController {
     private final ToneCopy toneCopy;
     private final TonePreferenceResolver tonePreferenceResolver;
     private final Clock clock;
+    private final AdminResetNoticeService resetNotice;
 
     public DashboardController(TransactionService transactionService, ObjectMapper objectMapper,
                                InsightsService insightsService, ToneCopy toneCopy,
-                               TonePreferenceResolver tonePreferenceResolver, Clock clock) {
+                               TonePreferenceResolver tonePreferenceResolver, Clock clock,
+                               AdminResetNoticeService resetNotice) {
         this.transactionService = transactionService;
         this.objectMapper = objectMapper;
         this.insightsService = insightsService;
         this.toneCopy = toneCopy;
         this.tonePreferenceResolver = tonePreferenceResolver;
         this.clock = clock;
+        this.resetNotice = resetNotice;
     }
 
     // The bare domain has no page of its own: land on the dashboard.
@@ -92,6 +96,7 @@ public class DashboardController {
         model.addAttribute("breakdown", breakdown);
         model.addAttribute("breakdownJson", toJson(breakdown));
         model.addAttribute("insightSummary", insightSummary(userId, month, selectedCurrency, currencies, request, locale));
+        resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         return "dashboard";
     }
 

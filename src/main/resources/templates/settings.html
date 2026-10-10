@@ -9,6 +9,10 @@
 <main id="main" class="page page-narrow">
     <h1 class="page-title" th:text="#{settings.heading}">Settings</h1>
 
+    <th:block th:if="${adminResetNotice != null}">
+        <th:block th:replace="~{fragments/layout :: adminResetNotice(${adminResetNotice})}"></th:block>
+    </th:block>
+
     <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}}">Saved.</p>
 
     <form class="card form" th:action="@{/settings/ai}" method="post" th:object="${form}" novalidate
