@@ -353,6 +353,21 @@ class AdminControllerIT {
     }
 
     @Test
+    void theResponsesThatRenderARawLinkAreNeverCached() throws Exception {
+        for (org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request : java.util.List.of(
+                post("/admin/invitations").param("label", "x"),
+                post("/admin/users/reset").param("id", String.valueOf(ana)))) {
+            MvcResult result = mockMvc.perform(request.with(user(adminPrincipal)).with(csrf()))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
+                    .andExpect(header().string("Pragma", "no-cache"))
+                    .andExpect(header().string("Expires", "0"))
+                    .andReturn();
+            assertThat(LINK.matcher(result.getResponse().getContentAsString()).find()).isTrue();
+        }
+    }
+
+    @Test
     void theLinkUsesTheConfiguredBaseUrlWhateverTheHostHeaderSays() throws Exception {
         String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
                         .header("Host", "evil.example.com").header("X-Forwarded-Host", "evil.example.com")

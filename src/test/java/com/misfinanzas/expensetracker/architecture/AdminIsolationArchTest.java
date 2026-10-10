@@ -98,6 +98,25 @@ class AdminIsolationArchTest {
                 .check(classes);
     }
 
+    private static ArchRule noPersistenceInfrastructureFor(String packagePattern) {
+        return noClasses().that().resideInAPackage(packagePattern)
+                .should().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..", "org.springframework.jdbc..")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("javax.sql.DataSource")
+                .as("classes in " + packagePattern + " must reach the database only through the account repositories");
+    }
+
+    @Test
+    void adminCodeHasNoEntityManagerJdbcOrDataSourceToWriteItsOwnQueries() {
+        noPersistenceInfrastructureFor("..admin..").check(classes);
+    }
+
+    @Test
+    void thePersistenceRuleDoesDetectDirectDatabaseAccess() {
+        // SecurityConfig takes a DataSource, so the rule must fail for it.
+        assertThatThrownBy(() -> noPersistenceInfrastructureFor("..config..").check(classes))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("DataSource");
+    }
+
     @Test
     void theRuleDoesDetectFinancialDependencies() {
         // Proof that the rule can fail: the ledger controller does depend on the transaction service.

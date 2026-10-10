@@ -81,7 +81,8 @@ class AdminAccountLifecycleIT {
         users.save(new User(ANA, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
     }
 
-    private record Reply(int status, String location, String body, List<String> setCookies) {
+    private record Reply(int status, String location, String body, List<String> setCookies,
+                         Map<String, List<String>> headers) {
 
         Map<String, String> cookies() {
             Map<String, String> jar = new LinkedHashMap<>();
@@ -124,7 +125,7 @@ class AdminAccountLifecycleIT {
         }
         HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         return new Reply(response.statusCode(), response.headers().firstValue("Location").orElse(null),
-                response.body(), response.headers().allValues("Set-Cookie"));
+                response.body(), response.headers().allValues("Set-Cookie"), response.headers().map());
     }
 
     private Map<String, String> login(String email, boolean rememberMe) throws IOException, InterruptedException {
@@ -151,7 +152,7 @@ class AdminAccountLifecycleIT {
     void anonymousVisitorsAndNormalUsersAreToldThePanelDoesNotExist() throws Exception {
         Map<String, String> ana = login(ANA, false);
 
-        assertThat(get("/admin/users", Map.of()).status()).isEqualTo(404);
+        Reply anon = get("/admin/users", Map.of()); assertThat(anon.status()).as("loc=" + anon.location()).isEqualTo(404);
         assertThat(get("/admin/users", ana).status()).isEqualTo(404);
         assertThat(get("/admin/invitations", ana).status()).isEqualTo(404);
         assertThat(get("/dashboard", ana).body()).doesNotContain("/admin");
@@ -191,6 +192,69 @@ class AdminAccountLifecycleIT {
         assertThat(cookieOnly.location()).endsWith("/login");
         assertThat(get("/dashboard", boss).status()).isEqualTo(200);
         assertThat(jdbc.queryForList("SELECT action FROM account_audit", String.class)).containsExactly("USER_DISABLED");
+    }
+
+    private static final java.util.Set<String> VOLATILE_HEADERS = java.util.Set.of("date", "content-length",
+            "set-cookie", "connection", "keep-alive", "transfer-encoding");
+
+    private static Map<String, List<String>> comparableHeaders(Reply reply) {
+        Map<String, List<String>> kept = new java.util.TreeMap<>();
+        reply.headers().forEach((name, values) -> {
+            if (!VOLATILE_HEADERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+                kept.put(name.toLowerCase(java.util.Locale.ROOT), values);
+            }
+        });
+        return kept;
+    }
+
+    /** The page with everything that legitimately varies per request removed: CSRF tokens and the requested path. */
+    private static String comparableBody(Reply reply, String requestedPath) {
+        return reply.body()
+                .replaceAll("name=\"_csrf\"\\s+value=\"[^\"]*\"", "name=\"_csrf\" value=\"X\"")
+                .replace(requestedPath, "/REQUESTED")
+                .replace(java.net.URLEncoder.encode(requestedPath, StandardCharsets.UTF_8), "/REQUESTED");
+    }
+
+    @Test
+    void forASignedInNormalUserTheAdminAreaLooksExactlyLikeAnyUnknownPage() throws Exception {
+        Map<String, String> ana = login(ANA, false);
+        String unknown = "/definitely-not-a-route";
+        Reply missing = get(unknown, ana);
+        assertThat(missing.status()).isEqualTo(404);
+
+        for (String admin : List.of("/admin", "/admin/users", "/admin/invitations", "/admin/activity")) {
+            Reply hidden = get(admin, ana);
+
+            assertThat(hidden.status()).as(admin).isEqualTo(missing.status());
+            assertThat(comparableHeaders(hidden)).as("headers of %s", admin).isEqualTo(comparableHeaders(missing));
+            assertThat(comparableBody(hidden, admin)).as("body of %s", admin)
+                    .isEqualTo(comparableBody(missing, unknown));
+        }
+    }
+
+    @Test
+    void thePostsToTheAdminAreaAlsoLookLikeAnyUnknownPostForANormalUser() throws Exception {
+        Map<String, String> ana = login(ANA, false);
+        String csrf = get("/dashboard", ana).csrf();
+        String unknown = "/definitely-not-a-route";
+        Reply missing = post(unknown, ana, Map.of("_csrf", csrf));
+
+        for (String admin : List.of("/admin/users/disable", "/admin/invitations")) {
+            Reply hidden = post(admin, ana, Map.of("_csrf", csrf, "id", "1"));
+
+            assertThat(hidden.status()).as(admin).isEqualTo(missing.status());
+            assertThat(comparableHeaders(hidden)).as("headers of %s", admin).isEqualTo(comparableHeaders(missing));
+            assertThat(comparableBody(hidden, admin)).as("body of %s", admin)
+                    .isEqualTo(comparableBody(missing, unknown));
+        }
+    }
+
+    @Test
+    void theInternalNotFoundPathIsNotReachableOnItsOwn() throws Exception {
+        Reply direct = get("/__not-found__", Map.of());
+
+        assertThat(direct.status()).isEqualTo(302);
+        assertThat(direct.location()).endsWith("/login");
     }
 
     @Test
