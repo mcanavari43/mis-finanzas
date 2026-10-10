@@ -1,21 +1,30 @@
 package com.misfinanzas.expensetracker.config;
 
+import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.PasswordPolicy;
 import com.misfinanzas.expensetracker.security.SecretCipher;
+import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 
 /**
@@ -73,5 +82,34 @@ public class ServiceConfig {
     public AiSettingsService aiSettingsService(UserAiSettingsRepository repository, SecretCipher cipher,
                                                Clock clock) {
         return new AiSettingsService(repository, cipher, clock);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public TokenCodec tokenCodec() {
+        return new TokenCodec();
+    }
+
+    /** Invitations live {@code app.tokens.invitation-ttl} (7 days by default). No accounts are issued in the demo. */
+    @Bean
+    @Profile("!demo")
+    public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
+                                                   @Value("${app.tokens.invitation-ttl:7d}") Duration invitationTtl) {
+        return new AccountTokenService(repository, codec, clock, invitationTtl);
+    }
+
+    @Bean
+    @Profile("!demo")
+    public PasswordPolicy passwordPolicy() {
+        return PasswordPolicy.bundled();
+    }
+
+    /** Invitation-only sign-up. There is no registration in the demo profile. */
+    @Bean
+    @Profile("!demo")
+    public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
+                                                   PasswordEncoder encoder, PasswordPolicy policy,
+                                                   PlatformTransactionManager transactionManager, Clock clock) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
     }
 }

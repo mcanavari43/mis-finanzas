@@ -77,7 +77,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -289,5 +289,79 @@ class PortableSchemaPostgresIT {
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_ai_settings WHERE user_id = ?", Integer.class,
                 other)).isZero();
+    }
+
+    // ---------- V7 account_token on a real PostgreSQL ----------
+
+    private static final String ACCOUNT_TOKEN = "INSERT INTO account_token (purpose, token_hash, user_id, created_by,"
+            + " created_at, expires_at) VALUES (?, ?, ?, ?, now(), now())";
+
+    @Test
+    void anInvitationHasNoTargetUserAndAResetHasOne() {
+        jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", null, userId);
+        jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h2", userId, userId);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void anUnknownTokenPurposeIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "SIGNUP", "h1", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_purpose");
+    }
+
+    @Test
+    void anInvitationWithATargetUserIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", userId, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_target");
+    }
+
+    @Test
+    void aResetWithoutATargetUserIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h1", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_account_token_target");
+    }
+
+    @Test
+    void aTokenHashIsUnique() {
+        jdbc.update(ACCOUNT_TOKEN, "INVITATION", "same", null, userId);
+
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "same", null, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_account_token_hash");
+    }
+
+    @Test
+    void aTokenCreatorMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "INVITATION", "h1", null, 987654321L))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_token_creator");
+    }
+
+    @Test
+    void aTokenTargetMustBeAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_TOKEN, "PASSWORD_RESET", "h1", 987654321L, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_account_token_user");
+    }
+
+    @Test
+    void aMixedCaseEmailIsRejectedByTheLowercaseCheck() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO users (email, password_hash, role, enabled, created_at)
+                VALUES ('Mixed@Example.com', 'h', 'USER', TRUE, now())
+                """))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
+    }
+
+    @Test
+    void anEmailCannotBeUpdatedToMixedCase() {
+        assertThatThrownBy(() -> jdbc.update("UPDATE users SET email = upper(email) WHERE id = ?", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_users_email_lowercase");
     }
 }

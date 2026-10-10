@@ -1,0 +1,351 @@
+package com.misfinanzas.expensetracker.service;
+
+import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.TokenPurpose;
+import com.misfinanzas.expensetracker.domain.User;
+import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.support.Owners;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Registration against the real schema, with no surrounding test transaction, so the
+ * commit and the rollback the service performs are the real ones.
+ */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:RegistrationServiceTest;MODE=PostgreSQL;"
+        + "DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
+class RegistrationServiceTest {
+
+    private static final String PASSWORD = "correct-horse-battery";
+
+    @Autowired
+    private RegistrationService registration;
+
+    @Autowired
+    private AccountTokenRepository tokens;
+
+    @Autowired
+    private UserRepository users;
+
+    @org.springframework.boot.test.mock.mockito.SpyBean
+    private PasswordEncoder encoder;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private long admin;
+
+    @BeforeEach
+    void createAdmin() {
+        cleanUp();
+        admin = Owners.create(users, "admin@example.com");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM account_token");
+        jdbc.update("DELETE FROM users");
+    }
+
+    private String issue(Instant expiresAt) {
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.invitation(TokenCodec.hash(raw), admin, null, Instant.now().minusSeconds(60),
+                expiresAt));
+        return raw;
+    }
+
+    private String issue() {
+        return issue(Instant.now().plusSeconds(3600));
+    }
+
+    private boolean redeemable(String raw) {
+        return tokens.isRedeemable(TokenCodec.hash(raw), TokenPurpose.INVITATION, Instant.now());
+    }
+
+    private int userCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM users", Integer.class);
+    }
+
+    private RegistrationRejectedException rejection(Runnable action) {
+        try {
+            action.run();
+        } catch (RegistrationRejectedException e) {
+            return e;
+        }
+        throw new AssertionError("Expected the registration to be rejected");
+    }
+
+    @Test
+    void aValidInvitationCreatesAnEnabledUserAndConsumesTheToken() {
+        String raw = issue();
+
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        User created = users.findByEmail("ana@example.com").orElseThrow();
+        assertThat(created.getRole()).isEqualTo(UserRole.USER);
+        assertThat(created.isEnabled()).isTrue();
+        assertThat(encoder.matches(PASSWORD, created.getPasswordHash())).isTrue();
+        assertThat(created.getPasswordHash()).doesNotContain(PASSWORD);
+        assertThat(redeemable(raw)).isFalse();
+        assertThat(tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getUsedAt()).isNotNull();
+    }
+
+    @Test
+    void theEmailIsTrimmedAndLowerCased() {
+        registration.register(issue(), "  Ana.Lopez@Example.COM ", PASSWORD);
+
+        assertThat(users.findByEmail("ana.lopez@example.com")).isPresent();
+        assertThat(userCount()).isEqualTo(2);
+    }
+
+    @Test
+    void noRawTokenIsStoredAnywhere() {
+        String raw = issue();
+
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token WHERE token_hash = ?", Integer.class, raw))
+                .isZero();
+        assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class))
+                .allSatisfy(hash -> assertThat(hash).hasSize(64).isNotEqualTo(raw));
+        assertThat(jdbc.queryForList("SELECT email || password_hash FROM users", String.class))
+                .allSatisfy(row -> assertThat(row).doesNotContain(raw));
+    }
+
+    @Test
+    void aDuplicateEmailIsAFormErrorAndTheTokenStaysUsable() {
+        String raw = issue();
+        Owners.create(users, "ana@example.com");
+        int before = userCount();
+
+        RegistrationRejectedException rejected = rejection(() -> registration.register(raw, "ana@example.com", PASSWORD));
+
+        assertThat(rejected.getField()).isEqualTo("email");
+        assertThat(rejected.getMessageKey()).isEqualTo("register.email.taken");
+        assertThat(userCount()).isEqualTo(before);
+        assertThat(redeemable(raw)).isTrue();
+        // ... and the same link then works with a free address.
+        registration.register(raw, "ana2@example.com", PASSWORD);
+        assertThat(users.findByEmail("ana2@example.com")).isPresent();
+    }
+
+    @Test
+    void aDuplicateEmailIgnoresCaseAndSurroundingSpaces() {
+        String raw = issue();
+        Owners.create(users, "ana@example.com");
+
+        RegistrationRejectedException rejected =
+                rejection(() -> registration.register(raw, " ANA@Example.com ", PASSWORD));
+
+        assertThat(rejected.getMessageKey()).isEqualTo("register.email.taken");
+        assertThat(redeemable(raw)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "short-pw-1,register.password.tooShort",
+            "qwerty123456,register.password.common",
+            "ana@example.com,register.password.equalsEmail"
+    })
+    void aPasswordBreakingThePolicyIsRejectedAndTheTokenIsNotConsumed(String password, String expectedKey) {
+        String raw = issue();
+
+        RegistrationRejectedException rejected =
+                rejection(() -> registration.register(raw, "ana@example.com", password));
+
+        assertThat(rejected.getField()).isEqualTo("password");
+        assertThat(rejected.getMessageKey()).isEqualTo(expectedKey);
+        assertThat(users.findByEmail("ana@example.com")).isEmpty();
+        assertThat(redeemable(raw)).isTrue();
+    }
+
+    @Test
+    void aPasswordOverTheLengthOrByteLimitIsRejected() {
+        String raw = issue();
+
+        assertThat(rejection(() -> registration.register(raw, "ana@example.com", "a1".repeat(33))).getMessageKey())
+                .isEqualTo("register.password.tooLong");
+        // 40 characters but 80 UTF-8 bytes.
+        assertThat(rejection(() -> registration.register(raw, "ana@example.com", "é".repeat(40))).getMessageKey())
+                .isEqualTo("register.password.tooLong");
+        assertThat(redeemable(raw)).isTrue();
+        assertThat(users.findByEmail("ana@example.com")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"not-an-email", "two@@example.com", "no spaces@example.com", "ana@", "@example.com", "''"})
+    void aMalformedEmailIsRejectedAndTheTokenIsNotConsumed(String email) {
+        String raw = issue();
+
+        RegistrationRejectedException rejected = rejection(() -> registration.register(raw, email, PASSWORD));
+
+        assertThat(rejected.getField()).isEqualTo("email");
+        assertThat(rejected.getMessageKey()).isEqualTo("register.email.invalid");
+        assertThat(redeemable(raw)).isTrue();
+        assertThat(userCount()).isEqualTo(1);
+    }
+
+    @Test
+    void anOverlongEmailIsRejected() {
+        String raw = issue();
+
+        assertThat(rejection(() -> registration.register(raw, "a".repeat(250) + "@example.com", PASSWORD))
+                .getMessageKey()).isEqualTo("register.email.invalid");
+        assertThat(redeemable(raw)).isTrue();
+    }
+
+    @Test
+    void aMissingEmailOrPasswordIsRejected() {
+        String raw = issue();
+
+        assertThat(rejection(() -> registration.register(raw, null, PASSWORD)).getMessageKey())
+                .isEqualTo("register.email.invalid");
+        assertThat(rejection(() -> registration.register(raw, "ana@example.com", null)).getField())
+                .isEqualTo("password");
+        assertThat(redeemable(raw)).isTrue();
+    }
+
+    @Test
+    void anExpiredTokenIsRefusedAndNoUserIsCreated() {
+        String raw = issue(Instant.now().minusSeconds(1));
+
+        RegistrationRejectedException rejected = rejection(() -> registration.register(raw, "ana@example.com", PASSWORD));
+
+        assertThat(rejected.getField()).isEqualTo("token");
+        assertThat(rejected.getMessageKey()).isEqualTo("register.token.invalid");
+        assertThat(userCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aRevokedTokenIsRefusedAndNoUserIsCreated() {
+        String raw = issue();
+        long id = tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId();
+        tokens.revokeInvitation(id, Instant.now());
+
+        assertThat(rejection(() -> registration.register(raw, "ana@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(userCount()).isEqualTo(1);
+    }
+
+    @Test
+    void anUnknownOrMissingTokenIsRefusedAndNoUserIsCreated() {
+        assertThat(rejection(() -> registration.register("no-such-token", "ana@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(rejection(() -> registration.register(null, "ana@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(rejection(() -> registration.register("", "ana@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(userCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aPasswordResetTokenCannotRegisterAnAccount() {
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.passwordReset(TokenCodec.hash(raw), admin, admin, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600)));
+
+        assertThat(rejection(() -> registration.register(raw, "ana@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(userCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aUsedTokenCannotRegisterASecondAccount() {
+        String raw = issue();
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        assertThat(rejection(() -> registration.register(raw, "ben@example.com", PASSWORD)).getField())
+                .isEqualTo("token");
+        assertThat(users.findByEmail("ben@example.com")).isEmpty();
+    }
+
+    @Test
+    void simultaneousRegistrationsWithOneTokenCreateExactlyOneUser() throws Exception {
+        String raw = issue();
+        int racers = 6;
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(racers);
+        try {
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (int i = 0; i < racers; i++) {
+                String email = "racer" + i + "@example.com";
+                results.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        registration.register(raw, email, PASSWORD);
+                        return true;
+                    } catch (RegistrationRejectedException e) {
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            int succeeded = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get(60, TimeUnit.SECONDS)) {
+                    succeeded++;
+                }
+            }
+            assertThat(succeeded).isEqualTo(1);
+            assertThat(userCount()).isEqualTo(2);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void rejectionsNeverCarryThePasswordOrTheToken() {
+        String raw = issue();
+        RegistrationRejectedException rejected =
+                rejection(() -> registration.register(raw, "ana@example.com", "short-pw-1"));
+
+        assertThat(rejected.getMessage()).doesNotContain("short-pw-1").doesNotContain(raw);
+        assertThatCode(rejected::toString).doesNotThrowAnyException();
+        assertThatThrownBy(() -> registration.register("bad", "ana@example.com", PASSWORD))
+                .hasMessageNotContaining(PASSWORD).hasMessageNotContaining("bad");
+    }
+
+    @Test
+    void aRequestWithoutAValidTokenNeverRunsBCrypt() {
+        String expired = issue(Instant.now().minusSeconds(1));
+        String revoked = issue();
+        tokens.revokeInvitation(tokens.findByTokenHash(TokenCodec.hash(revoked)).orElseThrow().getId(), Instant.now());
+
+        for (String raw : new String[] {"no-such-token", null, "", expired, revoked}) {
+            assertThat(rejection(() -> registration.register(raw, "ana@example.com", PASSWORD)).getField())
+                    .isEqualTo("token");
+        }
+
+        org.mockito.Mockito.verify(encoder, org.mockito.Mockito.never()).encode(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void aValidTokenHashesThePasswordExactlyOnce() {
+        registration.register(issue(), "ana@example.com", PASSWORD);
+
+        org.mockito.Mockito.verify(encoder, org.mockito.Mockito.times(1)).encode(PASSWORD);
+    }
+}
