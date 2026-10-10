@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Checks the production nginx files in this directory: assembles them into a
-# throwaway nginx.conf the way the VPS does (the two conf.d files in the http
-# context, the BEGIN/END block inside a server block), runs `nginx -t` on it
-# and asserts the properties that matter for the multi-user instance (and
-# that neither vhost adds the security headers the app already sends).
+# Checks the production and staging nginx files in this directory: assembles
+# them into a throwaway nginx.conf the way the VPS does (the conf.d files in the
+# http context, the prod BEGIN/END block inside a server block, the staging
+# server file as is), runs `nginx -t` on it and asserts the properties that
+# matter for the multi-user instances (and that no vhost adds the security
+# headers the app already sends).
 #
 #   bash deploy/nginx/check.sh
 #
@@ -12,6 +13,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONF="$HERE/finanzas.omnigestion.app.conf"
+STAGING_CONF="$HERE/staging.finanzas.omnigestion.app.conf"
+STAGING_ZONES="$HERE/finanzas-staging-ratelimit.conf"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -42,7 +45,7 @@ check "the query-free format never logs the query string"   lacks "$WORK/log_for
 # would see each one twice. Checked in both vhost files, comment lines ignored.
 DEMO_CONF="$HERE/demo.finanzas.omnigestion.app.conf"
 for header in Strict-Transport-Security X-Content-Type-Options Referrer-Policy X-Frame-Options Content-Security-Policy; do
-  for file in "$WORK/block.conf" "$DEMO_CONF"; do
+  for file in "$WORK/block.conf" "$DEMO_CONF" "$STAGING_CONF"; do
     check "nginx does not add $header ($(basename "$file"))" lacks "$file" "^[[:space:]]*add_header[[:space:]]+${header}[[:space:]]"
   done
 done
@@ -55,11 +58,31 @@ check "the sign-in rate-limit zone is used" has "$WORK/block.conf" 'zone=finanza
 check "rejected requests are logged at warn level" has "$WORK/block.conf" 'limit_req_log_level warn;'
 check "the access-log note covers rate-limit rejections" has "$HERE/finanzas-logging.conf" 'limit_req'
 check "the app is only reached on loopback port 9201" bash -c   "[[ \$(grep -c 'proxy_pass' '$WORK/block.conf') == \$(grep -c 'proxy_pass http://127.0.0.1:9201;' '$WORK/block.conf') ]]"
+check "X-Robots-Tag noindex is set at server level (prod)" grep -Eq '^    add_header X-Robots-Tag "noindex, nofollow" always;' "$WORK/block.conf"
+# An add_header inside a location drops every server-level one there (Permissions-Policy, X-Robots-Tag).
+check "no add_header inside a location (prod)" lacks "$WORK/block.conf" '^[[:space:]]{8,}add_header'
+
+# ---------- staging: a complete port-80 server file (certbot adds TLS on the VPS) ----------
+check "staging: no basic auth" lacks "$STAGING_CONF" 'auth_basic|htpasswd'
+check "staging: the access log uses the query-free format" has "$STAGING_CONF" 'access_log /var/log/nginx/finanzas-staging.access.log finanzas_noquery;'
+check "staging: answers only for its own host name" bash -c "[[ \$(grep -c 'server_name' '$STAGING_CONF') == 1 ]] && grep -q 'server_name staging.finanzas.omnigestion.app;' '$STAGING_CONF'"
+check "staging: Permissions-Policy is set at server level" grep -Eq "^    add_header Permissions-Policy .* always;" "$STAGING_CONF"
+check "staging: X-Robots-Tag noindex is set at server level" grep -Eq '^    add_header X-Robots-Tag "noindex, nofollow" always;' "$STAGING_CONF"
+check "staging: no add_header inside a location" lacks "$STAGING_CONF" '^[[:space:]]{8,}add_header'
+# shellcheck disable=SC2016  # nginx variables, not shell expansions
+check "staging: the proxy overwrites X-Forwarded-For" has "$STAGING_CONF" 'proxy_set_header X-Forwarded-For   $remote_addr;'
+check "staging: rejected requests are logged at warn level" has "$STAGING_CONF" 'limit_req_log_level warn;'
+check "staging: uses its own general rate-limit zone" has "$STAGING_CONF" 'zone=finanzas_staging '
+check "staging: uses its own sign-in rate-limit zone" has "$STAGING_CONF" 'zone=finanzas_staging_auth '
+check "staging: never uses a production zone" lacks "$STAGING_CONF" 'zone=finanzas_(personal|auth)[ ;]'
+check "staging: both zones are defined in its conf.d file" bash -c "grep -q 'zone=finanzas_staging:' '$STAGING_ZONES' && grep -q 'zone=finanzas_staging_auth:' '$STAGING_ZONES'"
+check "staging: the app is only reached on loopback port 9204" bash -c   "[[ \$(grep -c 'proxy_pass' '$STAGING_CONF') -ge 1 && \$(grep -c 'proxy_pass' '$STAGING_CONF') == \$(grep -c 'proxy_pass http://127.0.0.1:9204;' '$STAGING_CONF') ]]"
 
 # ---------- nginx -t on the assembled configuration ----------
 mkdir -p "$WORK/logs" "$WORK/temp"
 sed "s#/var/log/nginx/#/work/logs/#g" "$WORK/block.conf" >"$WORK/block.test.conf"
-cp "$HERE/finanzas-personal-ratelimit.conf" "$HERE/finanzas-logging.conf" "$WORK/"
+sed "s#/var/log/nginx/#/work/logs/#g" "$STAGING_CONF" >"$WORK/staging.test.conf"
+cp "$HERE/finanzas-personal-ratelimit.conf" "$HERE/finanzas-logging.conf" "$STAGING_ZONES" "$WORK/"
 cat >"$WORK/nginx.conf" <<NGINX
 worker_processes 1;
 error_log /work/logs/error.log;
@@ -68,6 +91,7 @@ events { worker_connections 16; }
 http {
     include /work/finanzas-personal-ratelimit.conf;
     include /work/finanzas-logging.conf;
+    include /work/finanzas-staging-ratelimit.conf;
     client_body_temp_path /work/temp/body;
     proxy_temp_path /work/temp/proxy;
     fastcgi_temp_path /work/temp/fcgi;
@@ -78,6 +102,7 @@ http {
         server_name finanzas.omnigestion.app;
         include /work/block.test.conf;
     }
+    include /work/staging.test.conf;
 }
 NGINX
 
