@@ -149,6 +149,19 @@ check "  ... never writes the token to the log" bash -c "! grep -q '$TOKEN_LINE'
 check "  ... logs the run" grep -q "SUCCESS: dev is healthy on $GOOD_SHA" "$CASE/log/deploy.log"
 check "  ... health-checks the dev port 9200" grep -qx "http://127.0.0.1:9200/actuator/health" "$CASE/stub/curl.urls"
 
+# GitHub now mints GITHUB_TOKEN as a ghs_-prefixed JWT (~520 chars, two dots).
+new_case
+JWT_TOKEN="ghs_$(printf 'a%.0s' {1..300}).$(printf 'b%.0s' {1..150}).$(printf 'c%.0s' {1..60})"
+run_deploy "deploy dev $GOOD_SHA" "$USER_LINE"$'\n'"$JWT_TOKEN"$'\n'
+check "accepts a long JWT-format token" rc_is 0
+check "  ... logs in with that token" grep -qx "$JWT_TOKEN" "$CASE/stub/login.stdin"
+
+new_case
+HUGE_TOKEN="ghs_$(printf 'a%.0s' {1..4100})"
+run_deploy "deploy dev $GOOD_SHA" "$USER_LINE"$'\n'"$HUGE_TOKEN"$'\n'
+check "rejects a token longer than 4096 characters" rc_is 2
+check "  ... without calling docker" no_docker_calls
+
 # ---------- prod: the personal instance ----------
 new_case
 with_prod_compose
