@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -67,6 +68,7 @@ class RegistrationControllerTest {
     @BeforeEach
     void validTokenByDefault() {
         when(tokens.isRedeemable(TOKEN, TokenPurpose.INVITATION)).thenReturn(true);
+        when(limiter.tryAcquire(anyString(), anyInt(), any())).thenReturn(true);
     }
 
     @Test
@@ -181,17 +183,81 @@ class RegistrationControllerTest {
         assertThat(form.toString()).doesNotContain(PASSWORD).doesNotContain(TOKEN);
     }
 
-    @Test
-    void everyAttemptIsCountedPerAddress() throws Exception {
-        mockMvc.perform(get("/register").param("token", TOKEN).with(request -> {
-            request.setRemoteAddr("203.0.113.9");
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor from(String address) {
+        return request -> {
+            request.setRemoteAddr(address);
             return request;
-        })).andExpect(status().isOk());
+        };
+    }
+
+    private void postWith(String token, String email, String password, String confirm) throws Exception {
+        mockMvc.perform(post("/register").with(from("203.0.113.9")).param("token", token).param("email", email)
+                .param("password", password).param("confirmPassword", confirm));
+    }
+
+    @Test
+    void aValidLinkIsCheckedAgainstTheBlockButNeverCounted() throws Exception {
+        mockMvc.perform(get("/register").param("token", TOKEN).with(from("203.0.113.9")))
+                .andExpect(status().isOk());
 
         verify(limiter).isBlocked("register:203.0.113.9", RegistrationController.ATTEMPT_LIMIT,
                 RegistrationController.WINDOW);
-        verify(limiter).record("register:203.0.113.9", RegistrationController.WINDOW);
+        verify(limiter, never()).tryAcquire(anyString(), anyInt(), any());
+        verify(limiter, never()).record(anyString(), any());
         assertThat(RegistrationController.WINDOW).isEqualTo(Duration.ofMinutes(15));
+    }
+
+    @Test
+    void aSuccessfulRegistrationIsNotCounted() throws Exception {
+        postWith(TOKEN, "ana@example.com", PASSWORD, PASSWORD);
+
+        verify(limiter, never()).tryAcquire(anyString(), anyInt(), any());
+    }
+
+    @Test
+    void anInvalidLinkCountsAsOneFailedAttemptPerAddress() throws Exception {
+        mockMvc.perform(get("/register").param("token", "expired").with(from("203.0.113.9")))
+                .andExpect(status().isNotFound());
+
+        verify(limiter).tryAcquire("register:203.0.113.9", RegistrationController.ATTEMPT_LIMIT,
+                RegistrationController.WINDOW);
+    }
+
+    @Test
+    void aRejectedRegistrationCountsAsAFailedAttempt() throws Exception {
+        doThrow(new RegistrationRejectedException("email", "register.email.taken"))
+                .when(registration).register(anyString(), anyString(), anyString());
+
+        postWith(TOKEN, "ana@example.com", PASSWORD, PASSWORD);
+
+        verify(limiter).tryAcquire("register:203.0.113.9", RegistrationController.ATTEMPT_LIMIT,
+                RegistrationController.WINDOW);
+    }
+
+    @Test
+    void aBadTokenOnPostCountsAsAFailedAttempt() throws Exception {
+        doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
+                .when(registration).register(anyString(), anyString(), anyString());
+
+        postWith("used", "ana@example.com", PASSWORD, PASSWORD);
+
+        verify(limiter).tryAcquire(eq("register:203.0.113.9"), anyInt(), any());
+    }
+
+    @Test
+    void aTypoInThePasswordConfirmationIsNotCounted() throws Exception {
+        postWith(TOKEN, "ana@example.com", PASSWORD, PASSWORD + "x");
+
+        verify(limiter, never()).tryAcquire(anyString(), anyInt(), any());
+    }
+
+    @Test
+    void theFailureThatReachesTheLimitIsAnswered429() throws Exception {
+        when(limiter.tryAcquire(anyString(), anyInt(), any())).thenReturn(false);
+
+        mockMvc.perform(get("/register").param("token", "expired"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(view().name("register"));
     }
 
     @Test
@@ -209,7 +275,7 @@ class RegistrationControllerTest {
 
         verifyNoInteractions(registration);
         verify(tokens, never()).isRedeemable(anyString(), any());
-        verify(limiter, never()).record(anyString(), any());
+        verify(limiter, never()).tryAcquire(anyString(), anyInt(), any());
     }
 
     @Test

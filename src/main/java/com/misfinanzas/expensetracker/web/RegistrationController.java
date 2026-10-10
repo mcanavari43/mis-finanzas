@@ -26,7 +26,7 @@ import java.time.Duration;
  * once (the invitation link) and in a request body afterwards, never in a URL
  * this controller builds. Absent in the demo profile (the route answers 404).
  *
- * <p>Both verbs are throttled per remote address ({@value #ATTEMPT_LIMIT} per
+ * <p>Failed attempts on either verb are throttled per remote address ({@value #ATTEMPT_LIMIT} per
  * 15 minutes). Invalid, used, revoked, expired and unknown links are
  * indistinguishable. Neither the token nor a password is ever logged or echoed.
  */
@@ -53,11 +53,11 @@ public class RegistrationController {
     public String show(HttpServletRequest request, HttpServletResponse response, Model model) {
         // Read from the request, not bound to a handler argument: Spring logs argument values at TRACE.
         String token = request.getParameter("token");
-        if (throttled(request)) {
+        if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
         }
         if (!tokens.isRedeemable(token, TokenPurpose.INVITATION)) {
-            return page(Page.INVALID, response, model);
+            return failed(request, Page.INVALID, response, model);
         }
         RegistrationForm form = new RegistrationForm();
         form.setToken(token);
@@ -68,7 +68,7 @@ public class RegistrationController {
     @PostMapping
     public String register(@ModelAttribute("form") RegistrationForm form, BindingResult bindingResult,
                            HttpServletRequest request, HttpServletResponse response, Model model) {
-        if (throttled(request)) {
+        if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
         }
         String password = form.getPassword();
@@ -86,20 +86,32 @@ public class RegistrationController {
         } catch (RegistrationRejectedException e) {
             if ("token".equals(e.getField())) {
                 model.asMap().remove("form");
-                return page(Page.INVALID, response, model);
+                return failed(request, Page.INVALID, response, model);
             }
             bindingResult.rejectValue(e.getField(), e.getMessageKey());
-            return page(Page.FORM, response, model);
+            return failed(request, Page.FORM, response, model);
         }
     }
 
-    private boolean throttled(HttpServletRequest request) {
-        String key = "register:" + request.getRemoteAddr();
-        if (limiter.isBlocked(key, ATTEMPT_LIMIT, WINDOW)) {
-            return true;
+    private static String key(HttpServletRequest request) {
+        return "register:" + request.getRemoteAddr();
+    }
+
+    /** True when this address has used up its failed attempts; nothing is counted here. */
+    private boolean blocked(HttpServletRequest request) {
+        return limiter.isBlocked(key(request), ATTEMPT_LIMIT, WINDOW);
+    }
+
+    /**
+     * Counts one failed attempt (unusable link, rejected registration) atomically. Valid
+     * visits and successful registrations never count, so a real invitee is not locked out
+     * by refreshing the page. The attempt that reaches the limit is answered 429 as well.
+     */
+    private String failed(HttpServletRequest request, Page page, HttpServletResponse response, Model model) {
+        if (!limiter.tryAcquire(key(request), ATTEMPT_LIMIT, WINDOW)) {
+            return page(Page.THROTTLED, response, model);
         }
-        limiter.record(key, WINDOW);
-        return false;
+        return page(page, response, model);
     }
 
     private static String page(Page page, HttpServletResponse response, Model model) {

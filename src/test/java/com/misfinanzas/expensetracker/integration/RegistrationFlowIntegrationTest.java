@@ -251,4 +251,28 @@ class RegistrationFlowIntegrationTest {
 
         assertThat(output.getAll()).doesNotContain(raw);
     }
+
+    @Test
+    void visitingAValidLinkOverAndOverNeverGetsAnAddressThrottled() throws Exception {
+        String raw = invitation();
+
+        for (int i = 0; i < RegistrationAttempts.LIMIT + 5; i++) {
+            mockMvc.perform(get("/register").param("token", raw).with(from(ADDRESS))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void failedPolicyAttemptsCountTowardTheThrottle() throws Exception {
+        String raw = invitation();
+
+        for (int i = 0; i < RegistrationAttempts.LIMIT; i++) {
+            mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESS)).param("token", raw)
+                            .param("email", "ana@example.com").param("password", "qwerty123456")
+                            .param("confirmPassword", "qwerty123456"))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(get("/register").param("token", raw).with(from(ADDRESS)))
+                .andExpect(status().isTooManyRequests());
+    }
 }
