@@ -143,6 +143,23 @@ run_smoke prod "$PROD"
 check "an exposed actuator endpoint fails" rc_is 1
 
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"
+run_smoke prod "$PROD"
+check "an actuator endpoint answering 404 passes" reports "ok   internal actuator endpoints are not exposed"
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/actuator/env" 302 '' "location: $PROD/login"
+run_smoke prod "$PROD"
+check "an actuator endpoint redirecting an anonymous visitor to the app's /login passes" rc_is 0
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/actuator/env" 302 '' "location: /login"
+run_smoke prod "$PROD"
+check "  ... also with a relative Location" rc_is 0
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"
+route "$PROD/actuator/env" 302 '' "location: https://elsewhere.example.org/login"
+run_smoke prod "$PROD"
+check "an actuator endpoint redirecting anywhere else fails" rc_is 1
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"
 route "$PROD/login" 200 '<input type="password">' "${SECURITY_HEADERS[@]:1}"
 run_smoke prod "$PROD"
 check "a missing HSTS header fails" rc_is 1
