@@ -263,9 +263,10 @@ only the five `add_header` lines instead:
 ```bash
 V=/etc/nginx/sites-available/demo.finanzas.omnigestion.app
 H='^[[:space:]]*add_header[[:space:]]+(Strict-Transport-Security|X-Content-Type-Options|X-Frame-Options|Content-Security-Policy|Referrer-Policy)[[:space:]]'
-sudo cp -a "$V" /root/demo.finanzas.vhost.pre-single-owner.bak   # the rollback copy
+B=/root/demo.finanzas.vhost.pre-single-owner.bak
+sudo test -e "$B" || sudo cp -a "$V" "$B"                        # the rollback copy; a re-run keeps the original
 sudo grep -nE "$H" "$V"                                          # the lines that will go
-sudo sed -i.bak -E "/$H/d" "$V"                                  # also leaves $V.bak
+sudo sed -i -E "/$H/d" "$V"
 sudo grep -cE "$H" "$V"                                          # expect 0
 sudo grep -c 'listen 443 ssl' "$V"                               # certbot's listener is still there (expect 1 or more)
 sudo nginx -t && sudo systemctl reload nginx
@@ -280,7 +281,11 @@ done
 ```
 
 If `nginx -t` fails, nothing was reloaded: restore the copy and test again
-(`sudo cp -a /root/demo.finanzas.vhost.pre-single-owner.bak "$V" && sudo nginx -t`).
+(`sudo cp -a "$B" "$V" && sudo nginx -t`).
+
+nginx-generated responses (429 from `limit_req`, 413, 502/504 while the app is
+down) now carry only `Permissions-Policy`; they are static bodies without user
+data, so this is accepted.
 The personal instance gets the same change in 14.3.
 
 ## 9. Update (manual fallback)
@@ -894,6 +899,11 @@ rewrites from `X-Forwarded-For`. That is only safe because all three hold:
 - Tomcat honours the header only from `server.tomcat.remoteip.internal-proxies`:
   loopback and `172.16.0.0/12` (the Docker bridge, where nginx appears from).
   Tomcat's default would also trust `10/8` and `192.168/16`.
+- HSTS depends on the same rule: the app sends it only when Tomcat trusts
+  nginx's `X-Forwarded-Proto: https`. If nginx ever reaches the container from
+  outside these ranges (e.g. a custom Docker address pool), HSTS disappears
+  silently and redirects switch to http. The smoke check (14.5) catches it, so
+  run it after every deploy.
 
 Keep `FORWARD_HEADERS_STRATEGY` unset (native) for this instance; with
 `framework` every visitor would share nginx's address and the per-address cap
