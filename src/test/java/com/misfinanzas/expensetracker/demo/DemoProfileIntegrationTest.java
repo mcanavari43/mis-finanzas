@@ -249,6 +249,24 @@ class DemoProfileIntegrationTest {
     }
 
     @Test
+    void registrationDoesNotExistInTheDemoEvenWithAToken() throws Exception {
+        mockMvc.perform(get("/register").param("token", "anything")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/register").with(csrf()).param("token", "anything").param("email", "ana@example.com")
+                        .param("password", "correct-horse-battery").param("confirmPassword", "correct-horse-battery"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theDemoHasNoTokenOrRegistrationBeans() {
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.AccountTokenService.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.RegistrationService.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.web.RegistrationController.class)).isEmpty();
+    }
+
+    @Test
     void theDemoHasNoCipherBeanAndNeedsNoMasterKey() {
         assertThat(applicationContext.getBeanNamesForType(com.misfinanzas.expensetracker.security.SecretCipher.class))
                 .isEmpty();

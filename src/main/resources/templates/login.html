@@ -24,6 +24,7 @@
         Incorrect email or password.
     </p>
     <p class="notice" role="status" th:if="${param.logout}" th:text="#{login.loggedOut}">You have signed out.</p>
+    <p class="notice" role="status" th:if="${param.registered}" th:text="#{login.registered}">Account created.</p>
 
     <form class="card form" th:action="@{/login}" method="post">
         <div class="field">

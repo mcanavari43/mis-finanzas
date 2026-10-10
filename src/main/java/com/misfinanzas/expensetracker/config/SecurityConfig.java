@@ -55,7 +55,7 @@ public class SecurityConfig {
     static final Duration REMEMBER_ME_VALIDITY = Duration.ofDays(30);
 
     private static final String[] PUBLIC_PATHS = {
-            "/login", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
+            "/login", "/register", "/register/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
             "/actuator/health", "/actuator/health/**"
     };
 

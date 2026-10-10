@@ -1,0 +1,223 @@
+package com.misfinanzas.expensetracker.web;
+
+import com.misfinanzas.expensetracker.domain.TokenPurpose;
+import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.service.RegistrationRejectedException;
+import com.misfinanzas.expensetracker.service.RegistrationService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Duration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+/**
+ * The registration page in isolation (security filters off; the real chain, CSRF and the
+ * permitAll rule are exercised in {@code RegistrationFlowIntegrationTest}).
+ */
+@WebMvcTest(RegistrationController.class)
+@AutoConfigureMockMvc(addFilters = false)
+@ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
+class RegistrationControllerTest {
+
+    private static final String TOKEN = "T0kenT0kenT0kenT0kenT0kenT0kenT0kenT0kenT0k";
+    private static final String PASSWORD = "correct-horse-battery";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private RegistrationService registration;
+
+    @MockBean
+    private AccountTokenService tokens;
+
+    @MockBean
+    private RateLimiter limiter;
+
+    @BeforeEach
+    void validTokenByDefault() {
+        when(tokens.isRedeemable(TOKEN, TokenPurpose.INVITATION)).thenReturn(true);
+    }
+
+    @Test
+    void aValidLinkShowsTheFormWithTheTokenInAHiddenField() throws Exception {
+        mockMvc.perform(get("/register").param("token", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(view().name("register"))
+                .andExpect(content().string(containsString("name=\"email\"")))
+                .andExpect(content().string(containsString("name=\"password\"")))
+                .andExpect(content().string(containsString("name=\"confirmPassword\"")))
+                .andExpect(content().string(containsString("type=\"hidden\"")))
+                .andExpect(content().string(containsString(TOKEN)));
+    }
+
+    @Test
+    void theFormPostsToRegisterAndNeverPutsTheTokenInTheActionUrl() throws Exception {
+        mockMvc.perform(get("/register").param("token", TOKEN))
+                .andExpect(content().string(containsString("action=\"/register\"")))
+                .andExpect(content().string(not(containsString("/register?token"))));
+    }
+
+    @Test
+    void anInvalidLinkShowsTheLinkIsNotValidAndNoForm() throws Exception {
+        when(tokens.isRedeemable("expired", TokenPurpose.INVITATION)).thenReturn(false);
+
+        mockMvc.perform(get("/register").param("token", "expired"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("register"))
+                .andExpect(content().string(containsString("invitación no es válida")))
+                .andExpect(content().string(not(containsString("name=\"password\""))))
+                .andExpect(content().string(not(containsString("expired"))));
+    }
+
+    @Test
+    void aMissingTokenIsTheSameAsAnInvalidOne() throws Exception {
+        mockMvc.perform(get("/register"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(containsString("invitación no es válida")));
+    }
+
+    @Test
+    void aSuccessfulRegistrationRedirectsToLoginWithoutSigningIn() throws Exception {
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login?registered"));
+
+        verify(registration).register(TOKEN, "ana@example.com", PASSWORD);
+    }
+
+    @Test
+    void aDuplicateEmailIsAFormErrorAndTheFormKeepsTheEmailButNotThePassword() throws Exception {
+        doThrow(new RegistrationRejectedException("email", "register.email.taken"))
+                .when(registration).register(TOKEN, "ana@example.com", PASSWORD);
+
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isOk())
+                .andExpect(view().name("register"))
+                .andExpect(model().attributeHasFieldErrorCode("form", "email", "register.email.taken"))
+                .andExpect(content().string(containsString("ya est")))
+                .andExpect(content().string(containsString("value=\"ana@example.com\"")))
+                .andExpect(content().string(not(containsString(PASSWORD))))
+                .andExpect(content().string(containsString(TOKEN)));
+    }
+
+    @Test
+    void aPolicyViolationIsAFieldErrorOnThePassword() throws Exception {
+        doThrow(new RegistrationRejectedException("password", "register.password.tooShort"))
+                .when(registration).register(eq(TOKEN), anyString(), anyString());
+
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", "short-pw-1").param("confirmPassword", "short-pw-1"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("form", "password", "register.password.tooShort"))
+                .andExpect(content().string(not(containsString("short-pw-1"))));
+    }
+
+    @Test
+    void aMismatchedConfirmationIsRejectedWithoutCallingTheService() throws Exception {
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD + "x"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("form", "confirmPassword", "register.password.mismatch"))
+                .andExpect(content().string(not(containsString(PASSWORD))));
+
+        verifyNoInteractions(registration);
+    }
+
+    @Test
+    void anInvalidTokenOnPostShowsTheInvalidLinkPage() throws Exception {
+        doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
+                .when(registration).register(anyString(), anyString(), anyString());
+
+        mockMvc.perform(post("/register").param("token", "used-token").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("register"))
+                .andExpect(content().string(containsString("invitación no es válida")))
+                .andExpect(content().string(not(containsString("used-token"))))
+                .andExpect(content().string(not(containsString(PASSWORD))));
+    }
+
+    @Test
+    void theFormObjectNeverPrintsThePasswordOrTheToken() {
+        RegistrationForm form = new RegistrationForm();
+        form.setToken(TOKEN);
+        form.setEmail("ana@example.com");
+        form.setPassword(PASSWORD);
+        form.setConfirmPassword(PASSWORD);
+
+        assertThat(form.toString()).doesNotContain(PASSWORD).doesNotContain(TOKEN);
+    }
+
+    @Test
+    void everyAttemptIsCountedPerAddress() throws Exception {
+        mockMvc.perform(get("/register").param("token", TOKEN).with(request -> {
+            request.setRemoteAddr("203.0.113.9");
+            return request;
+        })).andExpect(status().isOk());
+
+        verify(limiter).isBlocked("register:203.0.113.9", RegistrationController.ATTEMPT_LIMIT,
+                RegistrationController.WINDOW);
+        verify(limiter).record("register:203.0.113.9", RegistrationController.WINDOW);
+        assertThat(RegistrationController.WINDOW).isEqualTo(Duration.ofMinutes(15));
+    }
+
+    @Test
+    void aBlockedAddressGets429OnBothVerbsAndNothingIsRedeemedOrChecked() throws Exception {
+        when(limiter.isBlocked(anyString(), eq(RegistrationController.ATTEMPT_LIMIT), any())).thenReturn(true);
+
+        mockMvc.perform(get("/register").param("token", TOKEN))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(view().name("register"))
+                .andExpect(content().string(containsString("Demasiados intentos")))
+                .andExpect(content().string(not(containsString(TOKEN))));
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isTooManyRequests());
+
+        verifyNoInteractions(registration);
+        verify(tokens, never()).isRedeemable(anyString(), any());
+        verify(limiter, never()).record(anyString(), any());
+    }
+
+    @Test
+    void theTokenNeverReachesTheLogs(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/register").param("token", TOKEN));
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                .param("password", PASSWORD).param("confirmPassword", PASSWORD));
+
+        assertThat(output.getAll()).doesNotContain(TOKEN).doesNotContain(PASSWORD);
+    }
+}
