@@ -903,12 +903,19 @@ URL with no trailing path, no query string and no credentials:
 APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 ```
 
-- The default is `http://localhost:8080`, which is only right for a local run.
-  **If you forget to set it on the VPS, every link the admin panel produces
-  points at localhost** and is useless to the person you send it to; check the
-  first invitation link after any deploy.
-- The app refuses to start when the value is present but is not an absolute
-  http(s) URL (the message names `app.public-base-url`).
+- **There is no default, and the value is required.** Outside the demo
+  profile the app refuses to start without `APP_PUBLIC_BASE_URL` (the message
+  names the variable and this section). This includes this instance (default
+  profile): add the line to `deploy/prod/.env` **before** deploying any image
+  that includes the admin panel, or the container exits at startup.
+- It must be `https`. Plain `http` is accepted only for a loopback host
+  (`localhost`, `127.x.x.x`, `[::1]`), for a local run such as
+  `APP_PUBLIC_BASE_URL=http://localhost:9201` in a gitignored `.env`; and under
+  the `prod` profile even a loopback address must be `https`. A name that only
+  starts like localhost (`localhost.example.com`) is not loopback.
+- The app also refuses to start when the value is not an absolute http(s) URL
+  (credentials, a query string or a fragment are rejected too); the message
+  names `app.public-base-url` and never echoes the value.
 - A link is shown once, in the page that creates it: the database keeps only a
   hash, so a lost link cannot be recovered, only revoked and replaced. Send it
   over a private channel.

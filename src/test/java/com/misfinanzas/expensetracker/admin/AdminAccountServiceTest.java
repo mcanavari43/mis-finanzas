@@ -83,7 +83,12 @@ class AdminAccountServiceTest {
     private Long actorId;
 
     private AdminAccountService serviceFor(String baseUrl) {
-        return new AdminAccountService(users, tokens, audit, revoker, transactionManager, Clock.systemUTC(), baseUrl);
+        return serviceFor(baseUrl, false);
+    }
+
+    private AdminAccountService serviceFor(String baseUrl, boolean requireHttps) {
+        return new AdminAccountService(users, tokens, audit, revoker, transactionManager, Clock.systemUTC(), baseUrl,
+                requireHttps);
     }
 
     /** An account that performs the admin actions without counting as an enabled admin (it is a plain user). */
@@ -583,7 +588,34 @@ class AdminAccountServiceTest {
     }
 
     @Test
-    void aNullBaseUrlFailsFast() {
-        assertThatCode(() -> serviceFor(null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("app.public-base-url");
+    void aMissingBaseUrlFailsFastAndSaysHowToSetIt() {
+        for (String missing : new String[] {null, "", "   "}) {
+            assertThatThrownBy(() -> serviceFor(missing)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("APP_PUBLIC_BASE_URL").hasMessageContaining("app.public-base-url")
+                    .hasMessageContaining("13.11");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://localhost:8080", "http://localhost", "http://127.0.0.1:9201", "http://127.1.2.3",
+            "http://[::1]:8080", "https://finanzas.example.org", "https://localhost:8443"})
+    void httpIsAcceptedOnlyForLoopbackAndHttpsAlways(String baseUrl) {
+        assertThatCode(() -> serviceFor(baseUrl)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://finanzas.example.org", "http://192.168.1.20:8080", "http://localhost.evil.com",
+            "http://127.0.0.1.evil.com", "http://10.0.0.5", "http://[2001:db8::1]"})
+    void plainHttpIsRejectedForAnyOtherHost(String baseUrl) {
+        assertThatThrownBy(() -> serviceFor(baseUrl)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://localhost:8080", "http://127.0.0.1:9201", "http://[::1]"})
+    void underTheProdProfileEvenLoopbackNeedsHttps(String baseUrl) {
+        assertThatThrownBy(() -> serviceFor(baseUrl, true)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https");
+        assertThatCode(() -> serviceFor("https://finanzas.example.org", true)).doesNotThrowAnyException();
     }
 }

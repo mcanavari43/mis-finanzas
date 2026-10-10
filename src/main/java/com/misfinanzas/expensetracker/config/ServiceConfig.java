@@ -23,6 +23,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -122,15 +124,19 @@ public class ServiceConfig {
 
     /**
      * Account administration. Invitation and reset links are built from {@code app.public-base-url},
-     * never from the request, so a forged Host header cannot redirect them; startup fails if it is not
-     * an absolute http(s) URL. There is no admin panel in the demo profile.
+     * never from the request, so a forged Host header cannot redirect them. There is no default: startup
+     * fails if it is missing, not an absolute URL, or plain http for anything but localhost (and under the
+     * prod profile it must be https). There is no admin panel in the demo profile.
      */
     @Bean
     @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
                                                    AccountAuditRepository audit, SessionRevoker sessionRevoker,
                                                    PlatformTransactionManager transactionManager, Clock clock,
+                                                   Environment environment,
                                                    @Value("${app.public-base-url:}") String publicBaseUrl) {
-        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl);
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl,
+                prod);
     }
 }

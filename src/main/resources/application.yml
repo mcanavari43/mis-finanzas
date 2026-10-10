@@ -129,9 +129,11 @@ app:
   # unaffected. See deploy/README.md, section 13.10.
   master-key: ${APP_MASTER_KEY:}
   # The public address of this instance, used to build the invitation and password-reset links the
-  # admin panel hands out (never taken from the request's Host header). An absolute http(s) URL, no
-  # trailing path needed; set it to the real https address in production (deploy/README.md, 13.11).
-  public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
+  # admin panel hands out (never taken from the request's Host header). REQUIRED outside the demo
+  # profile, with no default: startup aborts without it. An absolute URL; https unless the host is
+  # localhost (a local run), and always https under the prod profile. The test configuration sets it.
+  # See deploy/README.md, section 13.11.
+  public-base-url: ${APP_PUBLIC_BASE_URL:}
   tokens:
     # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 7d, 48h).
     invitation-ttl: ${APP_INVITATION_TTL:7d}

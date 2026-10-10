@@ -31,3 +31,5 @@ spring:
 # missing/invalid cases without this file.
 app:
   master-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  # Required in production (no default there); tests use a loopback address.
+  public-base-url: http://localhost:8080

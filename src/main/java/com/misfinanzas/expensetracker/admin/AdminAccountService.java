@@ -75,39 +75,57 @@ public class AdminAccountService {
 
     public AdminAccountService(UserRepository users, AccountTokenService tokens, AccountAuditRepository audit,
                                SessionRevoker sessionRevoker, PlatformTransactionManager transactionManager,
-                               Clock clock, String publicBaseUrl) {
+                               Clock clock, String publicBaseUrl, boolean requireHttps) {
         this.users = users;
         this.tokens = tokens;
         this.audit = audit;
         this.clock = clock;
         this.sessionRevoker = sessionRevoker;
         this.transaction = new TransactionTemplate(transactionManager);
-        this.baseUrl = normalizeBaseUrl(publicBaseUrl);
+        this.baseUrl = normalizeBaseUrl(publicBaseUrl, requireHttps);
     }
 
-    /** An absolute http(s) URL without credentials, query or fragment; a trailing slash is dropped. */
-    static String normalizeBaseUrl(String configured) {
+    /**
+     * An absolute URL without credentials, query or fragment; a trailing slash is dropped. It must be
+     * https, except that plain http is tolerated for a loopback host (a local run) unless
+     * {@code requireHttps} (the prod profile). The value is never echoed in a message.
+     */
+    static String normalizeBaseUrl(String configured, boolean requireHttps) {
+        if (configured == null || configured.isBlank()) {
+            throw new IllegalStateException("app.public-base-url (APP_PUBLIC_BASE_URL) is not set. The admin panel "
+                    + "builds invitation and reset links from the public address of this instance, for example "
+                    + "APP_PUBLIC_BASE_URL=https://finanzas.example.org in the instance's .env file "
+                    + "(see deploy/README.md, section 13.11). For a local run use http://localhost:<port>.");
+        }
         String message = "app.public-base-url must be an absolute http or https URL (for example "
                 + "https://finanzas.example.org) without credentials, query or fragment";
-        if (configured == null || configured.isBlank()) {
-            throw new IllegalStateException(message);
-        }
         URI uri;
         try {
             uri = new URI(configured.strip());
         } catch (URISyntaxException e) {
             throw new IllegalStateException(message);
         }
-        boolean web = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
-        if (!web || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
+        boolean https = "https".equalsIgnoreCase(uri.getScheme());
+        boolean http = "http".equalsIgnoreCase(uri.getScheme());
+        if (!(https || http) || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
             throw new IllegalStateException(message);
+        }
+        if (!https && (requireHttps || !isLoopback(uri.getHost()))) {
+            throw new IllegalStateException("app.public-base-url must use https: plain http is accepted only for "
+                    + "localhost, and not at all under the prod profile (see deploy/README.md, section 13.11)");
         }
         String normalized = uri.toString();
         while (normalized.endsWith("/")) {
             normalized = normalized.substring(0, normalized.length() - 1);
         }
         return normalized;
+    }
+
+    /** localhost, 127.x.x.x or [::1] only: a name that merely starts like one (localhost.evil.com) is not. */
+    private static boolean isLoopback(String host) {
+        String name = host.toLowerCase(java.util.Locale.ROOT);
+        return name.equals("localhost") || name.equals("[::1]") || name.matches("127(\\.\\d{1,3}){3}");
     }
 
     public List<UserView> listUsers() {
