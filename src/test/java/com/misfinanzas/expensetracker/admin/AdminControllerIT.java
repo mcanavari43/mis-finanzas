@@ -390,6 +390,11 @@ class AdminControllerIT {
         String raw = rawTokenIn(body, "register");
 
         assertThat(created.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(body).as("the link wraps inside its box instead of running off a phone screen")
+                .containsPattern("<textarea [^>]*id=\"issuedLink\"[^>]*class=\"[^\"]*\\bissued-link\\b[^\"]*\"[^>]*readonly");
+        assertThat(body).as("a copy button bound to the link through data attributes, no inline handler")
+                .containsPattern("<button [^>]*type=\"button\"[^>]*data-copy-target=\"issuedLink\"")
+                .contains("data-copy-status");
         assertThat(tokens.isRedeemable(raw, TokenPurpose.INVITATION)).isTrue();
         assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class)).doesNotContain(raw);
         mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))

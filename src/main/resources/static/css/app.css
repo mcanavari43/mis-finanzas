@@ -1684,3 +1684,28 @@ input[type="month"]:focus {
     flex-wrap: wrap;
     gap: var(--space-2);
 }
+
+/* The freshly issued link: wraps inside the card instead of running off a phone screen. */
+.issued-link {
+    display: block;
+    padding: var(--space-3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    white-space: pre-wrap;
+    resize: none;
+}
+
+.issued-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+}
+
+/* Copying needs app.js: without it the field can still be selected by hand. */
+html:not(.js) [data-copy-target] {
+    display: none;
+}
