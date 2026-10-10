@@ -24,7 +24,8 @@ public class BootstrapConfig {
             @Value("${app.admin.email:}") String adminEmail,
             @Value("${app.admin.password:}") String adminPassword) {
         UserBootstrap bootstrap = new UserBootstrap(adminEmail, adminPassword,
-                environment.acceptsProfiles(Profiles.of("demo")), new BCryptPasswordEncoder(), Clock.systemUTC());
+                environment.acceptsProfiles(Profiles.of("demo")), environment.acceptsProfiles(Profiles.of("prod")),
+                new BCryptPasswordEncoder(), Clock.systemUTC());
         return new OwnerBootstrapMigrationStrategy(bootstrap);
     }
 }

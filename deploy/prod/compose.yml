@@ -1,13 +1,23 @@
-# Interim personal instance of Mis Finanzas: finanzas.omnigestion.app
+# Production instance of Mis Finanzas (multi-user): finanzas.omnigestion.app
 #
-# Single-user, no app login: the host nginx puts HTTP basic auth in front of
-# it (deploy/nginx/finanzas.omnigestion.app.conf). It runs until the
-# multi-user work replaces it; see deploy/README.md, "Personal instance
-# (interim)", including the data export to do BEFORE that upgrade.
+# The app runs on the `prod` profile with PostgreSQL. People sign in with the
+# app's own login (invitations issued from /admin); the host nginx no longer
+# asks for a password. See deploy/README.md, section 14, for the cutover from
+# the interim single-user instance, and docs/runbook-h2-to-postgres.md for the
+# data migration.
+#
+# Settings: every value comes from deploy/prod/.env on the VPS (template:
+# deploy/prod/.env.example). Compose reads it twice: `env_file` hands it to the
+# app, and compose's own interpolation (${...} below) reads the same file
+# because it sits next to this one. Created by hand with chmod 600, gitignored.
 #
 # CI/CD: deploy/vps/deploy.sh runs, with IMAGE_TAG=sha-<shortsha>:
 #
 #   IMAGE_TAG=sha-abc1234 docker compose -f deploy/prod/compose.yml up -d --no-build --pull never
+#
+# `--pull never` means the postgres image must already be on the host: run
+# `docker compose -f deploy/prod/compose.yml pull postgres` once (and again
+# whenever the pinned image below changes).
 #
 # Local-build fallback (no registry access needed):
 #
@@ -17,6 +27,42 @@
 name: mis-finanzas-prod
 
 services:
+  postgres:
+    # Exact version AND digest, so a rebuilt tag can never change the database
+    # engine under us. Bump both together on purpose (minor releases of 16 are
+    # safe in place; a new major needs a dump and restore).
+    image: postgres:16.15-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    container_name: mis-finanzas-prod-db
+    restart: unless-stopped
+    environment:
+      # Only the database settings: the app's other secrets (APP_MASTER_KEY, ...)
+      # never reach this container.
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is not set in deploy/prod/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is not set in deploy/prod/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in deploy/prod/.env}
+      TZ: Europe/Madrid
+    volumes:
+      - finanzas-pgdata:/var/lib/postgresql/data
+    networks:
+      # Internal network only: no published port, no route to or from the
+      # outside. Only the app (and `docker exec` for backups) can reach it.
+      - db
+    healthcheck:
+      # -h 127.0.0.1 probes the TCP listener the app uses, not only the local socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   app:
     # Used only by `up --build` (the local fallback above).
     build:
@@ -25,44 +71,38 @@ services:
     image: ghcr.io/mcanavari43/mis-finanzas:${IMAGE_TAG:-main}
     container_name: mis-finanzas-prod
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       # Loopback only: reachable solely through the host nginx.
       - "127.0.0.1:9201:8080"
-    # APP_MASTER_KEY (required: the app refuses to start without it; see
-    # deploy/README.md 13.10), the public address used in invitation and
-    # reset links (APP_PUBLIC_BASE_URL, required, https; see 13.11), the owner account (APP_ADMIN_EMAIL,
-    # APP_ADMIN_PASSWORD), one per line. Provider keys for receipt reading are
-    # NOT set here any more: each user saves their own in /settings (stored
-    # encrypted with APP_MASTER_KEY); GEMINI_API_KEY, OPENROUTER_API_KEY and
-    # RECEIPT_EXTRACTOR_PROVIDER are ignored. Created by hand on the VPS
-    # with chmod 600; gitignored by the `.env` pattern. Never commit it.
+    # Required, with no defaults (the app aborts at startup without them):
+    # APP_MASTER_KEY (deploy/README.md 13.10), APP_PUBLIC_BASE_URL (https, 13.11),
+    # APP_ADMIN_EMAIL and APP_ADMIN_PASSWORD (the owner account, created while the
+    # database has no accounts, 13.2). Receipt-reading provider keys are NOT set
+    # here: each user saves their own in /settings, stored encrypted.
     env_file: ./.env
     environment:
-      # DEFAULT profile on purpose: not `demo`, and not `prod`, which is
-      # reserved for the multi-user PostgreSQL profile coming with that work.
-      #
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?POSTGRES_DB is not set in deploy/prod/.env}
+      DB_USER: ${POSTGRES_USER:?POSTGRES_USER is not set in deploy/prod/.env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in deploy/prod/.env}
       # Inside the container the app must listen on all interfaces so the
       # published port works; the host side stays bound to 127.0.0.1 above.
       SERVER_ADDRESS: 0.0.0.0
-      # Behind nginx (TLS): the default "native" strategy (Tomcat RemoteIpValve)
-      # applies X-Forwarded-Proto/Host/Port/For for redirects, Secure cookies
-      # and the per-client login throttle, trusting them only from loopback and
-      # the Docker bridge (server.tomcat.remoteip.internal-proxies). Do not set
-      # "framework" here: it would leave every client with nginx's address.
-      # Real data: an H2 file on the named volume below.
-      SPRING_DATASOURCE_URL: "jdbc:h2:file:/data/expenses"
+      # Behind nginx (TLS): Tomcat's RemoteIpValve applies X-Forwarded-* only
+      # from loopback and the Docker bridge (server.tomcat.remoteip.internal-proxies);
+      # the prod profile pins forward-headers-strategy=native and secure cookies.
       TZ: Europe/Madrid
-      # Nightly online backup to /data/backups (03:30 Madrid, newest 14 kept).
-      APP_BACKUP_ENABLED: "true"
-      APP_BACKUP_DIR: /data/backups
-      APP_BACKUP_CRON: "0 30 3 * * *"
-      APP_BACKUP_ZONE: Europe/Madrid
-      APP_BACKUP_KEEP: "14"
       APP_REPO_URL: ""
-    volumes:
-      # The only writable path besides /tmp; owned by the app user (uid 10001)
-      # because the image creates /data with that owner.
-      - finanzas-data:/data
+    # No volume: the app keeps nothing on disk (the database is PostgreSQL).
+    # The old H2 volume of the interim instance (mis-finanzas-prod-data) is not
+    # declared here on purpose, so compose never touches or removes it: it is
+    # the rollback of the cutover (deploy/README.md, section 14).
+    networks:
+      - default
+      - db
     # Runs as the image's non-root `app` user; the image HEALTHCHECK probes
     # /actuator/health.
     mem_limit: 768m
@@ -79,6 +119,11 @@ services:
         max-size: "10m"
         max-file: "3"
 
+networks:
+  db:
+    # No external connectivity at all; the app joins it next to the default network.
+    internal: true
+
 volumes:
-  finanzas-data:
-    name: mis-finanzas-prod-data
+  finanzas-pgdata:
+    name: mis-finanzas-prod-pgdata

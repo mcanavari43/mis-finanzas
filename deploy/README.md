@@ -2,8 +2,9 @@
 
 Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
 fictitious data that resets every night. The interim personal instance on
-https://finanzas.omnigestion.app is in section 13; the future multi-user
-instance is not covered here.
+https://finanzas.omnigestion.app is in section 13, and the multi-user
+production stack that replaces it (PostgreSQL, the app's own login, the data
+migration and the rollback) is in section 14.
 
 ## What you get
 
@@ -11,7 +12,7 @@ instance is not covered here.
 |---|---|
 | Container `mis-finanzas-demo` (profile `demo`, in-memory H2, no API keys) | `deploy/demo/compose.yml` |
 | Published port | `127.0.0.1:9200` (loopback only) |
-| Port of the personal instance (section 13) | `127.0.0.1:9201`, do not use it for anything else |
+| Port of the production instance (sections 13 and 14) | `127.0.0.1:9201`, do not use it for anything else |
 | nginx server block | `deploy/nginx/demo.finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-demo-ratelimit.conf` |
 
@@ -553,9 +554,11 @@ settings → **Manage Actions access** and give the repository Read access.
 
 ### 12.9 Deploy to prod
 
-Prod is the interim personal instance (section 13, port 9201). The VPS
+Prod is the personal/multi-user instance (sections 13 and 14, port 9201). The VPS
 refuses prod with a clear message until its checkout contains
-`deploy/prod/compose.yml`.
+`deploy/prod/compose.yml`. The first deploy of the multi-user stack is the
+cutover of section 14 (it needs the data migration and the PostgreSQL image on
+the host first); the workflow is for the deploys after it.
 
 **From the Pipeline** (once the repo is public and `prod` has required
 reviewers): set the repository variable, then every push to `main` that
@@ -615,6 +618,12 @@ public: Settings → Rules → Rulesets → New branch ruleset:
   log has no rotation (add a logrotate rule if it grows).
 
 ## 13. Personal instance (interim)
+
+> **Historical once section 14 is done.** The multi-user production stack
+> replaces everything below that describes the interim setup (the H2 volume,
+> `deploy/prod/compose.yml` of that time, nginx basic auth, fail2ban on basic
+> auth, the H2 backups). Sections 13.2, 13.9, 13.10 and 13.11 stay current: they
+> describe settings that the production stack still uses.
 
 A real, single-user instance for personal use on
 **https://finanzas.omnigestion.app**, until the multi-user work replaces it.
@@ -681,13 +690,15 @@ APP_ADMIN_PASSWORD=...
 ```
 
 The app creates that admin at startup, only while it has no accounts at all
-(once any account exists the variables are ignored, so they can stay). The
+(once any account exists the variables are ignored; on the production stack of
+section 14 delete them from `.env` after the first successful boot). The
 password must be 12-64 characters (at most 72 bytes), different from the
 email and not a common password; generate it with Bitwarden. A malformed
 email or a weak password stops the container with a message naming the
 variable (never the value). If the variables are missing the container still
 starts and logs a warning, but nobody can log in (the login form sits behind
-nginx basic auth). The tenant-ownership migration (V5) gives every existing
+nginx basic auth). Under the `prod` profile of section 14 the same situation,
+an empty database without both variables, refuses to start instead. The tenant-ownership migration (V5) gives every existing
 transaction, category and budget to the lowest-id **enabled** admin (a
 disabled admin never becomes the owner; the startup log names the chosen
 owner by email), so a database that already holds data and has no enabled
@@ -819,15 +830,17 @@ volume (ownership `10001:10001`), start it again.
 ### 13.8 Before the multi-user upgrade
 
 The multi-user work rewrites `V1__initial_schema.sql`, so its Flyway checksum
-changes and that image will refuse to start on this database. **Before**
-deploying any multi-user image here, export the H2 data with the S7 export
-runbook from the multi-user work (not in this repository yet), and take a
-fresh manual backup. Leave `PROD_PIPELINE_ENABLED` unset while this instance
-runs, so nothing deploys to it by accident.
+changes and that image refuses to start on this database: the H2 data is
+**copied** into PostgreSQL instead of upgraded in place. The whole procedure
+(backup, copy, import under the owner's account, verification, rollback) is
+section 14 and [`docs/runbook-h2-to-postgres.md`](../docs/runbook-h2-to-postgres.md).
+Do not deploy any multi-user image onto this H2 database by hand, and leave
+`PROD_PIPELINE_ENABLED` unset until the cutover is done, so nothing deploys to
+this instance by accident.
 
 Also set `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` in `deploy/prod/.env`
 (13.2) before that first deploy: they create the owner account, and without
-them there is no way to sign in.
+them the production profile refuses to start on the new, empty database.
 
 ### 13.9 Client IP and the login throttle
 
@@ -925,11 +938,389 @@ APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
   old `APP_INVITATION_TTL=7d` in a `.env` file must be lowered or removed).
 - Each pending invitation and reset link has a Regenerate button in the admin
   panel: it revokes that link and shows a new one (once) for the same target.
-- nginx access logs record the query string of `/register?token=...` and
-  `/reset?token=...`. Strip the query string for those two paths from the access
-  log format (S7 of the multi-user rollout ships the nginx notes).
-- The reset page itself arrives with the next slice; until then reset links can
-  be created and revoked but not redeemed.
+- nginx access logs would record the query string of `/register?token=...` and
+  `/reset?token=...` (and the `Referer` of the form post that follows). The
+  production nginx files keep them out: `deploy/nginx/finanzas-logging.conf`
+  defines a path-only log format and `finanzas.omnigestion.app.conf` uses it
+  (section 14.3).
+- A reset link is redeemed at `/reset?token=...`; the user lands on the login
+  page afterwards and is not signed in automatically.
+
+## 14. Production cutover to the multi-user instance
+
+Replaces the interim instance (section 13: one user, H2 file, nginx basic auth)
+with the multi-user production stack on **https://finanzas.omnigestion.app**.
+Everything below runs on the VPS, in this order; the data part has its own
+runbook, [`docs/runbook-h2-to-postgres.md`](../docs/runbook-h2-to-postgres.md).
+
+> **Never delete the old data while the rollback window is open.** During the
+> whole cutover and rollback window (until 14.8) do **not** run
+> `docker compose down -v`, `docker volume prune` or
+> `docker system prune --volumes` (also not from a cron job or a cleanup
+> habit): the old H2 volume `mis-finanzas-prod-data` is not used by the running
+> stack, so `prune` would treat it as unused and delete your only way back.
+
+| Piece | Where |
+|---|---|
+| Containers `mis-finanzas-prod` (app, `prod` profile) and `mis-finanzas-prod-db` (PostgreSQL 16, pinned by digest) | `deploy/prod/compose.yml` |
+| Published port | `127.0.0.1:9201` (app only; PostgreSQL has no published port and sits on an internal network) |
+| Database volume | `mis-finanzas-prod-pgdata` |
+| Settings and secrets | `deploy/prod/.env` on the VPS only (template: `deploy/prod/.env.example`) |
+| Backups | `deploy/vps/backup-postgres.sh` → `/var/backups/mis-finanzas/finanzas-<stamp>.dump`, newest 14 |
+| nginx | `deploy/nginx/finanzas.omnigestion.app.conf` (block), `finanzas-personal-ratelimit.conf` and `finanzas-logging.conf` (http context) |
+| Smoke check | `deploy/vps/smoke-check.sh` |
+| Old interim H2 volume | `mis-finanzas-prod-data`: kept untouched as the rollback |
+
+The ordered checklist (details in the subsections):
+
+1. 14.1 Generate the secrets and store them in Bitwarden.
+2. 14.2 **Back up the old `.env`**, then complete `deploy/prod/.env`; pull the
+   PostgreSQL image and the new app image; check the old image is on the host
+   and the host has memory and disk to spare.
+3. Write down the old dashboard figures; stop the old app; archive the volume,
+   **verify the archive and copy it off the VPS**, then copy the H2 file
+   (runbook steps 2-3). **The site is down from here.**
+4. 14.4 Start the new stack and import the data (runbook steps 4-7). After the
+   first successful boot, **delete `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD`
+   from `deploy/prod/.env`** and recreate the app.
+5. 14.3 nginx: remove basic auth and the remember-device bits, install the new
+   files, add the `access_log ... finanzas_noquery;` line to the certbot
+   **port-80 block (mandatory)**, run the `nginx -T | grep -c` check (it must
+   print 2), `nginx -t`, reload.
+6. 14.5 Smoke check, then sign in as the owner and compare with your notes;
+   enter the AI key again in `/settings`.
+7. 14.6 Install the backup job, run it once, set up the monitoring (uptime
+   check, dead-man's switch, freshness check, logrotate).
+8. 14.8 After the rollback window: clean up the old pieces; decide on
+   `PROD_PIPELINE_ENABLED`.
+
+Rollback at any point: 14.7.
+
+### 14.1 Secrets (Bitwarden)
+
+Keep each of these in Bitwarden **before** they go into any file, as separate
+fields of one secure note ("Mis Finanzas production"). Never paste them into a
+chat, an issue, a commit or a shell history line.
+
+| Secret | How to get it | Notes |
+|---|---|---|
+| `POSTGRES_PASSWORD` | `openssl rand -hex 24` | New. Only the app and the backup job use it. |
+| `APP_MASTER_KEY` | already exists (13.10) | Reusing the interim value is simplest; a new one (`openssl rand -base64 32`) is also fine at the cutover, because the new database holds no stored AI keys yet (they were global environment variables, so every user enters theirs again in `/settings`). Afterwards, losing it makes every stored AI key unrecoverable. |
+| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | already exist (13.2) | Becomes the owner account (an admin) at the first start. The password must meet the policy (12-64 characters, not common, not the email). Remove both from `.env` after the first successful boot (14.4). |
+| `APP_PUBLIC_BASE_URL` | `https://finanzas.omnigestion.app` | Not secret, but required (13.11). |
+
+The old basic-auth password and the remember-device secret
+(`/root/.finanzas-device-secret`) are retired in 14.8; nothing in the new setup
+uses them.
+
+### 14.2 Environment file and images
+
+**First back up the current `.env`** (it is the rollback of the settings, and
+the old H2 image needs its provider keys back if you roll back):
+
+```bash
+cd /opt/mis-finanzas
+sudo cp -a deploy/prod/.env /root/finanzas-env.pre-multiuser.bak
+sudo chmod 600 /root/finanzas-env.pre-multiuser.bak
+```
+
+Then update `deploy/prod/.env` in place (it already carries the owner, master
+key and public address from 13.2, 13.10 and 13.11): add the three `POSTGRES_*`
+lines and compare with `deploy/prod/.env.example` so nothing required is
+missing. **Leave the retired provider-key lines (`GEMINI_API_KEY`, ...) in
+place**: the new app ignores them and a rollback to the H2 image needs them;
+they are removed in 14.8. Keep mode 600.
+
+```bash
+sudoedit deploy/prod/.env
+sudo -u finanzas-deploy docker compose -f deploy/prod/compose.yml config --quiet && echo "compose file OK"
+sudo -u finanzas-deploy docker compose -f deploy/prod/compose.yml pull postgres   # compose runs with --pull never
+sudo docker pull ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>                  # the new app image, now, not in the window
+docker image inspect ghcr.io/mcanavari43/mis-finanzas:<old tag> --format '{{.Id}}' # the OLD image must still be on the host
+free -m                                                                            # room for PostgreSQL (512m) next to the app (768m)
+docker stats --no-stream
+df -h /var/lib/docker /root /var/backups
+```
+
+If the old image is gone from the host, do not start the window: rollback would
+need a rebuild from `checkpoint/main-2026-10-09` (14.7).
+
+`config --quiet` fails with the name of any missing `POSTGRES_*` variable.
+`APP_INVITATION_TTL` (default 48h) and `APP_RESET_TTL` (default 24h) are
+optional; 48h is the maximum, and an old `APP_INVITATION_TTL=7d` must be
+lowered or removed or the app will not start.
+
+### 14.3 nginx: the app's login replaces basic auth
+
+The interim instance put HTTP basic auth, and later a "remember this device"
+cookie, in front of the app. Both were nginx-side only. The app has its own
+login now, so **both must be removed from the VPS**; the repo's nginx block no
+longer contains them. Take backups first (they are also the nginx rollback):
+
+```bash
+sudo cp -a /etc/nginx/sites-available/finanzas /root/finanzas.vhost.pre-multiuser.bak
+sudo cp -a /etc/nginx/snippets/finanzas-personal.conf /root/finanzas-personal.snippet.pre-multiuser.bak 2>/dev/null || true
+sudo cp -a /etc/nginx/conf.d/finanzas-device.conf /root/finanzas-device.conf.pre-multiuser.bak 2>/dev/null || true
+```
+
+1. Install the two http-context files (the rate-limit file replaces the interim
+   one in place and now defines two zones; the logging file is new):
+
+   ```bash
+   cd /opt/mis-finanzas
+   sudo install -o root -g root -m 644 deploy/nginx/finanzas-personal-ratelimit.conf /etc/nginx/conf.d/
+   sudo install -o root -g root -m 644 deploy/nginx/finanzas-logging.conf /etc/nginx/conf.d/
+   ```
+
+2. Replace the block. Wherever the interim block lives (pasted in
+   `/etc/nginx/sites-available/finanzas` as 13.4 says, or in
+   `/etc/nginx/snippets/finanzas-personal.conf` if you moved it there for the
+   remember-device change), delete **all** of it and paste the lines between
+   BEGIN and END of `deploy/nginx/finanzas.omnigestion.app.conf`. That removes:
+   `auth_basic` and `auth_basic_user_file`, the `add_header Set-Cookie
+   $finanzas_set_cookie`, the `location = /remember-this-device`, and the
+   `auth_basic off` manifest and icon locations. Leave every certbot line alone.
+
+3. **Mandatory:** in the **port-80** server block that certbot manages, add
+   this line, so a plain-http request to a token link is not logged with its
+   token by the default access log:
+
+   ```
+   access_log /var/log/nginx/finanzas.access.log finanzas_noquery;
+   ```
+
+   Do not skip it, and do not move on until this prints `2` (once for the 443
+   block, once for the port-80 block):
+
+   ```bash
+   sudo nginx -T 2>/dev/null | grep -c 'access_log /var/log/nginx/finanzas.access.log finanzas_noquery;'
+   ```
+
+4. Delete the remember-device map file (the new block no longer references its
+   variables, and nginx fails to start if a variable disappears while the block
+   still uses it, so do this after step 2):
+
+   ```bash
+   sudo rm /etc/nginx/conf.d/finanzas-device.conf
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+   If `nginx -t` fails, restore the three backups from the commands above and
+   reload; the site is back on basic auth.
+
+Why the logging file: invitation and reset links carry their secret in the query
+string (`/register?token=...`, `/reset?token=...`). The default access log
+records the whole request line and the `Referer` header, which on the form post
+that follows contains the same query string. `finanzas_noquery` logs only the
+path and a Referer with its query cut off, and it is the only access log of the
+vhost. The nginx **error** log quotes the request line, query string and token
+included, when a request fails upstream (for example while the app restarts)
+and when a rate limit rejects a request (`limit_req_log_level warn;` sets the
+level, it cannot stop the quoting). That cannot be configured away: treat
+`/var/log/nginx/finanzas.error.log` as sensitive, keep it readable by root only,
+rotate it, and never paste or ship it unredacted.
+Check the result after a real invitation has been used:
+
+```bash
+sudo grep -c 'token=' /var/log/nginx/finanzas.access.log    # 0
+```
+
+### 14.4 Data migration and first start
+
+Follow [`docs/runbook-h2-to-postgres.md`](../docs/runbook-h2-to-postgres.md) steps
+2 to 7: stop the old app, archive and copy the H2 file, start the new stack on
+an empty PostgreSQL (the app creates V1..V8 and the owner), dry-run, import,
+verify. The first start must happen with the old container stopped: both want
+port 9201.
+
+After the first successful boot (the log says `Created the first admin account`)
+**delete `APP_ADMIN_EMAIL` and `APP_ADMIN_PASSWORD` from `deploy/prod/.env`**.
+They are only read while the database has no accounts, so they do nothing
+afterwards except leave the owner's password in a file; the app keeps starting
+without them. Then recreate the app so its environment no longer holds them:
+
+```bash
+sudoedit deploy/prod/.env
+sudo -u finanzas-deploy env IMAGE_TAG=sha-<shortsha> \
+  docker compose -f deploy/prod/compose.yml up -d --force-recreate --no-build --pull never app
+```
+
+(Keep the password in Bitwarden; the importer's wrapper only needs
+`APP_ADMIN_EMAIL`, so do this after the import, runbook step 7.)
+
+Until the first successful start the deploy script's automatic rollback is not
+meaningful (see the runbook, step 4). After it, `deploy prod sha-<shortsha>`
+works as for the demo: pull, `compose up`, wait for health, roll back to the
+previous tag on failure. Run the "Deploy prod" workflow once with the same sha
+after the cutover so the state file records it.
+
+### 14.5 Smoke check
+
+From your PC or any host (read-only GET requests, no credentials):
+
+```bash
+cd /opt/mis-finanzas   # or any checkout of the repo
+deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
+deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
+```
+
+It checks health, that `/login` is the app's own form (not a basic-auth
+prompt), that an anonymous visit to `/` goes to `/login`, that `/admin` and
+internal actuator endpoints are not reachable, and, over https, that each
+security header appears exactly once, HSTS carries neither `includeSubDomains`
+nor `preload`, and plain http redirects. On the VPS you can also check the
+container directly (`prod http://127.0.0.1:9201`; the nginx checks are skipped
+there). Then sign in as the owner, compare the dashboard with the figures you
+noted, and open `/settings` to enter your AI provider key again (the old global
+keys are gone).
+
+Create the first invitation from `/admin` and open it in a private window to see
+the registration page. Invitations last 48 hours, reset links 24 hours.
+
+### 14.6 Backups
+
+PostgreSQL has no in-app backup job (the H2 one stays off). Install the script
+root-owned, like the deploy script (12.3), and schedule it:
+
+```bash
+cd /opt/mis-finanzas
+sudo install -o root -g root -m 755 deploy/vps/backup-postgres.sh /opt/mis-finanzas-deploy/backup-postgres.sh
+echo '30 3 * * * root /opt/mis-finanzas-deploy/backup-postgres.sh >> /var/log/mis-finanzas-backup.log 2>&1' \
+  | sudo tee /etc/cron.d/mis-finanzas-backup
+sudo chmod 644 /etc/cron.d/mis-finanzas-backup
+sudo /opt/mis-finanzas-deploy/backup-postgres.sh        # run it once now
+sudo ls -l /var/backups/mis-finanzas
+```
+
+It dumps inside the database container (custom format), verifies the dump with
+`pg_restore --list`, keeps the newest 14 and never prints a secret. The dumps
+are **not encrypted and sit on the same disk**: copy them off the box and
+encrypt the copy, as before, for example weekly from your PC:
+
+```bash
+ssh <you>@<VPS_HOST> 'sudo tar -C /var/backups/mis-finanzas -cf - .' \
+  | age -r <your age public key> -o finanzas-backups-$(date +%Y%m%d).tar.age
+```
+
+Restoring is in the runbook ("Restore a PostgreSQL backup"). **Do rehearse one
+restore on a scratch database once**; an untested backup is a hope.
+
+Monitoring (a backup that silently stops is the usual failure):
+
+- **Dead-man's switch.** Create a check at a service such as healthchecks.io
+  (expected every 24h, grace 2h) and give its URL to the job; the script requests
+  it only after a fully successful backup, and a failing ping never fails the
+  backup. In `/etc/cron.d/mis-finanzas-backup` put the variable before the command:
+  `30 3 * * * root BACKUP_PING_URL=https://hc-ping.com/<uuid> /opt/mis-finanzas-deploy/backup-postgres.sh >> ...`
+  (the file is world-readable: use a ping URL that is not a secret, or set the
+  variable from a root-only file).
+- **Uptime check** from outside the VPS on `https://finanzas.omnigestion.app/actuator/health`
+  (it answers `{"status":"UP"}` without details) with an alert to you.
+- **Freshness check**, weekly by hand or from a root cron job: the newest dump must
+  be younger than 26 hours:
+  `sudo find /var/backups/mis-finanzas -name 'finanzas-*.dump' -mmin -1560 | grep -q .`
+  (exit 1 means stale).
+- **logrotate** for the cron job's log, `/etc/logrotate.d/mis-finanzas-backup`:
+
+  ```
+  /var/log/mis-finanzas-backup.log {
+      weekly
+      rotate 8
+      compress
+      missingok
+      notifempty
+  }
+  ```
+
+### 14.7 Rollback
+
+Pick the smallest step that fixes the problem.
+
+> **Never delete the old data while the rollback window is open.** During the
+> whole cutover and rollback window (until 14.8) do **not** run
+> `docker compose down -v`, `docker volume prune` or
+> `docker system prune --volumes` (also not from a cron job or a cleanup
+> habit): the old H2 volume `mis-finanzas-prod-data` is not used by the running
+> stack, so `prune` would treat it as unused and delete your only way back.
+
+- **A bad new image, same schema.** Images stay on the host
+  (`docker images ghcr.io/mcanavari43/mis-finanzas`). Go back to the previous
+  one, which only works while it understands the current schema (every image
+  from the admin-panel slice on (S6a, `checkpoint/multi-user-10-s6a`) knows V1..V8):
+
+  ```bash
+  cd /opt/mis-finanzas
+  sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+    docker compose -f deploy/prod/compose.yml up -d --no-build --pull never
+  ```
+
+  `deploy.sh` does this by itself when a deploy fails its health check.
+
+- **Code at an earlier checkpoint.** The tags `checkpoint/multi-user-00-s1-s2a`
+  to `checkpoint/multi-user-12-s6c` mark the chain slice by slice, and
+  `checkpoint/main-2026-10-09` is the interim instance. To run one, build it
+  locally and return to `main` afterwards:
+
+  ```bash
+  cd /opt/mis-finanzas
+  git fetch --tags origin && git checkout --detach checkpoint/multi-user-12-s6c
+  sudo -u finanzas-deploy env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+  git checkout main
+  ```
+
+  Database changes only go forward: an image older than the schema will refuse
+  to start or misbehave. To go back past a migration, restore a PostgreSQL dump
+  taken before it (runbook, "Restore a PostgreSQL backup").
+
+- **Back to the interim H2 instance** (the cutover itself failed, or you must
+  abandon it): follow "Rollback" in the runbook. In short: `docker compose down`
+  (never `-v`) on the new stack, start the old image with the old compose file
+  from `checkpoint/main-2026-10-09` against the untouched volume
+  `mis-finanzas-prod-data`, and restore the settings and the nginx backups of
+  14.2 and 14.3 (the old image needs its provider keys back):
+
+  ```bash
+  sudo cp -a /root/finanzas-env.pre-multiuser.bak /opt/mis-finanzas/deploy/prod/.env
+  sudo chown finanzas-deploy:finanzas-deploy /opt/mis-finanzas/deploy/prod/.env && sudo chmod 600 /opt/mis-finanzas/deploy/prod/.env
+  sudo cp -a /root/finanzas.vhost.pre-multiuser.bak /etc/nginx/sites-available/finanzas
+  sudo cp -a /root/finanzas-personal.snippet.pre-multiuser.bak /etc/nginx/snippets/finanzas-personal.conf   # if you had one
+  sudo cp -a /root/finanzas-device.conf.pre-multiuser.bak /etc/nginx/conf.d/finanzas-device.conf            # if you had one
+  sudo nginx -t && sudo systemctl reload nginx
+  ```
+
+  Data entered in the new instance after the cutover is not in the old H2
+  database.
+
+### 14.8 Clean-up after the rollback window
+
+When you no longer need the way back (suggestion: two weeks of normal use, at
+least one restore rehearsed, backups verified off the box), remove what the
+interim setup left behind. **Check twice before deleting data**: the volume
+removal below is irreversible, and `docker compose down -v`, `docker volume prune`
+and `docker system prune --volumes` stay forbidden until you decided to run it.
+
+```bash
+# nginx: the basic-auth users and the remember-device secret
+sudo rm -f /etc/nginx/.htpasswd-finanzas /root/.finanzas-device-secret
+# fail2ban: the jail watched basic-auth failures that can no longer happen (13.4)
+sudo rm -f /etc/fail2ban/jail.d/finanzas-basic-auth.local && sudo systemctl restart fail2ban
+# the old H2 volume, its archive and the nginx backups
+docker volume inspect mis-finanzas-prod-data          # read the name and mountpoint, make sure it is the OLD H2 volume
+docker ps -a --filter volume=mis-finanzas-prod-data     # must list nothing
+docker volume rm mis-finanzas-prod-data
+# the retired provider-key lines of the live .env (the old backup copy holds them too)
+sudoedit /opt/mis-finanzas/deploy/prod/.env
+sudo rm -f /root/finanzas-h2-precutover-*.tgz /root/finanzas-*.pre-multiuser.bak /root/finanzas.vhost.bak
+```
+
+Browsers that still hold the old `mf_device` cookie keep sending it; nginx ignores
+it now and it expires on its own (90 days).
+
+`PROD_PIPELINE_ENABLED` stays unset until you want every merge to `main` that
+passes E2E dev to wait for your approval at "Deploy prod" (12.9, 12.11). The app
+signs people in itself now, so the interim-instance warning no longer applies,
+but the 12.11 reason (required reviewers need a public repo or a paid plan)
+still does.
 
 ## Notes
 

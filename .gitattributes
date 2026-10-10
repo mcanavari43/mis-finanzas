@@ -6,3 +6,5 @@ src/main/resources/static/js/vendor/** -text
 mvnw text eol=lf
 Dockerfile text eol=lf
 deploy/** text eol=lf
+
+ops/** text eol=lf

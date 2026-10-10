@@ -1,5 +1,14 @@
 # Production profile (--spring.profiles.active=prod): PostgreSQL, configured
 # only through the environment. Never combined with the demo profile.
+#
+# Required environment (the app aborts at startup without them):
+#   DB_URL, DB_USER, DB_PASSWORD  PostgreSQL connection (deploy/prod/compose.yml
+#                                 builds them from the POSTGRES_* variables)
+#   APP_MASTER_KEY                encrypts the users' AI keys (deploy/README.md 13.10)
+#   APP_PUBLIC_BASE_URL           https address used in invitation/reset links (13.11)
+#   APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD
+#                                 the owner account, needed while the database
+#                                 has no accounts yet (13.2)
 spring:
   datasource:
     url: ${DB_URL}
@@ -11,3 +20,12 @@ spring:
     # an unmanaged schema, and never apply a migration out of version order.
     baseline-on-migrate: false
     out-of-order: false
+
+server:
+  # Not overridable by SESSION_COOKIE_SECURE / FORWARD_HEADERS_STRATEGY: production is always behind
+  # TLS, and with "framework" every visitor would share nginx's address in the login throttle.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      cookie:
+        secure: true

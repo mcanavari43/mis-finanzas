@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Smoke check of a running Mis Finanzas instance, from the outside. Read-only:
+# only GET requests, no credentials, nothing is created or changed.
+#
+#   deploy/vps/smoke-check.sh <demo|prod> <base-url>
+#
+#   deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
+#   deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
+#   deploy/vps/smoke-check.sh prod http://127.0.0.1:9201   # on the VPS, bypassing nginx
+#
+# What it verifies:
+#   both  health is UP; the manifest is public; internal actuator endpoints are
+#         not exposed; /admin answers 404 to an anonymous visitor
+#   demo  the dashboard opens with no login (the visitor is signed in as the
+#         demo user); the login, registration, reset and settings routes are 404
+#   prod  the app's own login page is served (no proxy basic-auth prompt); the
+#         dashboard sends an anonymous visitor to /login
+#   https (base-url starting with https://) the security headers set by nginx are
+#         present exactly once, HSTS included, and plain http redirects to https
+#         (skipped for http:// URLs: nginx is not in the path there)
+#
+# Exit code: 0 all checks passed, 1 at least one failed, 2 wrong usage.
+set -uo pipefail
+
+usage() {
+  echo "usage: ${0##*/} <demo|prod> <base-url>" >&2
+  exit 2
+}
+
+[[ $# -eq 2 ]] || usage
+readonly MODE="$1"
+BASE="$2"
+[[ "$MODE" == "demo" || "$MODE" == "prod" ]] || usage
+[[ "$BASE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || usage
+BASE="${BASE%/}"
+readonly BASE
+
+pass=0
+fail=0
+
+ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; }
+
+# status <path> -> HTTP status code (no redirects followed); 000 when unreachable.
+status() {
+  curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$1" 2>/dev/null || true
+}
+# headers <path> -> the response headers (no redirects followed).
+headers() {
+  curl -sS -D - -o /dev/null --max-time 15 "$BASE$1" 2>/dev/null | tr -d '\r' || true
+}
+# body <path> -> the response body.
+body() {
+  curl -sS --max-time 15 "$BASE$1" 2>/dev/null || true
+}
+
+expect_status() { # expect_status <path> <code> [description]
+  local got
+  got="$(status "$1")"
+  if [[ "$got" == "$2" ]]; then ok "${3:-GET $1 -> $2}"; else bad "${3:-GET $1}: expected $2, got ${got:-none}"; fi
+}
+
+# ---------- both modes ----------
+if [[ "$(body /actuator/health)" == *'"status":"UP"'* ]]; then ok "health is UP"; else bad "health is not UP"; fi
+expect_status /manifest.webmanifest 200 "the manifest is public"
+expect_status /actuator/env 404 "internal actuator endpoints are not exposed"
+expect_status /admin 404 "/admin answers 404 to an anonymous visitor"
+
+# ---------- per mode ----------
+if [[ "$MODE" == "demo" ]]; then
+  expect_status / 200 "the demo dashboard opens without logging in"
+  for path in /login /register /reset /settings; do
+    expect_status "$path" 404 "$path is not available in the demo"
+  done
+  PAGE=/
+else
+  expect_status /login 200 "the login page is served"
+  if [[ "$(body /login)" == *'type="password"'* ]]; then ok "  ... and is the app's own login form"; else bad "  ... but it is not the app's login form"; fi
+  got="$(headers / | awk 'tolower($1) == "location:" { print $2 }')"
+  if [[ "$(status /)" == "302" && "$got" == *"/login" ]]; then ok "an anonymous visitor is sent to /login"; else bad "an anonymous visitor is not sent to /login (location: ${got:-none})"; fi
+  PAGE=/login
+fi
+
+# ---------- https only: what nginx adds ----------
+if [[ "$BASE" == https://* ]]; then
+  response="$(headers "$PAGE")"
+  for header in strict-transport-security x-content-type-options referrer-policy x-frame-options \
+    permissions-policy content-security-policy; do
+    n="$(printf '%s\n' "$response" | grep -ci "^$header:" || true)"
+    if [[ "$n" == "1" ]]; then ok "header $header present once"; else bad "header $header appears $n times (expected 1)"; fi
+  done
+  if printf '%s\n' "$response" | grep -i '^strict-transport-security:' | grep -qiE 'includeSubDomains|preload'; then
+    bad "HSTS must not carry includeSubDomains or preload"
+  else
+    ok "HSTS carries neither includeSubDomains nor preload"
+  fi
+  plain="http://${BASE#https://}"
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$plain/" 2>/dev/null || true)"
+  if [[ "$code" == "301" || "$code" == "302" || "$code" == "307" || "$code" == "308" ]]; then ok "plain http redirects to https"; else bad "plain http answered ${code:-none} instead of redirecting"; fi
+else
+  echo "skip header and http-redirect checks: $BASE is plain http (nginx is not in the path)"
+fi
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+((fail == 0))
