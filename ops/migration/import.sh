@@ -41,6 +41,8 @@ case "$1" in
   *) die "the first argument must be dry-run or apply" 2 ;;
 esac
 readonly WORK="$2"
+# These values end up in a JDBC URL, a bind mount and docker arguments: accept plain characters only.
+[[ "$WORK" =~ ^/[A-Za-z0-9_./-]+$ ]] || die "the work directory must be an absolute path of letters, digits and _ . / - only" 2
 [[ "${IMAGE_TAG:-}" =~ ^(sha-[0-9a-f]{7,40}|local)$ ]] || die "set IMAGE_TAG to the image of the new stack (sha-<shortsha> or local)" 2
 [[ -f "$WORK/expenses.mv.db" ]] || die "$WORK/expenses.mv.db not found: run ops/migration/copy-h2.sh first" 2
 [[ -f "$ENV_FILE" ]] || die "settings file $ENV_FILE not found" 2
@@ -53,6 +55,9 @@ owner="${OWNER_EMAIL:-$(env_value APP_ADMIN_EMAIL)}"
 [[ -n "$user" ]] || die "POSTGRES_USER is empty in $ENV_FILE" 2
 [[ -n "$TARGET_PASSWORD" ]] || die "POSTGRES_PASSWORD is empty in $ENV_FILE" 2
 [[ -n "$owner" ]] || die "APP_ADMIN_EMAIL is empty in $ENV_FILE (or set OWNER_EMAIL)" 2
+[[ "$db" =~ ^[A-Za-z0-9_]+$ ]] || die "POSTGRES_DB may contain only letters, digits and _" 2
+[[ "$user" =~ ^[A-Za-z0-9_]+$ ]] || die "POSTGRES_USER may contain only letters, digits and _" 2
+[[ "$owner" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "the owner email contains characters that are not allowed or is not an email" 2
 export TARGET_PASSWORD
 
 health="$(docker inspect --format '{{.State.Health.Status}}' "$DB_CONTAINER" 2>/dev/null || true)"
@@ -63,7 +68,7 @@ docker run --rm \
   --user "$(id -u):$(id -g)" \
   --network "$NETWORK" \
   --volume "$WORK:/legacy" \
-  --tmpfs /tmp \
+  --tmpfs /tmp   --memory 512m \
   --env "LEGACY_H2_PATH=/legacy/expenses" \
   --env "TARGET_URL=jdbc:postgresql://postgres:5432/$db" \
   --env "TARGET_USER=$user" \

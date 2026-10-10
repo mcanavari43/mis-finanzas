@@ -23,6 +23,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit "${2:-1}"; }
 [[ $# -eq 1 ]] || die "usage: ${0##*/} <work-dir>" 2
 [[ -n "$IMAGE" ]] || die "set FINANZAS_APP_IMAGE to an image that is already on this host (the app image)" 2
 readonly WORK="$1"
+[[ "$WORK" =~ ^/[A-Za-z0-9_./-]+$ ]] || die "the work directory must be an absolute path of letters, digits and _ . / - only" 2
 
 running="$(docker ps --quiet --filter "name=^/${OLD_CONTAINER}\$" --filter status=running)"
 [[ -z "$running" ]] || die "container $OLD_CONTAINER is still running: stop it first (docker stop $OLD_CONTAINER)" 3

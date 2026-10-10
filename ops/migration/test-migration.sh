@@ -4,6 +4,7 @@
 # PATH, so nothing real is touched. Run from anywhere:
 #
 #   bash ops/migration/test-migration.sh
+# shellcheck disable=SC2016  # literal $(...) strings are test inputs on purpose
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -153,6 +154,51 @@ check "import: refuses a settings file without the database password" rc_is 2
 new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234)
 run "$IMPORT" apply
 check "import: needs both arguments" rc_is 2
+
+# ---------- resource cap and operator input validation ----------
+# set_env <KEY> <value>: replaces one line of the case's settings file.
+set_env() { grep -v "^$1=" "$CASE/env" >"$CASE/env.tmp" || true; printf '%s=%s\n' "$1" "$2" >>"$CASE/env.tmp"; mv "$CASE/env.tmp" "$CASE/env"; }
+
+new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234)
+run "$IMPORT" apply "$CASE/work"
+check "import: caps the importer container at 512 MB" calls_have "--memory 512m"
+
+for bad in "fin;x" "a b" "fin'x" 'fin$(id)' "fin/x"; do
+  new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234)
+  set_env POSTGRES_DB "$bad"
+  run "$IMPORT" apply "$CASE/work"
+  check "import: rejects POSTGRES_DB='$bad'" rc_is 2
+  check "  ... without starting a container" no_run_call
+done
+for bad in "us;er" "us er" 'us$(id)'; do
+  new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234)
+  set_env POSTGRES_USER "$bad"
+  run "$IMPORT" apply "$CASE/work"
+  check "import: rejects POSTGRES_USER='$bad'" rc_is 2
+done
+for bad in "a@b.c;x" "a b@c.d" "a@b.c'" 'a@b.c$(id)' "not-an-email"; do
+  new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234 OWNER_EMAIL="$bad")
+  run "$IMPORT" apply "$CASE/work"
+  check "import: rejects OWNER_EMAIL='$bad'" rc_is 2
+  check "  ... without starting a container" no_run_call
+done
+new_case; prepare_work; RUN_ENV=(IMAGE_TAG=sha-abc1234)
+run "$IMPORT" apply "relative/work"
+check "import: rejects a relative work directory" rc_is 2
+new_case; RUN_ENV=(IMAGE_TAG=sha-abc1234)
+mkdir -p "$CASE/work dir;x"
+printf 'H2' >"$CASE/work dir;x/expenses.mv.db"
+run "$IMPORT" apply "$CASE/work dir;x"
+check "import: rejects a work directory with spaces or semicolons" rc_is 2
+check "  ... without starting a container" no_run_call
+
+new_case; RUN_ENV=(FINANZAS_APP_IMAGE="$IMG")
+run "$COPY" "relative/out"
+check "copy-h2: rejects a relative work directory" rc_is 2
+new_case; RUN_ENV=(FINANZAS_APP_IMAGE="$IMG")
+run "$COPY" "$CASE/work;x"
+check "copy-h2: rejects a work directory with a semicolon" rc_is 2
+check "  ... without starting a container" no_run_call
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 ((fail == 0))
