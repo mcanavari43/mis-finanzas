@@ -1,7 +1,7 @@
 package com.misfinanzas.expensetracker.integration;
 
 import com.misfinanzas.expensetracker.support.TestUsers;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -28,7 +28,7 @@ class PwaAssetsIntegrationTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
 
     @Test
     void staticAssets_areServedToCrossOriginGets() throws Exception {

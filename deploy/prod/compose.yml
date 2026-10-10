@@ -30,8 +30,10 @@ services:
       - "127.0.0.1:9201:8080"
     # APP_MASTER_KEY (required: the app refuses to start without it; see
     # deploy/README.md 13.10), the owner account (APP_ADMIN_EMAIL,
-    # APP_ADMIN_PASSWORD) and the receipt-reading keys (OPENROUTER_API_KEY,
-    # GEMINI_API_KEY, RECEIPT_EXTRACTOR_PROVIDER), one per line. Created by hand on the VPS
+    # APP_ADMIN_PASSWORD), one per line. Provider keys for receipt reading are
+    # NOT set here any more: each user saves their own in /settings (stored
+    # encrypted with APP_MASTER_KEY); GEMINI_API_KEY, OPENROUTER_API_KEY and
+    # RECEIPT_EXTRACTOR_PROVIDER are ignored. Created by hand on the VPS
     # with chmod 600; gitignored by the `.env` pattern. Never commit it.
     env_file: ./.env
     environment:

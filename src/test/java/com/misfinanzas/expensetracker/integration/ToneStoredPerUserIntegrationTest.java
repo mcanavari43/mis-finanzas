@@ -1,6 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.support.Owners;
 import com.misfinanzas.expensetracker.support.TestUsers;
@@ -37,7 +37,7 @@ class ToneStoredPerUserIntegrationTest {
     private UserRepository users;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
 
     private long ana;
     private long bob;

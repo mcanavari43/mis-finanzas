@@ -626,7 +626,7 @@ The app has no login yet, so nginx puts **HTTP basic auth** in front of it.
 | Published port | `127.0.0.1:9201` (loopback only) |
 | Data volume | `mis-finanzas-prod-data`, mounted at `/data` (`/data/expenses.mv.db`) |
 | Nightly backups | `/data/backups/expenses-<yyyyMMdd-HHmm>.zip`, 03:30 Madrid, newest 14 kept |
-| Receipt API keys | `deploy/prod/.env` on the VPS only (gitignored) |
+| Instance secrets (master key, owner account) | `deploy/prod/.env` on the VPS only (gitignored) |
 | nginx blocks for the existing certbot vhost | `deploy/nginx/finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-personal-ratelimit.conf` |
 
@@ -653,11 +653,11 @@ sudo chown root:www-data /etc/nginx/.htpasswd-finanzas
 sudo chmod 640 /etc/nginx/.htpasswd-finanzas   # nginx (www-data) can read it, others cannot
 ```
 
-### 13.2 Receipt API keys
+### 13.2 Instance secrets file (.env)
 
 Create the file empty and owned by the deploy user (compose reads it as the
 user that runs `docker compose`), then fill it in an editor. Never paste the
-keys into a chat, an issue or a commit.
+values into a chat, an issue or a commit.
 
 ```bash
 cd /opt/mis-finanzas
@@ -665,16 +665,14 @@ sudo install -m 600 -o finanzas-deploy -g finanzas-deploy /dev/null deploy/prod/
 sudoedit deploy/prod/.env
 ```
 
-Contents (all optional; without keys, uploads fall back to manual entry):
+Receipt-reading API keys no longer live in this file. `GEMINI_API_KEY`,
+`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` and `RECEIPT_EXTRACTOR_PROVIDER` are
+**ignored** (they can be deleted): each user saves their own provider key in
+the app's settings page (13.10). **After upgrading, open `/settings` and enter
+your provider key**; until you do, uploads fall back to manual entry.
 
-```
-RECEIPT_EXTRACTOR_PROVIDER=openrouter
-OPENROUTER_API_KEY=...
-GEMINI_API_KEY=...
-```
-
-Pre-upgrade step for the multi-user work: the same file must also carry the
-owner account. Add these two lines **before** deploying any image that
+Pre-upgrade step for the multi-user work: this file must carry the owner
+account. Add these two lines **before** deploying any image that
 includes the multi-user login:
 
 ```
@@ -855,8 +853,12 @@ restart (sessions do not survive a restart anyway).
 
 ### 13.10 Master key for the users' AI keys (APP_MASTER_KEY)
 
-Each user can store their own receipt-reading API key (OpenRouter or Gemini)
-in the app's settings page. Those keys are encrypted with AES-256-GCM using a
+Each user stores their own receipt-reading API key (OpenRouter or Gemini) in
+the app's settings page; it is the only key used to read that user's receipts
+(there are no shared, global provider keys). **After upgrading from a version
+that read `GEMINI_API_KEY` / `OPENROUTER_API_KEY` from this file, open
+`/settings` and enter your provider key**, or uploads fall back to manual
+entry. Those keys are encrypted with AES-256-GCM using a
 master key that lives only in the environment. **Outside the demo profile the
 app refuses to start without a valid `APP_MASTER_KEY`**, which includes this
 instance (default profile): add it to `deploy/prod/.env` **before** deploying
@@ -893,7 +895,7 @@ The demo does not use it (it never stores a key).
   - The container listens only on loopback.
   - It runs as a non-root user with a read-only filesystem, dropped
     capabilities and a 768 MB memory limit.
-  - It carries no API keys.
+  - It carries no API keys (the demo never stores or reads one).
   - Only `/actuator/health` is exposed, without details.
   - nginx rate-limits each client IP to 10 requests/s with a burst of 40.
 - **Forwarded headers.** The demo profile trusts `X-Forwarded-*`

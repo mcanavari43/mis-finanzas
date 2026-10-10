@@ -31,10 +31,8 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
      * @param provider short provider name used for the key, e.g. "Gemini"
      * @param apiName  e.g. "Gemini API"
      * @param replyName e.g. "Gemini" in "could not parse Gemini response"
-     * @param keyProperty e.g. "gemini.api-key"
-     * @param keyEnv e.g. "GEMINI_API_KEY"
      */
-    record Labels(String provider, String apiName, String replyName, String keyProperty, String keyEnv) {
+    record Labels(String provider, String apiName, String replyName) {
     }
 
     private final Logger log;
@@ -49,10 +47,6 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
         this.apiKeyConfigured = apiKey != null && !apiKey.isBlank();
         this.fallback = new ModelFallbackExecutor(labels.provider(), log, models, policy, sleeper, jitter,
                 clockMillis);
-        if (!apiKeyConfigured) {
-            log.warn("{} ({}) is not set: receipt extraction is disabled and every upload will fall back to "
-                    + "manual entry", labels.keyProperty(), labels.keyEnv());
-        }
     }
 
     final boolean apiKeyConfigured() {
@@ -77,8 +71,7 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
     @Override
     public final ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories) {
         if (!apiKeyConfigured) {
-            log.warn("Receipt extraction skipped: no {} API key configured (set {})", labels.provider(),
-                    labels.keyEnv());
+            log.warn("Receipt extraction skipped: no {} API key configured", labels.provider());
             return ExtractionResult.unreadable();
         }
         if (!ReceiptExtractor.isSupportedMediaType(mediaType)) {
