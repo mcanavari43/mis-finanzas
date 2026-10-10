@@ -41,7 +41,7 @@ class AccountTokenServiceTest {
     @BeforeEach
     void createService() {
         service = new AccountTokenService(tokens, new TokenCodec(), Clock.fixed(NOW, ZoneOffset.UTC),
-                Duration.ofDays(7), Duration.ofHours(24));
+                Duration.ofHours(48), Duration.ofHours(24));
     }
 
     @Test
@@ -58,12 +58,45 @@ class AccountTokenServiceTest {
         assertThat(token.getCreatedBy()).isEqualTo(7L);
         assertThat(token.getLabel()).isEqualTo("for Ana");
         assertThat(token.getCreatedAt()).isEqualTo(NOW);
-        assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+        assertThat(token.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(48)));
         assertThat(token.getTokenHash()).isEqualTo(TokenCodec.hash(issued.rawToken()));
         assertThat(token.getTokenHash()).doesNotContain(issued.rawToken());
         assertThat(token.toString()).doesNotContain(issued.rawToken());
         assertThat(issued.rawToken()).hasSize(43);
-        assertThat(issued.expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+        assertThat(issued.expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(48)));
+    }
+
+    @Test
+    void aTtlAboveFortyEightHoursFailsFastAndNamesTheSetting() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> new AccountTokenService(tokens, new TokenCodec(), clock,
+                Duration.ofHours(48).plusSeconds(1), Duration.ofHours(24)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.tokens.invitation-ttl")
+                .hasMessageContaining("APP_INVITATION_TTL")
+                .hasMessageContaining("48");
+        assertThatThrownBy(() -> new AccountTokenService(tokens, new TokenCodec(), clock,
+                Duration.ofHours(48), Duration.ofDays(7)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.tokens.reset-ttl")
+                .hasMessageContaining("APP_RESET_TTL");
+    }
+
+    @Test
+    void aTtlThatIsZeroOrNegativeFailsFast() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> new AccountTokenService(tokens, new TokenCodec(), clock,
+                Duration.ZERO, Duration.ofHours(24)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.tokens.invitation-ttl");
+    }
+
+    @Test
+    void exactlyFortyEightHoursIsAccepted() {
+        new AccountTokenService(tokens, new TokenCodec(), Clock.fixed(NOW, ZoneOffset.UTC),
+                Duration.ofHours(48), Duration.ofHours(48));
     }
 
     @Test
@@ -190,11 +223,11 @@ class AccountTokenServiceTest {
     @Test
     void theResetTtlIsIndependentOfTheInvitationTtl() {
         AccountTokenService custom = new AccountTokenService(tokens, new TokenCodec(),
-                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofDays(7), Duration.ofHours(1));
+                Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(48), Duration.ofHours(1));
         when(tokens.save(any())).thenAnswer(call -> call.getArgument(0));
 
         assertThat(custom.issuePasswordReset(7L, 42L).expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(1)));
-        assertThat(custom.issueInvitation(7L, null).expiresAt()).isEqualTo(NOW.plus(Duration.ofDays(7)));
+        assertThat(custom.issueInvitation(7L, null).expiresAt()).isEqualTo(NOW.plus(Duration.ofHours(48)));
     }
 
     @Test

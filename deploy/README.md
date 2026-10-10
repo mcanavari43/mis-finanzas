@@ -919,8 +919,12 @@ APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 - A link is shown once, in the page that creates it: the database keeps only a
   hash, so a lost link cannot be recovered, only revoked and replaced. Send it
   over a private channel.
-- Lifetimes: invitations last 7 days (`APP_INVITATION_TTL`), reset links 24
-  hours (`APP_RESET_TTL`); both accept values such as `48h` or `7d`.
+- Lifetimes: invitations last 48 hours (`APP_INVITATION_TTL`), reset links 24
+  hours (`APP_RESET_TTL`). Both accept values such as `12h` or `48h`, and 48
+  hours is the maximum: the app refuses to start if either is set higher (so an
+  old `APP_INVITATION_TTL=7d` in a `.env` file must be lowered or removed).
+- Each pending invitation and reset link has a Regenerate button in the admin
+  panel: it revokes that link and shows a new one (once) for the same target.
 - nginx access logs record the query string of `/register?token=...` and
   `/reset?token=...`. Strip the query string for those two paths from the access
   log format (S7 of the multi-user rollout ships the nginx notes).

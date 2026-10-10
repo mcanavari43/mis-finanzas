@@ -28,12 +28,12 @@ class AccountTokenServiceWiringTest {
     private UserRepository users;
 
     @Test
-    void invitationsExpireAfterSevenDaysByDefault() {
+    void invitationsExpireAfterFortyEightHoursByDefault() {
         long admin = Owners.create(users, "admin@example.com");
 
         IssuedToken issued = tokens.issueInvitation(admin, "default ttl");
 
-        assertThat(issued.expiresAt()).isCloseTo(Instant.now().plus(Duration.ofDays(7)), within(1, ChronoUnit.MINUTES));
+        assertThat(issued.expiresAt()).isCloseTo(Instant.now().plus(Duration.ofHours(48)), within(1, ChronoUnit.MINUTES));
         assertThat(tokens.isRedeemable(issued.rawToken(), TokenPurpose.INVITATION))
                 .isTrue();
     }
