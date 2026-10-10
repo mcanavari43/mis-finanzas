@@ -282,6 +282,19 @@ class AdminControllerIT {
                 .andExpect(content().string(not(containsString("/admin"))));
     }
 
+    @Test
+    void theHeaderControlsKeepAnAccessibleNameWhenTheyCollapseToIcons() throws Exception {
+        String body = mockMvc.perform(get("/dashboard").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // On narrow screens the visible text is hidden by CSS: the aria-label carries the name.
+        assertThat(body).containsPattern("<a [^>]*href=\"/admin\"[^>]*aria-label=\"Administración\"");
+        assertThat(body).containsPattern("<button [^>]*aria-label=\"Salir\"");
+        assertThat(count(body, "class=\"topbar-label\"")).as("visible text kept for wider screens")
+                .isGreaterThanOrEqualTo(2);
+    }
+
     // ---- the user list --------------------------------------------------------------------
 
     @Test

@@ -37,7 +37,7 @@
     <header class="topbar">
         <a class="brand" th:href="@{/dashboard}">
             <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
-            <span th:text="#{app.title}">Mis Finanzas</span>
+            <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
         </a>
         <nav class="locale-switch" th:aria-label="#{nav.language}">
             <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
@@ -47,16 +47,27 @@
                th:classappend="${#locale.language == 'it'} ? 'is-active'"
                th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
         </nav>
-        <!-- Administration: shown to admins only (the server answers 404 to everyone else). -->
-        <a class="button button-ghost" th:href="@{/admin}" th:unless="${demoMode}"
-           sec:authorize="hasRole('ADMIN')" th:text="#{admin.nav}">Administration</a>
-        <a class="button button-ghost" th:href="@{/settings}" th:unless="${demoMode}"
-           sec:authorize="isAuthenticated()" th:text="#{nav.settings}">Settings</a>
-        <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->
-        <form class="logout-form" th:action="@{/logout}" method="post" th:unless="${demoMode}"
-              sec:authorize="isAuthenticated()">
-            <button type="submit" class="button button-ghost" th:text="#{nav.logout}">Sign out</button>
-        </form>
+        <!-- Account controls. Below 720px they collapse to icon buttons (the text is hidden by CSS),
+             so each one carries an aria-label with the same text as its accessible name. -->
+        <div class="topbar-actions" th:unless="${demoMode}" sec:authorize="isAuthenticated()">
+            <!-- Administration: shown to admins only (the server answers 404 to everyone else). -->
+            <a class="button button-ghost topbar-action" th:href="@{/admin}" sec:authorize="hasRole('ADMIN')"
+               th:aria-label="#{admin.nav}">
+                <svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3Zm0 2.2 6 2.2V11c0 3.9-2.5 7.6-6 8.9-3.5-1.3-6-5-6-8.9V6.4l6-2.2Zm-1 10.4-2.3-2.3-1.4 1.4 3.7 3.7 5.7-5.7-1.4-1.4-4.3 4.3Z"/></svg>
+                <span class="topbar-label" th:text="#{admin.nav}">Administration</span>
+            </a>
+            <a class="button button-ghost topbar-action" th:href="@{/settings}" th:aria-label="#{nav.settings}">
+                <svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M18.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L14 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L5.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L10 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.1-1.6ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
+                <span class="topbar-label" th:text="#{nav.settings}">Settings</span>
+            </a>
+            <!-- Sign out is a CSRF-protected POST; there is no session to end in the demo. -->
+            <form class="logout-form" th:action="@{/logout}" method="post">
+                <button type="submit" class="button button-ghost topbar-action" th:aria-label="#{nav.logout}">
+                    <svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5v-2H5V5h5V3Zm6.6 4.6-1.4 1.4 2 2H9v2h8.2l-2 2 1.4 1.4L21 12l-4.4-4.4Z"/></svg>
+                    <span class="topbar-label" th:text="#{nav.logout}">Sign out</span>
+                </button>
+            </form>
+        </div>
     </header>
     <nav class="tabbar" th:aria-label="#{nav.main}">
         <a class="tab" th:href="@{/dashboard}" th:classappend="${active == 'dashboard'} ? 'is-active'"
