@@ -341,6 +341,156 @@ class AdminAccountServiceTest {
         assertThat(service.revokeInvitation(actor(), 987654L)).isFalse();
     }
 
+    // ---- regenerating a pending link ------------------------------------------------------
+
+    @Test
+    void regeneratingAnInvitationRevokesTheOldLinkAndIssuesANewOneWithTheSameNote() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink old = service.issueInvitation(boss, "for Ana");
+        IssuedLink other = service.issueInvitation(boss, "for Ben");
+
+        IssuedLink fresh = service.regenerateInvitation(actor(), old.id()).orElseThrow();
+
+        assertThat(fresh.id()).isNotEqualTo(old.id());
+        assertThat(tokens.isRedeemable(tokenOf(old, "/register"), TokenPurpose.INVITATION)).isFalse();
+        assertThat(tokens.isRedeemable(tokenOf(fresh, "/register"), TokenPurpose.INVITATION)).isTrue();
+        assertThat(tokens.isRedeemable(tokenOf(other, "/register"), TokenPurpose.INVITATION)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT label FROM account_token WHERE id = ?", String.class, fresh.id())).isEqualTo("for Ana");
+        assertThat(fresh.expiresAt()).isAfter(old.expiresAt().minusSeconds(1));
+        assertThat(service.pendingInvitations()).extracting(InvitationView::id)
+                .containsExactlyInAnyOrder(fresh.id(), other.id());
+    }
+
+    @Test
+    void regeneratingAnInvitationIsAuditedAsRevokedThenIssuedByTheActingAdmin() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink old = service.issueInvitation(boss, null);
+        jdbc.update("DELETE FROM account_audit");
+
+        service.regenerateInvitation(actor(), old.id()).orElseThrow();
+
+        assertThat(auditActions()).containsExactly("INVITATION_REVOKED", "INVITATION_ISSUED");
+        assertThat(jdbc.queryForList("SELECT actor_user_id FROM account_audit", Long.class)).containsOnly(actor());
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnlyNulls();
+    }
+
+    @Test
+    void regeneratingAnInvitationThatIsNotPendingChangesAndAuditsNothing() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink revoked = service.issueInvitation(boss, "revoked");
+        IssuedLink used = service.issueInvitation(boss, "used");
+        service.revokeInvitation(boss, revoked.id());
+        tokens.redeem(tokenOf(used, "/register"), TokenPurpose.INVITATION);
+        AccountToken expired = tokenRepository.save(AccountToken.invitation("e".repeat(64), boss, "expired",
+                Instant.now().minusSeconds(7200), Instant.now().minusSeconds(3600)));
+        IssuedLink reset = service.issuePasswordReset(boss, account("ana@example.com", UserRole.USER, true));
+        jdbc.update("DELETE FROM account_audit");
+        Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class);
+
+        assertThat(service.regenerateInvitation(actor(), revoked.id())).isEmpty();
+        assertThat(service.regenerateInvitation(actor(), used.id())).isEmpty();
+        assertThat(service.regenerateInvitation(actor(), expired.getId())).isEmpty();
+        assertThat(service.regenerateInvitation(actor(), reset.id())).isEmpty();
+        assertThat(service.regenerateInvitation(actor(), 987654L)).isEmpty();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(before);
+        assertThat(auditActions()).isEmpty();
+        assertThat(tokens.isRedeemable(tokenOf(reset, "/reset"), TokenPurpose.PASSWORD_RESET)).isTrue();
+    }
+
+    @Test
+    void regeneratingAResetLinkRevokesTheOldOneAndIssuesANewOneForTheSameUser() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        long ben = account("ben@example.com", UserRole.USER, true);
+        IssuedLink old = service.issuePasswordReset(boss, ana);
+        IssuedLink others = service.issuePasswordReset(boss, ben);
+        jdbc.update("DELETE FROM account_audit");
+
+        IssuedLink fresh = service.regeneratePasswordReset(boss, old.id()).orElseThrow();
+
+        assertThat(fresh.id()).isNotEqualTo(old.id());
+        assertThat(tokens.isRedeemable(tokenOf(old, "/reset"), TokenPurpose.PASSWORD_RESET)).isFalse();
+        assertThat(tokens.isRedeemable(tokenOf(fresh, "/reset"), TokenPurpose.PASSWORD_RESET)).isTrue();
+        assertThat(tokens.isRedeemable(tokenOf(others, "/reset"), TokenPurpose.PASSWORD_RESET)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT user_id FROM account_token WHERE id = ?", Long.class, fresh.id())).isEqualTo(ana);
+        assertThat(Duration.between(Instant.now(), fresh.expiresAt())).isBetween(Duration.ofHours(23),
+                Duration.ofHours(25));
+        assertThat(auditActions()).containsExactly("RESET_REVOKED", "RESET_ISSUED");
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnly(ana);
+        assertThat(jdbc.queryForList("SELECT actor_user_id FROM account_audit", Long.class)).containsOnly(boss);
+    }
+
+    @Test
+    void regeneratingAResetLinkThatIsNotPendingChangesAndAuditsNothing() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        IssuedLink revoked = service.issuePasswordReset(boss, ana);
+        service.revokePasswordReset(boss, revoked.id());
+        IssuedLink used = service.issuePasswordReset(boss, ana);
+        tokens.redeem(tokenOf(used, "/reset"), TokenPurpose.PASSWORD_RESET);
+        IssuedLink invitation = service.issueInvitation(boss, null);
+        jdbc.update("DELETE FROM account_audit");
+        Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class);
+
+        assertThat(service.regeneratePasswordReset(boss, revoked.id())).isEmpty();
+        assertThat(service.regeneratePasswordReset(boss, used.id())).isEmpty();
+        assertThat(service.regeneratePasswordReset(boss, invitation.id())).isEmpty();
+        assertThat(service.regeneratePasswordReset(boss, 987654L)).isEmpty();
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(before);
+        assertThat(auditActions()).isEmpty();
+        assertThat(tokens.isRedeemable(tokenOf(invitation, "/register"), TokenPurpose.INVITATION)).isTrue();
+    }
+
+    @Test
+    void regeneratingAResetLinkForANowDisabledUserIsRefusedAndKeepsTheOldLink() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        IssuedLink old = service.issuePasswordReset(boss, ana);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
+        jdbc.update("DELETE FROM account_audit");
+        Integer before = jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class);
+
+        assertThat(rejection(() -> service.regeneratePasswordReset(boss, old.id())).getMessageKey())
+                .isEqualTo("admin.error.resetDisabled");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(before);
+        assertThat(tokens.isRedeemable(tokenOf(old, "/reset"), TokenPurpose.PASSWORD_RESET)).isTrue();
+        assertThat(auditActions()).isEmpty();
+    }
+
+    @Test
+    void twoAdminsRegeneratingTheSameInvitationAtOnceLeaveExactlyOneNewLink() throws Exception {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink old = service.issueInvitation(boss, "race");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Boolean>> results = List.of(
+                    pool.submit(() -> {
+                        start.await();
+                        return service.regenerateInvitation(boss, old.id()).isPresent();
+                    }),
+                    pool.submit(() -> {
+                        start.await();
+                        return service.regenerateInvitation(boss, old.id()).isPresent();
+                    }));
+            start.countDown();
+            int succeeded = 0;
+            for (Future<Boolean> result : results) {
+                if (result.get(30, TimeUnit.SECONDS)) {
+                    succeeded++;
+                }
+            }
+            assertThat(succeeded).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(service.pendingInvitations()).hasSize(1);
+        assertThat(service.pendingInvitations().get(0).id()).isNotEqualTo(old.id());
+    }
+
     // ---- password-reset links -------------------------------------------------------------
 
     @Test

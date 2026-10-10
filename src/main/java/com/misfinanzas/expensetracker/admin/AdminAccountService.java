@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -194,6 +195,28 @@ public class AdminAccountService {
         }));
     }
 
+    /**
+     * Replaces a pending invitation by a new one with the same note: the old link is revoked (only if it
+     * is still pending) and, only if that revoke succeeded, a new one is issued, all in one transaction.
+     * The audit trail gets INVITATION_REVOKED and INVITATION_ISSUED. Empty when the invitation is
+     * unknown, used, revoked or expired; then nothing is changed. The returned link is the only time the
+     * new raw token is available.
+     */
+    public Optional<IssuedLink> regenerateInvitation(long adminId, long invitationId) {
+        IssuedToken issued = transaction.execute(status -> {
+            AccountToken pending = tokens.pendingInvitations().stream()
+                    .filter(token -> token.getId().equals(invitationId)).findFirst().orElse(null);
+            if (pending == null || !tokens.revokeInvitation(invitationId)) {
+                return null;
+            }
+            record(adminId, null, AuditAction.INVITATION_REVOKED);
+            IssuedToken token = tokens.issueInvitation(adminId, pending.getLabel());
+            record(adminId, null, AuditAction.INVITATION_ISSUED);
+            return token;
+        });
+        return Optional.ofNullable(issued).map(token -> link(token, REGISTER_PATH));
+    }
+
     // ---- password-reset links -------------------------------------------------------------
 
     /**
@@ -207,18 +230,55 @@ public class AdminAccountService {
         IssuedToken issued = transaction.execute(status -> {
             User target = users.findById(targetUserId)
                     .orElseThrow(() -> new NoSuchElementException("No such account"));
-            if (target.getRole() != UserRole.USER || targetUserId == adminId) {
-                throw new AdminRejectedException("admin.error.resetNotAllowed");
-            }
-            if (!target.isEnabled()) {
-                throw new AdminRejectedException("admin.error.resetDisabled");
-            }
+            requireResettable(adminId, target);
             tokens.revokePendingPasswordResets(targetUserId);
             IssuedToken token = tokens.issuePasswordReset(adminId, targetUserId);
             record(adminId, targetUserId, AuditAction.RESET_ISSUED);
             return token;
         });
         return link(issued, RESET_PATH);
+    }
+
+    /**
+     * Replaces a pending reset link by a new one for the same user: the old link is revoked (only if it
+     * is still pending) and, only if that revoke succeeded, a new one is issued, all in one transaction.
+     * The same rules as {@link #issuePasswordReset} apply to the user. Audited as RESET_REVOKED then
+     * RESET_ISSUED. Empty when the link is unknown, used, revoked or expired; then nothing is changed.
+     *
+     * @throws AdminRejectedException {@code admin.error.resetNotAllowed} or {@code admin.error.resetDisabled};
+     *                                the old link then stays pending
+     */
+    public Optional<IssuedLink> regeneratePasswordReset(long adminId, long resetId) {
+        IssuedToken issued = transaction.execute(status -> {
+            Long targetUserId = tokens.pendingPasswordResets().stream()
+                    .filter(token -> token.getId().equals(resetId)).map(AccountToken::getUserId).findFirst()
+                    .orElse(null);
+            if (targetUserId == null) {
+                return null;
+            }
+            User target = users.findById(targetUserId).orElse(null);
+            if (target == null) {
+                return null;
+            }
+            requireResettable(adminId, target);
+            if (!tokens.revokePasswordReset(resetId)) {
+                return null;
+            }
+            record(adminId, targetUserId, AuditAction.RESET_REVOKED);
+            IssuedToken token = tokens.issuePasswordReset(adminId, targetUserId);
+            record(adminId, targetUserId, AuditAction.RESET_ISSUED);
+            return token;
+        });
+        return Optional.ofNullable(issued).map(token -> link(token, RESET_PATH));
+    }
+
+    private static void requireResettable(long adminId, User target) {
+        if (target.getRole() != UserRole.USER || target.getId() == adminId) {
+            throw new AdminRejectedException("admin.error.resetNotAllowed");
+        }
+        if (!target.isEnabled()) {
+            throw new AdminRejectedException("admin.error.resetDisabled");
+        }
     }
 
     public List<ResetView> pendingPasswordResets() {
