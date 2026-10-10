@@ -15,6 +15,9 @@
 <th:block th:replace="~{fragments/layout :: nav('dashboard')}"></th:block>
 <main id="main" class="page">
     <h1 class="visually-hidden" th:text="#{dashboard.heading}">Dashboard</h1>
+    <th:block th:if="${adminResetNotice != null}">
+        <th:block th:replace="~{fragments/layout :: adminResetNotice(${adminResetNotice})}"></th:block>
+    </th:block>
 
     <div class="period-bar">
         <a class="icon-button"

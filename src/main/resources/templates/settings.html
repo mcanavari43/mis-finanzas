@@ -9,6 +9,10 @@
 <main id="main" class="page page-narrow">
     <h1 class="page-title" th:text="#{settings.heading}">Settings</h1>
 
+    <th:block th:if="${adminResetNotice != null}">
+        <th:block th:replace="~{fragments/layout :: adminResetNotice(${adminResetNotice})}"></th:block>
+    </th:block>
+
     <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}}">Saved.</p>
 
     <form class="card form" th:action="@{/settings/ai}" method="post" th:object="${form}" novalidate
@@ -46,6 +50,43 @@
     <form class="card form" th:if="${maskedKey != null}" th:action="@{/settings/ai/delete}" method="post"
           th:attr="data-confirm=#{settings.ai.removeConfirm}">
         <button class="button button-danger-ghost" type="submit" th:text="#{settings.ai.remove}">Remove key</button>
+    </form>
+
+    <form id="password" class="card form" th:action="@{/settings/password}" method="post"
+          th:object="${passwordForm}" novalidate autocomplete="off">
+        <h2 class="card-title" th:text="#{settings.password.heading}">Password</h2>
+        <p class="muted" th:text="#{settings.password.intro}">Changing it signs you out everywhere else.</p>
+        <p class="notice notice-error" role="alert" th:each="error : ${#fields.globalErrors()}" th:text="${error}">
+            Error</p>
+        <!-- Write-only: no value attribute on any of these, ever. -->
+        <div class="field" th:classappend="${#fields.hasErrors('currentPassword')} ? 'has-error'">
+            <label class="field-label" for="currentPassword" th:text="#{settings.password.current}">
+                Current password</label>
+            <input id="currentPassword" class="input" type="password" name="currentPassword"
+                   autocomplete="current-password" maxlength="128" required/>
+            <span class="fieldError" th:if="${#fields.hasErrors('currentPassword')}"
+                  th:errors="*{currentPassword}">Error</span>
+        </div>
+        <div class="field" th:classappend="${#fields.hasErrors('newPassword')} ? 'has-error'">
+            <label class="field-label" for="newPassword" th:text="#{settings.password.new}">New password</label>
+            <input id="newPassword" class="input" type="password" name="newPassword" autocomplete="new-password"
+                   minlength="12" maxlength="64" required/>
+            <span class="muted" th:text="#{register.passwordHint}">Between 12 and 64 characters.</span>
+            <span class="fieldError" th:if="${#fields.hasErrors('newPassword')}" th:errors="*{newPassword}">
+                Error</span>
+        </div>
+        <div class="field" th:classappend="${#fields.hasErrors('confirmPassword')} ? 'has-error'">
+            <label class="field-label" for="confirmPassword" th:text="#{register.confirmPassword}">
+                Repeat the password</label>
+            <input id="confirmPassword" class="input" type="password" name="confirmPassword"
+                   autocomplete="new-password" maxlength="64" required/>
+            <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
+                  th:errors="*{confirmPassword}">Error</span>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{settings.password.submit}">
+                Change password</button>
+        </div>
     </form>
 </main>
 </body>

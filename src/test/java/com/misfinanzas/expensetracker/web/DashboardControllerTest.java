@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -41,6 +42,9 @@ class DashboardControllerTest {
 
     @MockBean
     private com.misfinanzas.expensetracker.service.InsightsService insightsService;
+
+    @MockBean
+    private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
 
     @Test
     void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
@@ -167,5 +171,27 @@ class DashboardControllerTest {
                 .isEqualByComparingTo("7.50");
         assertThat(DashboardController.balance(null, new BigDecimal("3.00"))).isEqualByComparingTo("-3.00");
         assertThat(DashboardController.balance(new BigDecimal("4.00"), null)).isEqualByComparingTo("4.00");
+    }
+
+    @Test
+    void dashboard_showsTheAdminResetNoticeWithItsDateAndTimeToTheUserItBelongsTo() throws Exception {
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDateTime.of(2026, 10, 10, 8, 30)));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("adminResetNotice", LocalDateTime.of(2026, 10, 10, 8, 30)))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("enlace emitido por el administrador")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("10 oct 2026 08:30")));
+    }
+
+    @Test
+    void dashboard_showsNoNoticeToAUserWithoutAnAdminReset() throws Exception {
+        when(resetNotice.noticeFor(1L)).thenReturn(java.util.Optional.of(LocalDateTime.of(2026, 10, 10, 8, 30)));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(2))))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeDoesNotExist("adminResetNotice"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("enlace emitido por el administrador"))));
     }
 }

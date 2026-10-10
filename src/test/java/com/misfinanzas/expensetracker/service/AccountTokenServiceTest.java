@@ -218,4 +218,43 @@ class AccountTokenServiceTest {
         assertThat(service.pendingInvitations()).isSameAs(invitations);
         assertThat(service.pendingPasswordResets()).isSameAs(resets);
     }
+
+    @Test
+    void aRedeemableLinkNamesItsTarget() {
+        String raw = new TokenCodec().newToken();
+        String hash = TokenCodec.hash(raw);
+        when(tokens.isRedeemable(hash, TokenPurpose.PASSWORD_RESET, NOW)).thenReturn(true);
+        when(tokens.findByTokenHash(hash))
+                .thenReturn(java.util.Optional.of(AccountToken.passwordReset(hash, 42L, 7L, NOW, NOW)));
+
+        assertThat(service.redeemableTarget(raw, TokenPurpose.PASSWORD_RESET)).contains(42L);
+    }
+
+    @Test
+    void aLinkThatCannotBeRedeemedHasNoTargetAndIsNotLookedUp() {
+        String raw = new TokenCodec().newToken();
+        when(tokens.isRedeemable(TokenCodec.hash(raw), TokenPurpose.PASSWORD_RESET, NOW)).thenReturn(false);
+
+        assertThat(service.redeemableTarget(raw, TokenPurpose.PASSWORD_RESET)).isEmpty();
+        verify(tokens, never()).findByTokenHash(anyString());
+    }
+
+    @Test
+    void anInvitationHasNoTargetEvenWhenRedeemable() {
+        String raw = new TokenCodec().newToken();
+        String hash = TokenCodec.hash(raw);
+        when(tokens.isRedeemable(hash, TokenPurpose.INVITATION, NOW)).thenReturn(true);
+        when(tokens.findByTokenHash(hash))
+                .thenReturn(java.util.Optional.of(AccountToken.invitation(hash, 7L, null, NOW, NOW)));
+
+        assertThat(service.redeemableTarget(raw, TokenPurpose.INVITATION)).isEmpty();
+    }
+
+    @Test
+    void implausibleTokensHaveNoTargetAndNeverTouchTheRepository() {
+        assertThat(service.redeemableTarget(null, TokenPurpose.PASSWORD_RESET)).isEmpty();
+        assertThat(service.redeemableTarget("  ", TokenPurpose.PASSWORD_RESET)).isEmpty();
+        assertThat(service.redeemableTarget("x".repeat(129), TokenPurpose.PASSWORD_RESET)).isEmpty();
+        verifyNoInteractions(tokens);
+    }
 }

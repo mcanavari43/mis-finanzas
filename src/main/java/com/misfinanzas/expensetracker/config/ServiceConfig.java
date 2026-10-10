@@ -9,14 +9,18 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
+import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SecretCipher;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
@@ -120,6 +124,35 @@ public class ServiceConfig {
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /**
+     * The "your password was reset with an admin link" notice stays visible for
+     * {@code app.password-reset-notice-window} (two hours by default) after the reset.
+     */
+    @Bean
+    public AdminResetNoticeService adminResetNoticeService(UserRepository users, Clock clock,
+                                                           @Value("${app.password-reset-notice-window:2h}") Duration window) {
+        return new AdminResetNoticeService(users, clock, window);
+    }
+
+    /** Changing one's own password; also the second half of a reset-link redemption. */
+    @Bean
+    @Profile("!demo")
+    public PasswordChangeService passwordChangeService(UserRepository users, AccountTokenService tokens,
+                                                       PasswordEncoder encoder, PasswordPolicy policy,
+                                                       SessionRevoker sessionRevoker, RateLimiter limiter,
+                                                       PlatformTransactionManager transactionManager, Clock clock) {
+        return new PasswordChangeService(users, tokens, encoder, policy, sessionRevoker, limiter,
+                transactionManager, clock);
+    }
+
+    /** Redemption of an admin-issued reset link. There is no reset in the demo profile. */
+    @Bean
+    @Profile("!demo")
+    public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
+                                                     PasswordChangeService passwordChange) {
+        return new PasswordResetService(tokens, users, passwordChange);
     }
 
     /**

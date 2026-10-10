@@ -264,6 +264,27 @@ class DemoProfileIntegrationTest {
     }
 
     @Test
+    void passwordResetAndChangeDoNotExistInTheDemoEvenWithAToken() throws Exception {
+        mockMvc.perform(get("/reset").param("token", "anything")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/reset").with(csrf()).param("token", "anything").param("password", "correct-horse-battery")
+                        .param("confirmPassword", "correct-horse-battery"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/settings/password").with(csrf()).param("currentPassword", "x")
+                        .param("newPassword", "correct-horse-battery").param("confirmPassword", "correct-horse-battery"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theDemoHasNoPasswordServicesOrControllers() {
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.PasswordChangeService.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.PasswordResetService.class)).isEmpty();
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.web.PasswordResetController.class)).isEmpty();
+    }
+
+    @Test
     void theDemoHasNoCipherBeanAndNeedsNoMasterKey() {
         assertThat(applicationContext.getBeanNamesForType(com.misfinanzas.expensetracker.security.SecretCipher.class))
                 .isEmpty();

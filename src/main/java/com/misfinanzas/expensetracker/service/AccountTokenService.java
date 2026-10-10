@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Issues, checks, redeems and revokes account tokens (invitations and password
@@ -90,6 +91,17 @@ public class AccountTokenService {
     /** Read-only validity check (for rendering a form); does not consume the token. */
     public boolean isRedeemable(String rawToken, TokenPurpose purpose) {
         return plausible(rawToken) && tokens.isRedeemable(TokenCodec.hash(rawToken), purpose, clock.instant());
+    }
+
+    /**
+     * The account a redeemable password-reset token belongs to; empty when the token is unusable, of
+     * another purpose, or has no target (an invitation). Read-only: the token is not consumed.
+     */
+    public Optional<Long> redeemableTarget(String rawToken, TokenPurpose purpose) {
+        if (!isRedeemable(rawToken, purpose)) {
+            return Optional.empty();
+        }
+        return tokens.findByTokenHash(TokenCodec.hash(rawToken)).map(AccountToken::getUserId);
     }
 
     /** True when this call consumed the token; false when it is unknown, used, revoked, expired or of another purpose. */

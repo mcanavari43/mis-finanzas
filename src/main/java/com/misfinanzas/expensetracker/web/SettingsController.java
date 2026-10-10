@@ -1,10 +1,17 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
+import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import com.misfinanzas.expensetracker.domain.AiProvider;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
@@ -31,10 +38,17 @@ public class SettingsController {
 
     private static final String MASK = "••••";
 
-    private final AiSettingsService aiSettings;
+    private static final String REMEMBER_ME_COOKIE = "remember-me";
 
-    public SettingsController(AiSettingsService aiSettings) {
+    private final AiSettingsService aiSettings;
+    private final PasswordChangeService passwordChange;
+    private final AdminResetNoticeService resetNotice;
+
+    public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
+                              AdminResetNoticeService resetNotice) {
         this.aiSettings = aiSettings;
+        this.passwordChange = passwordChange;
+        this.resetNotice = resetNotice;
     }
 
     @GetMapping
@@ -45,6 +59,10 @@ public class SettingsController {
             form.setProvider(current.map(AiSettingsView::provider).orElse(AiProvider.OPENROUTER));
             model.addAttribute("form", form);
         }
+        if (!model.containsAttribute("passwordForm")) {
+            model.addAttribute("passwordForm", new PasswordChangeForm());
+        }
+        resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         model.addAttribute("providers", AiProvider.values());
         model.addAttribute("maskedKey", current.map(view -> MASK + view.keyHint()).orElse(null));
         return "settings";
@@ -73,5 +91,58 @@ public class SettingsController {
         aiSettings.remove(userId);
         redirect.addFlashAttribute("notice", "settings.ai.removedNotice");
         return "redirect:/settings";
+    }
+
+    /** The password form lives on the settings page; this keeps the bookmarkable URL working. */
+    @GetMapping("/password")
+    public String passwordPage() {
+        return "redirect:/settings#password";
+    }
+
+    /**
+     * Changes the signed-in user's password. The current session stays signed in; every other session,
+     * every remember-me token and every pending reset link of the account is revoked. No password is ever
+     * echoed back or logged.
+     */
+    @PostMapping("/password")
+    public String changePassword(@CurrentUserId long userId,
+                                 @ModelAttribute("passwordForm") PasswordChangeForm form, BindingResult bindingResult,
+                                 HttpServletRequest request, HttpServletResponse response, Model model,
+                                 RedirectAttributes redirect) {
+        String current = form.getCurrentPassword();
+        String next = form.getNewPassword();
+        boolean mismatch = next == null || !next.equals(form.getConfirmPassword());
+        // Whatever happens next, no password may travel back to the page or into a binding error.
+        form.setCurrentPassword(null);
+        form.setNewPassword(null);
+        form.setConfirmPassword(null);
+        if (mismatch) {
+            bindingResult.rejectValue("confirmPassword", "register.password.mismatch");
+            return show(userId, model);
+        }
+        HttpSession session = request.getSession(false);
+        try {
+            passwordChange.change(userId, current, next, session == null ? null : session.getId());
+        } catch (PasswordRejectedException e) {
+            if ("throttle".equals(e.getField())) {
+                response.setStatus(429);
+                bindingResult.reject(e.getMessageKey());
+            } else {
+                bindingResult.rejectValue(e.getField(), e.getMessageKey());
+            }
+            return show(userId, model);
+        }
+        clearRememberMeCookie(request, response);
+        redirect.addFlashAttribute("notice", "settings.password.savedNotice");
+        return "redirect:/settings";
+    }
+
+    /** All remember-me tokens were just deleted, so the browser's cookie is dead weight. */
+    private static void clearRememberMeCookie(HttpServletRequest request, HttpServletResponse response) {
+        Cookie cookie = new Cookie(REMEMBER_ME_COOKIE, null);
+        cookie.setMaxAge(0);
+        cookie.setPath(request.getContextPath().isEmpty() ? "/" : request.getContextPath());
+        cookie.setHttpOnly(true);
+        response.addCookie(cookie);
     }
 }
