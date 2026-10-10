@@ -78,6 +78,7 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (LOGIN_POST.matches(request) && isBlocked(request)) {
+            LoginEmailMemory.remember(request, request.getParameter("email"));
             response.sendRedirect(request.getContextPath() + LOGIN_LOCKED_URL);
             return;
         }

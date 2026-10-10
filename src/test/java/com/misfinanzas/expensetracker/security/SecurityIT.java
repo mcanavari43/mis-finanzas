@@ -198,6 +198,32 @@ class SecurityIT {
     }
 
     @Test
+    void aFailedSignInKeepsTheTypedEmailForTheNextPageViewOnlyAndNeverInTheUrl() throws Exception {
+        LoginResult failed = login(EMAIL, "not-the-password!", false);
+
+        assertThat(failed.reply().location()).doesNotContain("ana");
+        Reply first = get("/login?error", failed.jar());
+        Reply second = get("/login", failed.jar());
+        assertThat(first.body()).contains("value=\"" + EMAIL + "\"");
+        assertThat(second.body()).doesNotContain(EMAIL);
+        assertThat(get("/login?error", Map.of()).body()).doesNotContain(EMAIL);
+    }
+
+    @Test
+    void theSessionIdChangesOnSuccessEvenWhenAFailedAttemptCreatedOne() throws Exception {
+        LoginResult failed = login(EMAIL, "not-the-password!", false);
+        String before = failed.jar().get("JSESSIONID");
+        Reply page = get("/login?error", failed.jar());
+
+        Reply success = post("/login", failed.jar(), Map.of("email", EMAIL, "password", PASSWORD, "_csrf", page.csrf()));
+
+        assertThat(success.location()).endsWith("/dashboard");
+        if (before != null) {
+            assertThat(success.cookies().get("JSESSIONID")).isNotNull().isNotEqualTo(before);
+        }
+    }
+
+    @Test
     void theLockedPageShowsTheDistinctPausedNoticeAndNotTheWrongPasswordOne() throws Exception {
         Reply lockedPage = get("/login?locked", Map.of());
 

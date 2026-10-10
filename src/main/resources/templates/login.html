@@ -35,12 +35,13 @@
         <div class="field">
             <label class="field-label" for="email" th:text="#{login.email}">Email</label>
             <input id="email" class="input" type="email" name="email" autocomplete="username"
-                   autocapitalize="none" spellcheck="false" required autofocus/>
+                   autocapitalize="none" spellcheck="false" maxlength="254" th:value="${typedEmail}"
+                   th:autofocus="${typedEmail == null}" required/>
         </div>
         <div class="field">
             <label class="field-label" for="password" th:text="#{login.password}">Password</label>
             <input id="password" class="input" type="password" name="password"
-                   autocomplete="current-password" required/>
+                   autocomplete="current-password" th:autofocus="${typedEmail != null}" required/>
         </div>
         <label class="remember-me">
             <input type="checkbox" name="remember-me"/>
