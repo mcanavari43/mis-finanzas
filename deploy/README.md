@@ -728,16 +728,25 @@ includes the multi-user login:
 
 ```
 APP_ADMIN_EMAIL=you@example.com
-APP_ADMIN_PASSWORD=...
+APP_ADMIN_PASSWORD='...'
 ```
+
+**Watch out for `$` in any value of this file, the admin password above all.**
+Compose interpolates `$` inside `.env` values, even when the file is used as
+`env_file`, so an unquoted `APP_ADMIN_PASSWORD=abc$Wxyz` reaches the app as
+`abc` (`$Wxyz` is read as an empty variable) without any warning, and the
+admin you meant to create never exists. Wrap the value in single quotes, which
+compose takes literally (`APP_ADMIN_PASSWORD='abc$Wxyz'`), or generate the
+password without `$` (in Bitwarden, regenerate until it has none).
 
 The app creates that admin at startup, only while it has no accounts at all
 (once any account exists the variables are ignored; on the production stack of
 section 14 delete them from `.env` after the first successful boot). The
 password must be 12-64 characters (at most 72 bytes), different from the
 email and not a common password; generate it with Bitwarden. A malformed
-email or a weak password stops the container with a message naming the
-variable (never the value). If the variables are missing the container still
+email (anything but name@domain.tld, the form the login page accepts) or a
+weak password stops the container with a message naming the variable (the
+email is shown, the password never). If the variables are missing the container still
 starts and logs a warning, but nobody can log in (the login form sits behind
 nginx basic auth). Under the `prod` profile of section 14 the same situation,
 an empty database without both variables, refuses to start instead. The tenant-ownership migration (V5) gives every existing
@@ -1053,7 +1062,7 @@ chat, an issue, a commit or a shell history line.
 |---|---|---|
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` | New. Only the app and the backup job use it. |
 | `APP_MASTER_KEY` | already exists (13.10) | Reusing the interim value is simplest; a new one (`openssl rand -base64 32`) is also fine at the cutover, because the new database holds no stored AI keys yet (they were global environment variables, so every user enters theirs again in `/settings`). Afterwards, losing it makes every stored AI key unrecoverable. |
-| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | already exist (13.2) | Becomes the owner account (an admin) at the first start. The password must meet the policy (12-64 characters, not common, not the email). Remove both from `.env` after the first successful boot (14.4). |
+| `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` | already exist (13.2) | Becomes the owner account (an admin) at the first start. The password must meet the policy (12-64 characters, not common, not the email). In `.env`, wrap the password in single quotes or generate it without `$`: compose interpolates `$` and silently truncates the value (13.2). Remove both from `.env` after the first successful boot (14.4). |
 | `APP_PUBLIC_BASE_URL` | `https://finanzas.omnigestion.app` | Not secret, but required (13.11). |
 
 The old basic-auth password and the remember-device secret
