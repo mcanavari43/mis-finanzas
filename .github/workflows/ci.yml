@@ -58,15 +58,16 @@ jobs:
 
       # shellcheck is preinstalled on GitHub's Ubuntu runners.
       - name: shellcheck
-        run: shellcheck deploy/vps/*.sh deploy/nginx/check.sh
+        run: shellcheck deploy/vps/*.sh deploy/nginx/check.sh ops/migration/*.sh
 
       - name: Validation, deploy and rollback tests
         run: bash deploy/vps/test-deploy.sh
 
-      - name: Backup and smoke-check script tests
+      - name: Backup, smoke-check and migration script tests
         run: |
           bash deploy/vps/test-backup-postgres.sh
           bash deploy/vps/test-smoke-check.sh
+          bash ops/migration/test-migration.sh
 
       # Assembles the nginx files like the VPS does, runs `nginx -t` (Docker image) and
       # asserts: no basic auth, query strings kept out of access logs, security headers.
