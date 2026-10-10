@@ -26,6 +26,8 @@
     <p class="notice" role="status" th:if="${param.logout}" th:text="#{login.loggedOut}">You have signed out.</p>
     <p class="notice" role="status" th:if="${param.registered}" th:text="#{login.registered}">Account created.</p>
 
+    <p class="notice" role="status" th:if="${param.reset}" th:text="#{login.reset}">Password updated.</p>
+
     <form class="card form" th:action="@{/login}" method="post">
         <div class="field">
             <label class="field-label" for="email" th:text="#{login.email}">Email</label>

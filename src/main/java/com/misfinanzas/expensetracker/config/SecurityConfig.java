@@ -70,7 +70,7 @@ public class SecurityConfig {
     private static final String ADMIN_PATHS = "/admin/**";
 
     private static final String[] PUBLIC_PATHS = {
-            "/login", "/register", "/register/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
+            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
             "/actuator/health", "/actuator/health/**"
     };
 
