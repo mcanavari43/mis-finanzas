@@ -84,13 +84,15 @@ abstract class AbstractReceiptExtractor implements ReceiptExtractor {
         } catch (RestClientResponseException e) {
             log.warn("Receipt extraction failed: {} returned HTTP {}", labels.apiName(), e.getStatusCode().value());
         } catch (RestClientException e) {
-            log.warn("Receipt extraction failed: could not call {} ({}: {})", labels.apiName(),
-                    e.getClass().getSimpleName(), e.getMessage());
+            // Type only: transport error messages can echo request details.
+            log.warn("Receipt extraction failed: could not call {} ({})", labels.apiName(),
+                    e.getClass().getSimpleName());
         } catch (ModelResponseException e) {
             log.warn("Receipt extraction failed: could not parse {} response ({}: {})", labels.replyName(),
                     e.getClass().getSimpleName(), e.getMessage());
         } catch (RuntimeException e) {
-            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName(), e);
+            // No stack trace: a cause message could carry request data or the key.
+            log.warn("Receipt extraction failed unexpectedly ({})", e.getClass().getSimpleName());
         }
         return ExtractionResult.unreadable();
     }
