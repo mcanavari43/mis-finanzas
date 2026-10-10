@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.config;
 
+import com.misfinanzas.expensetracker.admin.AdminAccountService;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
@@ -8,6 +9,7 @@ import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
 import com.misfinanzas.expensetracker.security.SecretCipher;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
@@ -115,5 +117,19 @@ public class ServiceConfig {
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+    }
+
+    /**
+     * Account administration. Invitation and reset links are built from {@code app.public-base-url},
+     * never from the request, so a forged Host header cannot redirect them; startup fails if it is not
+     * an absolute http(s) URL. There is no admin panel in the demo profile.
+     */
+    @Bean
+    @Profile("!demo")
+    public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
+                                                   SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager,
+                                                   @Value("${app.public-base-url:}") String publicBaseUrl) {
+        return new AdminAccountService(users, tokens, sessionRevoker, transactionManager, publicBaseUrl);
     }
 }
