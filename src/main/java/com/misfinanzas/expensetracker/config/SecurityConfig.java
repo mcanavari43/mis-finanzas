@@ -70,8 +70,11 @@ public class SecurityConfig {
 
     private static final String ADMIN_PATHS = "/admin/**";
 
+    /** Exactly the bare domain: {@code /} with nothing after it. */
+    private static final String LANDING_PATH = "/";
+
     private static final String[] PUBLIC_PATHS = {
-            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/manifest.webmanifest",
+            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/landing/**", "/manifest.webmanifest",
             "/actuator/health", "/actuator/health/**"
     };
 
@@ -153,6 +156,9 @@ public class SecurityConfig {
         AntPathRequestMatcher adminPaths = new AntPathRequestMatcher(ADMIN_PATHS);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        // The public landing page (LandingController); a signed-in user is sent on to the dashboard.
+                        // Production chain only: the demo signs every visitor in, so its "/" stays the dashboard.
+                        .requestMatchers(LANDING_PATH).permitAll()
                         // The internal forward that renders the ordinary 404 page for the hidden admin area.
                         .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
                                 new AntPathRequestMatcher(HiddenAdminHandlers.UNMAPPED_PATH))).permitAll()

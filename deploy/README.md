@@ -1016,6 +1016,40 @@ APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 - A reset link is redeemed at `/reset?token=...`; the user lands on the login
   page afterwards and is not signed in automatically.
 
+### 13.12 Landing page and the Telegram contact button (APP_CONTACT_TELEGRAM_URL)
+
+An anonymous visitor to `/` sees a public landing page: what the app does, a
+"Beta" notice, a six-step guided tour with screenshots and a link to the
+sign-in page. A signed-in user going to `/` is still sent to `/dashboard`, and
+the demo (which signs every visitor in) is unchanged. The page has no form and
+collects nothing; it sets no cookie of its own.
+
+The page can show an optional **"Escribime por Telegram"** button. Its link
+comes from `APP_CONTACT_TELEGRAM_URL`:
+
+```
+APP_CONTACT_TELEGRAM_URL=https://t.me/<your_bot_or_username>
+```
+
+- **Empty (the default) hides the button entirely.** Nothing else changes.
+- Otherwise it must be a plain `https://t.me/<name>` link (a username, a bot,
+  or a `+` invite link), with no query string or fragment. Anything else stops
+  the app at startup with a message that names `app.contact-telegram-url` and
+  this section (it never echoes the value).
+- **`deploy/prod/.env.example` does not list it yet**: the owner adds the line
+  there (commented out, empty by default), and to `deploy/prod/.env` (and
+  `deploy/staging/.env` if staging should show it) once the Telegram bot or
+  account exists. Recreate the app container after changing it.
+- The screenshots live in `src/main/resources/static/landing/` (WebP, light and
+  dark). They come from the public demo (fictitious data only) and are
+  regenerated with `cd e2e && node scripts/capture-landing-screenshots.cjs`.
+- Search engines: the landing page should be indexable, so the prod nginx block
+  no longer adds `X-Robots-Tag: noindex, nofollow` (staging keeps it). The
+  sign-in, registration, reset and admin pages carry their own
+  `<meta name="robots" content="noindex, nofollow">`. If the live vhost still
+  has that `add_header X-Robots-Tag` line, remove it (14.3); the smoke check
+  (14.5) reports it.
+
 ## 14. Production cutover to the multi-user instance
 
 Replaces the interim instance (section 13: one user, H2 file, nginx basic auth)
@@ -1177,6 +1211,11 @@ sudo cp -a /etc/nginx/conf.d/finanzas-device.conf /root/finanzas-device.conf.pre
    sudo nginx -T 2>/dev/null | grep -c 'access_log /var/log/nginx/finanzas.access.log finanzas_noquery;'
    ```
 
+   The block no longer adds `X-Robots-Tag` either: the landing page at `/` is
+   public and should be indexable (13.12). If your vhost still has
+   `add_header X-Robots-Tag "noindex, nofollow" always;`, delete that line,
+   then `sudo nginx -t && sudo systemctl reload nginx`.
+
 4. Delete the remember-device map file (the new block no longer references its
    variables, and nginx fails to start if a variable disappears while the block
    still uses it, so do this after step 2):
@@ -1246,7 +1285,9 @@ deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
 ```
 
 It checks health, that `/login` is the app's own form (not a basic-auth
-prompt), that an anonymous visit to `/` goes to `/login`, that `/admin` and
+prompt), that `/` is the public landing page and carries no noindex
+`X-Robots-Tag` (13.12), that an anonymous visit to `/dashboard` goes to
+`/login`, that `/admin` and
 internal actuator endpoints are not reachable, and, over https, that each
 security header appears exactly once, HSTS carries neither `includeSubDomains`
 nor `preload`, and plain http redirects. On the VPS you can also check the

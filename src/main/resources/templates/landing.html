@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{landing.title}">Mis Finanzas</title>
+    <meta name="description" th:content="#{landing.description}"/>
+    <link rel="canonical" th:if="${canonicalUrl}" th:href="${canonicalUrl}"/>
+    <!-- Link previews (Open Graph). Absolute URLs come from app.public-base-url; without it they are left out. -->
+    <meta property="og:type" content="website"/>
+    <meta property="og:site_name" th:content="#{app.title}"/>
+    <meta property="og:title" th:content="#{landing.title}"/>
+    <meta property="og:description" th:content="#{landing.description}"/>
+    <meta property="og:locale" th:content="${#locale.language == 'it'} ? 'it_IT' : 'es_ES'"/>
+    <meta property="og:url" th:if="${canonicalUrl}" th:content="${canonicalUrl}"/>
+    <th:block th:if="${previewImageUrl}">
+        <meta property="og:image" th:content="${previewImageUrl}"/>
+        <meta property="og:image:type" content="image/webp"/>
+        <meta property="og:image:width" content="780"/>
+        <meta property="og:image:height" content="1688"/>
+        <meta property="og:image:alt" th:content="#{landing.step.dashboard.alt}"/>
+    </th:block>
+</head>
+<body class="landing">
+<a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
+<header class="topbar">
+    <span class="brand">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
+    </span>
+    <nav class="locale-switch" th:aria-label="#{nav.language}">
+        <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
+           th:classappend="${#locale.language == 'es'} ? 'is-active'"
+           th:attr="aria-current=${#locale.language == 'es'} ? 'true' : null">ES</a>
+        <a th:href="@{/locale/it}" th:text="#{locale.it}" hreflang="it" lang="it"
+           th:classappend="${#locale.language == 'it'} ? 'is-active'"
+           th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
+    </nav>
+    <a class="button button-ghost button-small landing-topbar-signin" th:href="@{/login}" th:text="#{landing.signIn}">Sign in</a>
+</header>
+
+<main id="main" class="page landing-page">
+    <section class="landing-hero" aria-labelledby="landing-title">
+        <img class="landing-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="72" height="72"/>
+        <h1 id="landing-title" class="landing-title">
+            <span th:text="#{app.title}">Mis Finanzas</span>
+            <span class="badge-beta" th:text="#{landing.beta}">Beta</span>
+        </h1>
+        <p class="landing-tagline" th:text="#{landing.tagline}">Track expenses and income.</p>
+        <p class="notice notice-warning landing-beta-notice" role="note" th:text="#{landing.betaNotice}">
+            Free invite-only beta. It may change or close.</p>
+        <div class="landing-actions">
+            <a class="button button-primary" href="#tour" th:text="#{landing.tourLink}">See how it works</a>
+            <p class="landing-signin">
+                <span th:text="#{landing.haveAccount}">I already have an account</span>
+                <span aria-hidden="true">&rarr;</span>
+                <a th:href="@{/login}" th:text="#{landing.signIn}">Sign in</a>
+            </p>
+        </div>
+    </section>
+
+    <section id="tour" class="landing-tour" aria-labelledby="tour-title">
+        <h2 id="tour-title" class="landing-section-title" th:text="#{landing.tour.title}">How it works</h2>
+        <ol class="tour-steps"
+            th:with="steps=${ {'dashboard', 'ledger', 'scan', 'budgets', 'insights', 'install'} }">
+            <li class="tour-step" th:each="step, it : ${steps}" th:id="|step-${it.count}|">
+                <figure class="tour-shot" th:if="${step != 'install'}">
+                    <picture>
+                        <source th:srcset="@{|/landing/${step}-dark.webp|}" media="(prefers-color-scheme: dark)"
+                                type="image/webp"/>
+                        <img th:src="@{|/landing/${step}-light.webp|}" th:alt="#{landing.step.__${step}__.alt}"
+                             width="390" height="844" loading="lazy" decoding="async"/>
+                    </picture>
+                </figure>
+                <figure class="tour-shot tour-shot-install" th:if="${step == 'install'}">
+                    <img th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="120" height="120"/>
+                    <figcaption class="tour-shot-name" th:text="#{app.title}">Mis Finanzas</figcaption>
+                </figure>
+                <div class="tour-body">
+                    <p class="tour-count">
+                        <span th:text="#{landing.tour.step}">Step</span>
+                        <span th:text="|${it.count}/${it.size}|">1/6</span>
+                    </p>
+                    <h3 class="tour-title" th:text="#{landing.step.__${step}__.title}">Step</h3>
+                    <p class="tour-text" th:text="#{landing.step.__${step}__.text}">Text</p>
+                    <nav class="tour-nav" th:aria-label="#{landing.tour.nav}">
+                        <a class="button button-ghost button-small" th:unless="${it.first}"
+                           th:href="|#step-${it.count - 1}|" th:text="#{landing.tour.previous}">Previous</a>
+                        <a class="button button-secondary button-small" th:unless="${it.last}"
+                           th:href="|#step-${it.count + 1}|" th:text="#{landing.tour.next}">Next</a>
+                    </nav>
+                </div>
+            </li>
+        </ol>
+    </section>
+
+    <section class="card landing-contact" th:unless="${#strings.isEmpty(telegramUrl)}"
+             aria-labelledby="contact-title">
+        <h2 id="contact-title" class="landing-section-title" th:text="#{landing.contact.title}">Want to try it?</h2>
+        <p th:text="#{landing.contact.text}">Access is by invitation only.</p>
+        <a class="button button-primary" th:href="${telegramUrl}" rel="noopener noreferrer">
+            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 3.6 2.9 10.7c-1.3.5-1.3 1.2-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5Zm-3.6 3.6-8.6 7.8-.3 3.6-1.5-4.8 10-6.3c.5-.3.8 0 .4.3Z"/></svg>
+            <span th:text="#{landing.contact.telegram}">Message me on Telegram</span>
+        </a>
+    </section>
+</main>
+
+<footer class="landing-footer">
+    <p th:text="#{landing.betaNotice}">Free invite-only beta. It may change or close.</p>
+    <p th:text="#{landing.footer.privacy}">No ads, no tracking.</p>
+    <p>
+        <span th:text="#{landing.haveAccount}">I already have an account</span>
+        <span aria-hidden="true">&rarr;</span>
+        <a th:href="@{/login}" th:text="#{landing.signIn}">Sign in</a>
+    </p>
+</footer>
+</body>
+</html>

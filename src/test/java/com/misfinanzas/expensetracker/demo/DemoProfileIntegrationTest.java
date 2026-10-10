@@ -103,6 +103,13 @@ class DemoProfileIntegrationTest {
     private PlatformTransactionManager transactionManager;
 
     @Test
+    void theBareDomainStillOpensTheDashboard_noLandingPageInTheDemo() throws Exception {
+        mockMvc.perform(get("/"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/dashboard"));
+    }
+
+    @Test
     void extractionIsDisabled_andTheUiOffersManualEntry() throws Exception {
         assertThat(receiptExtractor).isInstanceOf(ManualOnlyReceiptExtractionService.class);
         assertThat(receiptExtractor.isDisabled()).isTrue();

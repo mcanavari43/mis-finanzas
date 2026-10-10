@@ -17,7 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 /**
- * The bare domain must land on the dashboard, and unknown paths must render
+ * The bare domain must land a signed-in user on the dashboard (anonymous visitors get the landing page,
+ * see LandingPageIntegrationTest), and unknown paths must render
  * the localized "not found" page with a 404 instead of the generic error.
  */
 @SpringBootTest
