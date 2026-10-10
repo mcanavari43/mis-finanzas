@@ -29,15 +29,14 @@ import java.util.regex.Pattern;
  * STOP or malformed JSON moves on to the next model of the chain; guards,
  * fallback and logging come from {@link AbstractReceiptExtractor}.
  *
- * <p>The API key ({@code gemini.api-key} / {@code GEMINI_API_KEY}) travels
+ * <p>The user's API key travels
  * only in the {@code x-goog-api-key} header, never in the URL, so it cannot
  * leak into access or error logs.
  */
 public class GeminiReceiptExtractor extends AbstractReceiptExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiReceiptExtractor.class);
-    private static final Labels LABELS = new Labels("Gemini", "Gemini API", "Gemini", "gemini.api-key",
-            "GEMINI_API_KEY");
+    private static final Labels LABELS = new Labels("Gemini", "Gemini API", "Gemini");
 
     public static final String DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com";
     static final String GENERATE_CONTENT_PATH = "/v1beta/models/{model}:generateContent";
@@ -116,9 +115,6 @@ public class GeminiReceiptExtractor extends AbstractReceiptExtractor {
         super(log, LABELS, apiKey, options.chain(), options.policy(), sleeper, jitter, clockMillis);
         this.objectMapper = objectMapper;
         this.thinkingLevel = options.thinkingLevel();
-        if (apiKeyConfigured()) {
-            log.info("Gemini receipt extraction model chain: {}", models());
-        }
         RestClient.Builder builder = restClientBuilder.baseUrl(DEFAULT_BASE_URL);
         if (apiKeyConfigured()) {
             builder.defaultHeader("x-goog-api-key", apiKey);

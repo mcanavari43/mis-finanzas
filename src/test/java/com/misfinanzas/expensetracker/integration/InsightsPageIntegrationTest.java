@@ -8,7 +8,7 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractor;
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
@@ -57,7 +57,7 @@ class InsightsPageIntegrationTest {
     private CategoryBudgetRepository budgetRepository;
 
     @MockBean
-    private ReceiptExtractor receiptExtractor;
+    private ReceiptExtractionService receiptExtractor;
 
     private void expense(LocalDate date, String amount, String concept, Category category) {
         transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal(amount), "EUR", date,

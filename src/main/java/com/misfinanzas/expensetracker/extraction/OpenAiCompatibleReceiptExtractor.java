@@ -44,7 +44,7 @@ public class OpenAiCompatibleReceiptExtractor extends AbstractReceiptExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleReceiptExtractor.class);
     private static final Labels LABELS = new Labels("OpenAI-compatible", "OpenAI-compatible API",
-            "OpenAI-compatible", "openrouter.api-key", "OPENROUTER_API_KEY");
+            "OpenAI-compatible");
 
     public static final String DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
     static final String CHAT_COMPLETIONS_PATH = "/chat/completions";
@@ -91,9 +91,6 @@ public class OpenAiCompatibleReceiptExtractor extends AbstractReceiptExtractor {
                 options.policy(), sleeper, jitter, clockMillis);
         this.objectMapper = objectMapper;
         String baseUrl = validatedBaseUrl(options.baseUrl());
-        if (apiKeyConfigured()) {
-            log.info("OpenAI-compatible receipt extraction at {} with model chain {}", baseUrl, models());
-        }
         RestClient.Builder builder = restClientBuilder.baseUrl(baseUrl).defaultHeader("X-Title", APP_TITLE);
         if (apiKeyConfigured()) {
             builder.defaultHeader("Authorization", "Bearer " + apiKey);

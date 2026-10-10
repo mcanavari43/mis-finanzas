@@ -7,10 +7,11 @@ import java.util.Set;
 /**
  * Port for receipt-photo-to-expense-fields vision extraction.
  *
- * <p>Domain, service, and web layers depend only on this interface and on
- * {@link ExtractionResult} — never on a concrete vision provider. The
- * adapters are {@link GeminiReceiptExtractor} (default) and
- * {@link ClaudeReceiptExtractor}, selected by {@code receipt.extractor.provider}.
+ * <p>One instance is built per request for a user's provider and key by
+ * {@link ReceiptExtractorFactory}; the web layer goes through
+ * {@link ReceiptExtractionService} and never sees a concrete vision
+ * provider. The adapters are {@link GeminiReceiptExtractor} and
+ * {@link OpenAiCompatibleReceiptExtractor} (OpenRouter).
  */
 public interface ReceiptExtractor {
 
@@ -51,13 +52,4 @@ public interface ReceiptExtractor {
      *         extraction confidence was too low
      */
     ExtractionResult extract(byte[] image, String mediaType, List<String> knownCategories);
-
-    /**
-     * True when receipts are never read (e.g. in the public demo); the UI then
-     * offers manual entry instead of receipt scanning. Phrased negatively so
-     * the default, and test doubles, mean "enabled".
-     */
-    default boolean isDisabled() {
-        return false;
-    }
 }
