@@ -67,6 +67,43 @@ class LoginThrottleFilterTest {
     }
 
     @Test
+    void aBlockedAttemptKeepsTheTypedEmailOutOfTheUrlButInTheSession() throws Exception {
+        MockHttpServletRequest request = loginPost("ana@example.com");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new LoginThrottleFilter(limiterBlocking("ana@example.com")).doFilter(request, response, mock(FilterChain.class));
+
+        assertThat(response.getRedirectedUrl()).doesNotContain("ana");
+        assertThat(LoginEmailMemory.recall(request)).isEqualTo("ana@example.com");
+    }
+
+    @Test
+    void aFailedLoginKeepsTheTypedEmailOutOfTheUrlButInTheSession() throws Exception {
+        var failure = new LoginOutcomeHandlers(new SlidingWindowRateLimiter(Clock.systemUTC(), 1000),
+                mock(UserRepository.class), Clock.systemUTC()).failure();
+        MockHttpServletRequest request = loginPost("nobody@example.com");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        failure.onAuthenticationFailure(request, response, new BadCredentialsException("x"));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?error");
+        assertThat(LoginEmailMemory.recall(request)).isEqualTo("nobody@example.com");
+    }
+
+    @Test
+    void aSuccessfulLoginLeavesNoRememberedEmailBehind() throws Exception {
+        var handlers = new LoginOutcomeHandlers(new SlidingWindowRateLimiter(Clock.systemUTC(), 1000),
+                mock(UserRepository.class), Clock.systemUTC());
+        MockHttpServletRequest request = loginPost("ana@example.com");
+        LoginEmailMemory.remember(request, "ana@example.com");
+
+        handlers.success("/dashboard").onAuthenticationSuccess(request, new MockHttpServletResponse(),
+                new org.springframework.security.authentication.TestingAuthenticationToken("ana@example.com", "x"));
+
+        assertThat(LoginEmailMemory.recall(request)).isNull();
+    }
+
+    @Test
     void anUnknownEmailGetsTheSameLockedBehaviourAsAKnownOne() throws Exception {
         // The lock is keyed on the typed email and address only, so it cannot reveal which accounts exist.
         for (String email : new String[] {"ana@example.com", "nobody@example.com"}) {

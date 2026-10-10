@@ -40,6 +40,7 @@ public final class LoginOutcomeHandlers {
                 LoginThrottleFilter.LOGIN_LOCKED_URL);
         return (request, response, exception) -> {
             String address = request.getRemoteAddr();
+            LoginEmailMemory.remember(request, request.getParameter("email"));
             limiter.record(LoginThrottleFilter.emailKey(request.getParameter("email"), address),
                     LoginThrottleFilter.WINDOW);
             limiter.record(LoginThrottleFilter.ipKey(address), LoginThrottleFilter.WINDOW);
@@ -53,6 +54,7 @@ public final class LoginOutcomeHandlers {
         SavedRequestAwareAuthenticationSuccessHandler redirect = new SavedRequestAwareAuthenticationSuccessHandler();
         redirect.setDefaultTargetUrl(defaultTargetUrl);
         return (request, response, authentication) -> {
+            LoginEmailMemory.recall(request); // forget any email kept from an earlier failed attempt
             limiter.clear(LoginThrottleFilter.emailKey(authentication.getName(), request.getRemoteAddr()));
             if (authentication.getPrincipal() instanceof AppUserPrincipal principal) {
                 users.recordLogin(principal.getUserId(), clock.instant());
