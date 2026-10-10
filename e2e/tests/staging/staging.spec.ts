@@ -1,0 +1,170 @@
+import {
+  test,
+  expect,
+  adminCredentials,
+  addExpense,
+  deleteExpense,
+  fillSecret,
+  runTag,
+  signIn,
+  throwawayPassword,
+} from './fixtures';
+
+// Staging (https://staging.finanzas.omnigestion.app) runs the production profile
+// on its own PostgreSQL with test data only. Every test cleans up what it creates
+// where the app allows it, and names its data with runTag() so reruns never collide.
+//
+// Selectors use roles and labels from messages_es.properties (locale pinned to es-ES).
+
+test.describe('staging: signed in as the E2E admin', () => {
+  test.beforeEach(async ({ page }) => {
+    await signIn(page, adminCredentials());
+  });
+
+  test('the dashboard renders the category chart with real colours', async ({ page }) => {
+    // The chart only exists for a period with expenses, so make sure there is one.
+    const concept = `E2E chart ${runTag(test.info())}`;
+    await addExpense(page, concept);
+    try {
+      await page.goto('/dashboard');
+      // The dashboard's h1 is visually hidden (screen readers only).
+      await expect(page.getByRole('heading', { name: 'Panel', level: 1 })).toBeAttached();
+      const chart = page.getByRole('img', { name: 'Gastos por categoría' });
+      await expect(chart).toBeVisible();
+
+      // Chart.js (vendored, CSP script-src 'self') attached a chart whose slices
+      // got colours from the CSS palette: an empty or missing CSS variable would
+      // leave them blank and the doughnut would render black or not at all.
+      await page.waitForFunction(() => {
+        const w = window as unknown as { Chart?: { getChart(el: Element | null): unknown } };
+        return !!w.Chart && !!w.Chart.getChart(document.getElementById('categoryChart'));
+      });
+      const colours = await page.evaluate(() => {
+        type ChartLike = { data: { datasets: { backgroundColor: unknown }[] } };
+        const w = window as unknown as { Chart: { getChart(el: Element | null): ChartLike } };
+        const background = w.Chart.getChart(document.getElementById('categoryChart')).data.datasets[0].backgroundColor;
+        return Array.isArray(background) ? background : [background];
+      });
+      expect(colours.length).toBeGreaterThan(0);
+      for (const colour of colours) {
+        expect(typeof colour, `colour ${String(colour)}`).toBe('string');
+        const value = String(colour).trim().toLowerCase();
+        expect(value).not.toBe('');
+        expect(['#000', '#000000', 'black', 'rgb(0, 0, 0)', 'rgb(0,0,0)']).not.toContain(value);
+      }
+
+      const box = await chart.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThan(0);
+      expect(box?.height ?? 0).toBeGreaterThan(0);
+    } finally {
+      await deleteExpense(page, concept);
+    }
+  });
+
+  test('an expense appears in the ledger and can be deleted', async ({ page }) => {
+    const concept = `E2E ${runTag(test.info())}`;
+    const item = await addExpense(page, concept);
+    await expect(page.getByRole('heading', { name: 'Movimientos', level: 1 })).toBeVisible();
+    await expect(item).toContainText(/1[.,]23/);
+
+    await deleteExpense(page, concept);
+  });
+
+  test('the settings page loads (no key is saved)', async ({ page }) => {
+    await page.goto('/settings');
+    await expect(page.getByRole('heading', { name: 'Ajustes', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Lectura de recibos con IA' })).toBeVisible();
+    await expect(page.getByLabel('Proveedor')).toBeVisible();
+    await expect(page.getByLabel('Clave de API')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Contraseña', exact: true })).toBeVisible();
+  });
+
+  test('an invited person registers, signs in and out, and the admin disables them', async ({
+    page,
+    isolatedContext,
+  }) => {
+    const tag = runTag(test.info());
+    const invitee = { email: `e2e+${tag}@example.test`, password: throwawayPassword() };
+
+    // 1. The admin creates an invitation; the link is shown once.
+    await page.goto('/admin/invitations');
+    await page.getByLabel('Nota (opcional)').fill(`E2E ${tag}`);
+    await page.getByRole('button', { name: 'Crear invitación' }).click();
+    const link = await page.getByLabel('Enlace', { exact: true }).inputValue();
+    expect(link).toMatch(/\/register\?token=/);
+    // Open it relative to the instance under test, whatever host the link was built with.
+    const invitation = new URL(link);
+
+    // 2. A fresh browser context (no admin session) registers with the link.
+    const guest = await isolatedContext.newPage();
+    await guest.goto(invitation.pathname + invitation.search);
+    await expect(guest.getByRole('heading', { name: 'Crear cuenta', level: 1 })).toBeVisible();
+    await guest.getByLabel('Correo electrónico').fill(invitee.email);
+    await fillSecret(guest.getByLabel('Contraseña', { exact: true }), invitee.password);
+    await fillSecret(guest.getByLabel('Repite la contraseña'), invitee.password);
+    await guest.getByRole('button', { name: 'Crear cuenta' }).click();
+    await expect(guest).toHaveURL(/\/login\?registered/);
+    await expect(guest.getByRole('status').filter({ hasText: 'Cuenta creada' })).toBeVisible();
+
+    // 3. The new person signs in (no admin entry for them) and signs out.
+    await signIn(guest, invitee);
+    await expect(guest.getByRole('link', { name: 'Administración' })).toHaveCount(0);
+    await guest.getByRole('button', { name: 'Salir' }).click();
+    await expect(guest).toHaveURL(/\/login\?logout/);
+    await expect(guest.getByRole('status').filter({ hasText: 'Has cerrado la sesión' })).toBeVisible();
+
+    // 4. The admin disables the account (there is no delete), so staging stays tidy.
+    await page.goto('/admin/users');
+    const account = page.getByRole('listitem').filter({ hasText: invitee.email });
+    await expect(account).toContainText('Activa');
+    page.once('dialog', (dialog) => dialog.accept());
+    await account.getByRole('button', { name: 'Desactivar' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Cuenta desactivada' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: invitee.email })).toContainText('Desactivada');
+  });
+});
+
+test.describe('staging: anonymous', () => {
+  test('repeated wrong passwords end in the lockout message', async ({ page }) => {
+    // A throwaway address that has no account: the E2E account itself must never
+    // be locked out. The app answers unknown and known emails the same way.
+    const email = `e2e-lockout+${runTag(test.info())}@example.test`;
+    const locked = page.getByRole('alert').filter({ hasText: 'Demasiados intentos' });
+
+    // 5 failures per email and address within 15 minutes (LoginThrottleFilter).
+    for (let attempt = 1; attempt <= 6 && !(await locked.isVisible()); attempt++) {
+      await page.goto('/login');
+      await page.getByLabel('Correo electrónico').fill(email);
+      await fillSecret(page.getByLabel('Contraseña', { exact: true }), throwawayPassword());
+      await page.getByRole('button', { name: 'Entrar' }).click();
+      await expect(page).toHaveURL(/\/login\?(error|locked)/);
+    }
+    await expect(page).toHaveURL(/\/login\?locked/);
+    await expect(locked).toBeVisible();
+  });
+
+  test('each security header is sent exactly once', async ({ request }) => {
+    // The API client sees the raw response headers, duplicates included, the same
+    // way in every project (a browser engine may merge repeated headers).
+    const response = await request.get('/login', { maxRedirects: 0 });
+    expect(response.status()).toBe(200);
+    const headers = response.headersArray().map((h) => ({ name: h.name.toLowerCase(), value: h.value }));
+    const values = (name: string) => headers.filter((h) => h.name === name).map((h) => h.value);
+
+    for (const name of [
+      'strict-transport-security',
+      'content-security-policy',
+      'x-content-type-options',
+      'x-frame-options',
+      'referrer-policy',
+      'permissions-policy',
+      'x-robots-tag',
+    ]) {
+      expect(values(name), `${name} sent exactly once`).toHaveLength(1);
+    }
+    expect(values('strict-transport-security')[0]).not.toMatch(/includeSubDomains|preload/i);
+    expect(values('content-security-policy')[0]).toContain("default-src 'self'");
+    expect(values('x-content-type-options')[0]).toBe('nosniff');
+    expect(values('x-robots-tag')[0]).toContain('noindex');
+  });
+});
