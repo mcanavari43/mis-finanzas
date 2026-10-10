@@ -58,7 +58,20 @@ jobs:
 
       # shellcheck is preinstalled on GitHub's Ubuntu runners.
       - name: shellcheck
-        run: shellcheck deploy/vps/deploy.sh deploy/vps/test-deploy.sh
+        run: shellcheck deploy/vps/*.sh
 
       - name: Validation, deploy and rollback tests
         run: bash deploy/vps/test-deploy.sh
+
+      - name: Backup and smoke-check script tests
+        run: |
+          bash deploy/vps/test-backup-postgres.sh
+          bash deploy/vps/test-smoke-check.sh
+
+      # The production compose file must stay valid and keep requiring its settings;
+      # the template stands in for the real .env that only exists on the VPS.
+      - name: Validate the production compose file
+        run: |
+          cp deploy/prod/.env.example deploy/prod/.env
+          docker compose -f deploy/prod/compose.yml config --quiet
+          rm deploy/prod/.env
