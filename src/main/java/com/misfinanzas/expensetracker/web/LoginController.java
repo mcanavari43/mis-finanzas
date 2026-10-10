@@ -1,19 +1,23 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
 /**
  * The login page. Spring Security handles the POST; this only renders the form
- * (and its generic error or signed-out notice). It does not exist in the demo.
+ * (and its generic error, sign-in-paused or signed-out notice). It does not exist in the demo.
  */
 @Controller
 @Profile("!demo")
 public class LoginController {
 
     @GetMapping("/login")
-    public String login() {
+    public String login(Model model) {
+        // Minutes shown in the "sign-in paused" notice, taken from the throttle so they cannot drift.
+        model.addAttribute("lockMinutes", LoginThrottleFilter.WINDOW.toMinutes());
         return "login";
     }
 }

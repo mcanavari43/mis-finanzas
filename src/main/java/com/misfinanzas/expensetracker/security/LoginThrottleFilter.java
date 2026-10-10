@@ -20,7 +20,8 @@ import java.util.Locale;
  * Throttles failed form logins: 5 failures per 15 minutes per email and
  * address, and 50 per 15 minutes per address. While blocked, even the correct
  * password is refused: the request never reaches the authentication filter and
- * gets the same generic redirect as any other failure.
+ * is sent to the "sign-in paused" notice. The lock depends only on the typed email
+ * and the address, never on whether the account exists, so that notice reveals nothing about accounts.
  *
  * <p>The failures themselves are recorded by {@link LoginOutcomeHandlers}. Built
  * with {@code new} in the security chain (not a bean), like the other chain filters.
@@ -31,6 +32,7 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
     public static final int IP_LIMIT = 50;
     public static final Duration WINDOW = Duration.ofMinutes(15);
     static final String LOGIN_ERROR_URL = "/login?error";
+    static final String LOGIN_LOCKED_URL = "/login?locked";
 
     private static final RequestMatcher LOGIN_POST = new AntPathRequestMatcher("/login", "POST");
 
@@ -58,6 +60,12 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
         }
     }
 
+    /** True when this email from this address, or the address as a whole, is over its limit. */
+    static boolean isBlocked(RateLimiter limiter, String email, String address) {
+        return limiter.isBlocked(emailKey(email, address), EMAIL_IP_LIMIT, WINDOW)
+                || limiter.isBlocked(ipKey(address), IP_LIMIT, WINDOW);
+    }
+
     public static String ipKey(String remoteAddress) {
         return "login-ip:" + remoteAddress;
     }
@@ -70,15 +78,13 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (LOGIN_POST.matches(request) && isBlocked(request)) {
-            response.sendRedirect(request.getContextPath() + LOGIN_ERROR_URL);
+            response.sendRedirect(request.getContextPath() + LOGIN_LOCKED_URL);
             return;
         }
         chain.doFilter(request, response);
     }
 
     private boolean isBlocked(HttpServletRequest request) {
-        String address = request.getRemoteAddr();
-        return limiter.isBlocked(emailKey(request.getParameter("email"), address), EMAIL_IP_LIMIT, WINDOW)
-                || limiter.isBlocked(ipKey(address), IP_LIMIT, WINDOW);
+        return isBlocked(limiter, request.getParameter("email"), request.getRemoteAddr());
     }
 }

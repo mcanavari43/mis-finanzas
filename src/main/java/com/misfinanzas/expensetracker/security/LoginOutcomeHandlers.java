@@ -17,7 +17,7 @@ import java.time.Clock;
 /**
  * What happens after a form login attempt. Every failure (unknown email, wrong
  * password, disabled account, anything else) is counted against the throttle
- * and answered with the same redirect, so nothing reveals which accounts exist.
+ * and answered with the same redirect (or the "paused" one once blocked, for known and unknown emails alike), so nothing reveals which accounts exist.
  * A success clears the email-and-address counter (not the address-wide one),
  * records the login time and continues to the page that was asked for.
  */
@@ -34,14 +34,18 @@ public final class LoginOutcomeHandlers {
     }
 
     public AuthenticationFailureHandler failure() {
-        AuthenticationFailureHandler redirect = new SimpleUrlAuthenticationFailureHandler(
+        AuthenticationFailureHandler error = new SimpleUrlAuthenticationFailureHandler(
                 LoginThrottleFilter.LOGIN_ERROR_URL);
+        AuthenticationFailureHandler locked = new SimpleUrlAuthenticationFailureHandler(
+                LoginThrottleFilter.LOGIN_LOCKED_URL);
         return (request, response, exception) -> {
             String address = request.getRemoteAddr();
             limiter.record(LoginThrottleFilter.emailKey(request.getParameter("email"), address),
                     LoginThrottleFilter.WINDOW);
             limiter.record(LoginThrottleFilter.ipKey(address), LoginThrottleFilter.WINDOW);
-            redirect.onAuthenticationFailure(request, response, exception);
+            // The failure that crosses the limit already learns the next attempt will be refused.
+            boolean nowBlocked = LoginThrottleFilter.isBlocked(limiter, request.getParameter("email"), address);
+            (nowBlocked ? locked : error).onAuthenticationFailure(request, response, exception);
         };
     }
 
