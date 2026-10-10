@@ -282,6 +282,19 @@ class AdminControllerIT {
                 .andExpect(content().string(not(containsString("/admin"))));
     }
 
+    @Test
+    void theHeaderControlsKeepAnAccessibleNameWhenTheyCollapseToIcons() throws Exception {
+        String body = mockMvc.perform(get("/dashboard").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // On narrow screens the visible text is hidden by CSS: the aria-label carries the name.
+        assertThat(body).containsPattern("<a [^>]*href=\"/admin\"[^>]*aria-label=\"Administración\"");
+        assertThat(body).containsPattern("<button [^>]*aria-label=\"Salir\"");
+        assertThat(count(body, "class=\"topbar-label\"")).as("visible text kept for wider screens")
+                .isGreaterThanOrEqualTo(2);
+    }
+
     // ---- the user list --------------------------------------------------------------------
 
     @Test
@@ -377,12 +390,28 @@ class AdminControllerIT {
         String raw = rawTokenIn(body, "register");
 
         assertThat(created.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(body).as("the link wraps inside its box instead of running off a phone screen")
+                .containsPattern("<textarea [^>]*id=\"issuedLink\"[^>]*class=\"[^\"]*\\bissued-link\\b[^\"]*\"[^>]*readonly");
+        assertThat(body).as("a copy button bound to the link through data attributes, no inline handler")
+                .containsPattern("<button [^>]*type=\"button\"[^>]*data-copy-target=\"issuedLink\"")
+                .contains("data-copy-status");
         assertThat(tokens.isRedeemable(raw, TokenPurpose.INVITATION)).isTrue();
         assertThat(jdbc.queryForList("SELECT token_hash FROM account_token", String.class)).doesNotContain(raw);
         mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("for Ana")))
                 .andExpect(content().string(not(containsString(raw))));
+    }
+
+    @Test
+    void theInvitationNoteExplainsItIsAPrivateLabel() throws Exception {
+        String body = mockMvc.perform(get("/admin/invitations").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).containsPattern("<input [^>]*id=\"label\"[^>]*placeholder=\"[^\"]+\"")
+                .containsPattern("<input [^>]*id=\"label\"[^>]*aria-describedby=\"labelHint\"")
+                .contains("id=\"labelHint\"");
     }
 
     @Test

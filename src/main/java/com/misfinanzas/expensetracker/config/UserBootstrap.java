@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
+import com.misfinanzas.expensetracker.service.RegistrationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -151,8 +152,10 @@ public class UserBootstrap {
     }
 
     private void createAdmin(JdbcTemplate jdbc) {
-        if (!adminEmail.matches("[^@\\s]+@[^@\\s]+") || adminEmail.length() > 254) {
-            throw new IllegalStateException("APP_ADMIN_EMAIL is not a valid email address");
+        if (!RegistrationService.isPlausibleEmail(adminEmail)) {
+            throw new IllegalStateException("APP_ADMIN_EMAIL is not a valid email address (got '" + adminEmail
+                    + "'): it must look like name@example.com, the form the sign-in page accepts. Fix it in"
+                    + " deploy/prod/.env and restart; see deploy/README.md section 13.2.");
         }
         List<PasswordPolicy.Violation> violations = policy.check(adminPassword, adminEmail);
         if (!violations.isEmpty()) {

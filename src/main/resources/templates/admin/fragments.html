@@ -23,8 +23,16 @@
     <p class="notice notice-warning" role="alert" th:text="#{admin.issued.warning}">Copy it now.</p>
     <div class="field">
         <label class="field-label" for="issuedLink" th:text="#{admin.issued.link}">Link</label>
-        <input id="issuedLink" class="input" type="text" readonly spellcheck="false" autocomplete="off"
-               th:value="${issued.url()}"/>
+        <!-- A read-only textarea so the long URL wraps inside the card on a phone. -->
+        <textarea id="issuedLink" class="input issued-link" readonly rows="3" spellcheck="false" autocomplete="off"
+                  autocapitalize="off" th:text="${issued.url()}">https://example.org/register?token=...</textarea>
+    </div>
+    <!-- Copies the text already in the page (never fetched, logged or put in a URL); app.js wires it up. -->
+    <div class="issued-actions">
+        <button class="button button-secondary" type="button" data-copy-target="issuedLink"
+                th:attr="data-copied-message=#{admin.issued.copied},data-copy-failed-message=#{admin.issued.copyFailed}"
+                th:text="#{admin.issued.copy}">Copy link</button>
+        <span class="muted" role="status" aria-live="polite" data-copy-status></span>
     </div>
     <p class="muted">
         <span th:text="#{admin.issued.expires}">Expires</span>:
