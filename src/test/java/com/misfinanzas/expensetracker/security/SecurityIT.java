@@ -198,6 +198,41 @@ class SecurityIT {
     }
 
     @Test
+    void aFailedSignInKeepsTheTypedEmailForTheNextPageViewOnlyAndNeverInTheUrl() throws Exception {
+        LoginResult failed = login(EMAIL, "not-the-password!", false);
+
+        assertThat(failed.reply().location()).doesNotContain("ana");
+        Reply first = get("/login?error", failed.jar());
+        Reply second = get("/login", failed.jar());
+        assertThat(first.body()).contains("value=\"" + EMAIL + "\"");
+        assertThat(second.body()).doesNotContain(EMAIL);
+        assertThat(get("/login?error", Map.of()).body()).doesNotContain(EMAIL);
+    }
+
+    @Test
+    void theSessionIdChangesOnSuccessEvenWhenAFailedAttemptCreatedOne() throws Exception {
+        LoginResult failed = login(EMAIL, "not-the-password!", false);
+        String before = failed.jar().get("JSESSIONID");
+        Reply page = get("/login?error", failed.jar());
+
+        Reply success = post("/login", failed.jar(), Map.of("email", EMAIL, "password", PASSWORD, "_csrf", page.csrf()));
+
+        assertThat(success.location()).endsWith("/dashboard");
+        if (before != null) {
+            assertThat(success.cookies().get("JSESSIONID")).isNotNull().isNotEqualTo(before);
+        }
+    }
+
+    @Test
+    void theLockedPageShowsTheDistinctPausedNoticeAndNotTheWrongPasswordOne() throws Exception {
+        Reply lockedPage = get("/login?locked", Map.of());
+
+        assertThat(lockedPage.status()).isEqualTo(200);
+        assertThat(lockedPage.body()).contains("15").contains("role=\"alert\"")
+                .doesNotContain("Correo o contraseña incorrectos");
+    }
+
+    @Test
     void aLoginPostWithoutACsrfTokenIsForbidden() throws Exception {
         Reply page = get("/login", Map.of());
 
@@ -293,7 +328,9 @@ class SecurityIT {
 
     private void failLogins(String email, int times) throws Exception {
         for (int i = 0; i < times; i++) {
-            assertThat(login(email, "wrong-password-" + i, false).reply().location()).endsWith("/login?error");
+            // the failure that reaches the limit already shows the paused notice
+            assertThat(login(email, "wrong-password-" + i, false).reply().location())
+                    .endsWith(i == LoginThrottleFilter.EMAIL_IP_LIMIT - 1 ? "/login?locked" : "/login?error");
         }
     }
 
@@ -304,7 +341,7 @@ class SecurityIT {
         Reply blocked = login(EMAIL, PASSWORD, false).reply();
 
         assertThat(blocked.status()).isEqualTo(302);
-        assertThat(blocked.location()).endsWith("/login?error");
+        assertThat(blocked.location()).endsWith("/login?locked");
         assertThat(blocked.setCookies()).noneMatch(c -> c.startsWith("remember-me="));
     }
 
@@ -331,7 +368,7 @@ class SecurityIT {
     void blockingOneEmailLeavesOtherAccountsFromTheSameAddressAlone() throws Exception {
         failLogins("nobody@example.com", 5);
 
-        assertThat(login("nobody@example.com", PASSWORD, false).reply().location()).endsWith("/login?error");
+        assertThat(login("nobody@example.com", PASSWORD, false).reply().location()).endsWith("/login?locked");
         assertThat(login(EMAIL, PASSWORD, false).reply().location()).endsWith("/dashboard");
     }
 
@@ -339,12 +376,12 @@ class SecurityIT {
     void fiftyFailuresFromOneAddressBlockEveryAccountOnIt() throws Exception {
         for (int i = 0; i < 50; i++) {
             assertThat(login("probe" + i + "@example.com", "wrong-password", false).reply().location())
-                    .endsWith("/login?error");
+                    .endsWith(i == LoginThrottleFilter.IP_LIMIT - 1 ? "/login?locked" : "/login?error");
         }
 
         Reply blocked = login(EMAIL, PASSWORD, false).reply();
 
-        assertThat(blocked.location()).endsWith("/login?error");
+        assertThat(blocked.location()).endsWith("/login?locked");
     }
 
     @Test

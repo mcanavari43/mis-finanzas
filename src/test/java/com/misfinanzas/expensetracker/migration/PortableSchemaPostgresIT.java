@@ -7,6 +7,7 @@ import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
+import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
@@ -400,6 +401,17 @@ class PortableSchemaPostgresIT {
         assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT, userId, 987654321L, "USER_DISABLED"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_account_audit_target");
+    }
+
+    @Test
+    void theActivitySearchRunsOnPostgresqlWithEscapedWildcards(@Autowired AccountAuditRepository audit) {
+        jdbc.update(ACCOUNT_AUDIT, userId, userId, "USER_DISABLED");
+        var page = org.springframework.data.domain.PageRequest.of(0, 50);
+
+        assertThat(audit.searchByUserId(userId, page)).hasSize(1);
+        assertThat(audit.searchByEmail("%owner@%", page)).hasSize(1);
+        assertThat(audit.searchByEmail("%!%%", page)).isEmpty(); // an escaped percent is literal
+        assertThat(audit.searchByEmail("%!_%", page)).isEmpty();
     }
 
     @Test

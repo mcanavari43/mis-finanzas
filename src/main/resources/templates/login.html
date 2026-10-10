@@ -23,6 +23,9 @@
     <p class="notice notice-error" role="alert" th:if="${param.error}" th:text="#{login.error}">
         Incorrect email or password.
     </p>
+    <p class="notice notice-error" role="alert" th:if="${param.locked}" th:text="#{login.locked(${lockMinutes})}">
+        Too many attempts. Wait 15 minutes and try again.
+    </p>
     <p class="notice" role="status" th:if="${param.logout}" th:text="#{login.loggedOut}">You have signed out.</p>
     <p class="notice" role="status" th:if="${param.registered}" th:text="#{login.registered}">Account created.</p>
 
@@ -32,12 +35,13 @@
         <div class="field">
             <label class="field-label" for="email" th:text="#{login.email}">Email</label>
             <input id="email" class="input" type="email" name="email" autocomplete="username"
-                   autocapitalize="none" spellcheck="false" required autofocus/>
+                   autocapitalize="none" spellcheck="false" maxlength="254" th:value="${typedEmail}"
+                   th:autofocus="${typedEmail == null}" required/>
         </div>
         <div class="field">
             <label class="field-label" for="password" th:text="#{login.password}">Password</label>
             <input id="password" class="input" type="password" name="password"
-                   autocomplete="current-password" required/>
+                   autocomplete="current-password" th:autofocus="${typedEmail != null}" required/>
         </div>
         <label class="remember-me">
             <input type="checkbox" name="remember-me"/>
