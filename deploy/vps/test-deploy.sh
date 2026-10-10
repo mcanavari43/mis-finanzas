@@ -156,6 +156,12 @@ run_deploy "deploy dev $GOOD_SHA" "$USER_LINE"$'\n'"$JWT_TOKEN"$'\n'
 check "accepts a long JWT-format token" rc_is 0
 check "  ... logs in with that token" grep -qx "$JWT_TOKEN" "$CASE/stub/login.stdin"
 
+new_case
+HUGE_TOKEN="ghs_$(printf 'a%.0s' {1..4100})"
+run_deploy "deploy dev $GOOD_SHA" "$USER_LINE"$'\n'"$HUGE_TOKEN"$'\n'
+check "rejects a token longer than 4096 characters" rc_is 2
+check "  ... without calling docker" no_docker_calls
+
 # ---------- prod: the personal instance ----------
 new_case
 with_prod_compose

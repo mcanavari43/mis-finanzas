@@ -82,8 +82,10 @@ IFS= read -r -t 10 registry_token || true
 if [[ ! "$registry_user" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$ ]]; then
   die "rejected: missing or invalid registry user on stdin" 2
 fi
-# No tight upper bound: GITHUB_TOKEN is now a ~520-character JWT and may grow again.
-if [[ ! "$registry_token" =~ ^[A-Za-z0-9_.-]{20,4096}$ ]]; then
+# GITHUB_TOKEN is now a ~520-character JWT and may grow again. The length is checked
+# apart from the charset because bash regex bounds cannot exceed 255 (RE_DUP_MAX).
+if [[ ! "$registry_token" =~ ^[A-Za-z0-9_.-]+$ ]] \
+    || (( ${#registry_token} < 20 || ${#registry_token} > 4096 )); then
   die "rejected: missing or invalid registry token on stdin" 2
 fi
 
