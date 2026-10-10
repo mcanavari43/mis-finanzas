@@ -61,6 +61,29 @@ that the new app needs. The old API keys were global environment variables:
    ```
 
    Keep both lines in Bitwarden or a note: they are the way back.
+6. **Back up the old `.env`** (the rollback needs its provider keys and the
+   old settings) and leave its retired lines in place until `deploy/README.md`
+   14.8:
+
+   ```bash
+   cd /opt/mis-finanzas
+   sudo cp -a deploy/prod/.env /root/finanzas-env.pre-multiuser.bak
+   sudo chmod 600 /root/finanzas-env.pre-multiuser.bak
+   ```
+
+7. **Have everything on the host before the site goes down**, and check the
+   machine has room (PostgreSQL is limited to 512 MB, the app to 768 MB, the
+   importer to 512 MB):
+
+   ```bash
+   sudo docker pull ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>             # the new app image
+   docker image inspect <the old image from step 5> --format '{{.Id}}'          # the old image must still exist
+   free -m
+   docker stats --no-stream
+   df -h /var/lib/docker /root /var/backups
+   ```
+
+   If the old image is missing, stop here: the rollback would need a rebuild.
 
 ## Steps (maintenance window, about 20 minutes)
 
@@ -81,7 +104,17 @@ sudo sh -c 'umask 077; tar -C /var/lib/docker/volumes/mis-finanzas-prod-data/_da
 ls -l /root/finanzas-h2-precutover-*.tgz
 ```
 
-Copy that tarball off the VPS (encrypted) before you continue if you can.
+**Verify the archive, then copy it off the VPS. Both are mandatory before step 3.**
+
+```bash
+df -h /root                                              # room left after the archive
+sudo tar -tzf /root/finanzas-h2-precutover-*.tgz >/dev/null && echo "archive readable"
+sudo sha256sum /root/finanzas-h2-precutover-*.tgz        # note the hash
+# from your PC, encrypted, then compare the hash of the copy with the one above:
+ssh <you>@<VPS_HOST> 'sudo cat /root/finanzas-h2-precutover-<stamp>.tgz' | age -r <your age public key> -o finanzas-h2-precutover.tgz.age
+```
+
+Do not continue until the off-box copy exists and `tar -tzf` succeeded.
 
 ### 3. Copy the H2 file to a work directory
 
@@ -155,6 +188,20 @@ Compare the counts with the numbers you wrote down in step 4 of "Before". A
 not empty, a row the schema rejects, a count or sum that differs). Nothing is
 written by a dry run, so fix the cause and repeat.
 
+If a real `apply` (or a repeated dry run after an earlier `apply`) says
+`The target table ... is not empty`, the new database already holds financial
+data, usually from an earlier apply or from entries made in the new app. Before
+go-live only, you may recreate the PostgreSQL volume and start again from step 4:
+
+```bash
+cd /opt/mis-finanzas
+docker compose -f deploy/prod/compose.yml stop app
+docker compose -f deploy/prod/compose.yml rm -sf postgres
+docker volume rm mis-finanzas-prod-pgdata      # the NEW database volume only, never mis-finanzas-prod-data
+```
+
+Never do this after real use of the new instance: take a backup instead.
+
 ### 6. Import for real
 
 ```bash
@@ -176,6 +223,14 @@ docker exec -i mis-finanzas-prod-db sh -c \
   tables (new rows will not collide with imported ids).
 - Both "must be 0" queries return 0.
 
+`verify.sql` is the semantic check (counts, totals per currency, sequences,
+ownership). The importer verifies counts and sums itself; neither proves every
+text field byte for byte, so also do the browser comparison in step 8.
+
+Now that the owner exists and the data is imported, **delete `APP_ADMIN_EMAIL`
+and `APP_ADMIN_PASSWORD` from `deploy/prod/.env`** and recreate the app
+(`deploy/README.md` 14.4); they are only read while the database has no accounts.
+
 ### 8. Switch nginx and check from outside
 
 Follow `deploy/README.md` 14.3 (nginx: remove basic auth and the remember-device
@@ -187,6 +242,11 @@ bits, install the new files, reload) and 14.5 (smoke check). Then, in a browser:
 4. Open `/settings` and **enter the provider key again**; upload a receipt.
 
 ### 9. Leave the old data alone
+
+> **Do not run `docker compose down -v`, `docker volume prune` or
+> `docker system prune --volumes` while the rollback window is open.** The old
+> volume is not used by the running stack, so prune treats it as unused and
+> deletes it.
 
 The old volume `mis-finanzas-prod-data`, the tarball from step 2 and the work
 directory copy stay until you are sure (suggestion: two weeks). The new compose
@@ -203,7 +263,13 @@ rmdir "$WORK"
 
 ### The import or the new stack failed (before step 8)
 
-Nothing in the old volume has changed. Bring the old instance back:
+Nothing in the old volume has changed. Bring the old instance back
+(and the old settings: the old image needs its provider keys):
+
+```bash
+sudo cp -a /root/finanzas-env.pre-multiuser.bak /opt/mis-finanzas/deploy/prod/.env
+sudo chown finanzas-deploy:finanzas-deploy /opt/mis-finanzas/deploy/prod/.env && sudo chmod 600 /opt/mis-finanzas/deploy/prod/.env
+```
 
 ```bash
 cd /opt/mis-finanzas
