@@ -16,6 +16,7 @@ import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.session.SessionRegistry;
@@ -227,10 +228,30 @@ public class SecurityConfig {
         };
     }
 
+    /**
+     * Everything is served by the app itself (Chart.js is vendored, no CDN), with
+     * no inline scripts, styles or data: images.
+     */
+    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self'; "
+            + "img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; "
+            + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    /**
+     * The app is the single owner of these headers: nginx must not add them too,
+     * or browsers see each one twice (deploy/nginx/check.sh guards that). HSTS is
+     * written on secure requests only, which behind nginx means X-Forwarded-Proto
+     * https (forward-headers-strategy). No includeSubDomains or preload: other
+     * omnigestion.app sites must not be forced onto HTTPS by this one.
+     */
     private static void common(HttpSecurity http) throws Exception {
         http.headers(headers -> headers
+                .contentTypeOptions(Customizer.withDefaults())
                 .frameOptions(frames -> frames.deny())
+                .httpStrictTransportSecurity(hsts -> hsts
+                        .maxAgeInSeconds(Duration.ofDays(365).toSeconds())
+                        .includeSubDomains(false)
+                        .preload(false))
                 .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
-                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'")));
+                .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY)));
     }
 }

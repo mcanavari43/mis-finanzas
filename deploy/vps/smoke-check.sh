@@ -15,9 +15,10 @@
 #         demo user); the login, registration, reset and settings routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); the
 #         dashboard sends an anonymous visitor to /login
-#   https (base-url starting with https://) the security headers set by nginx are
-#         present exactly once, HSTS included, and plain http redirects to https
-#         (skipped for http:// URLs: nginx is not in the path there)
+#   https (base-url starting with https://) the security headers (sent by the
+#         app, plus Permissions-Policy from nginx) are present exactly once,
+#         HSTS included, and plain http redirects to https (skipped for http://
+#         URLs: nginx is not in the path there and the app sends no HSTS)
 #
 # Exit code: 0 all checks passed, 1 at least one failed, 2 wrong usage.
 set -uo pipefail

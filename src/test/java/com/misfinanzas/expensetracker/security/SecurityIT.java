@@ -5,6 +5,8 @@ import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -307,14 +309,30 @@ class SecurityIT {
         assertThat(reply.location()).isEqualTo("https://finanzas.example.org/login");
     }
 
-    @Test
-    void responsesCarrySecurityHeaders() throws Exception {
-        Reply page = get("/login", Map.of());
+    /** nginx adds none of these any more: the app is their single owner (deploy/nginx/check.sh). */
+    static final String EXPECTED_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            + "font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; "
+            + "form-action 'self'; frame-ancestors 'none'";
 
-        assertThat(page.headers().firstValue("X-Frame-Options")).hasValue("DENY");
-        assertThat(page.headers().firstValue("Referrer-Policy")).hasValue("same-origin");
-        assertThat(page.headers().firstValue("Content-Security-Policy")).hasValue("default-src 'self'");
-        assertThat(page.headers().firstValue("X-Content-Type-Options")).hasValue("nosniff");
+    @ParameterizedTest
+    @ValueSource(strings = {"/login", "/css/app.css", "/js/app.js", "/manifest.webmanifest", "/icons/icon.svg"})
+    void pagesAndStaticAssetsCarryEachSecurityHeaderExactlyOnce(String path) throws Exception {
+        java.net.http.HttpHeaders headers = get(path, Map.of(), "X-Forwarded-Proto", "https").headers();
+
+        assertThat(headers.allValues("Strict-Transport-Security")).containsExactly("max-age=31536000");
+        assertThat(headers.allValues("X-Content-Type-Options")).containsExactly("nosniff");
+        assertThat(headers.allValues("X-Frame-Options")).containsExactly("DENY");
+        assertThat(headers.allValues("Referrer-Policy")).containsExactly("same-origin");
+        assertThat(headers.allValues("Content-Security-Policy")).containsExactly(EXPECTED_CSP);
+    }
+
+    @Test
+    void hstsIsOnlySentOnRequestsTheProxyMarkedAsHttps() throws Exception {
+        java.net.http.HttpHeaders plain = get("/login", Map.of()).headers();
+
+        assertThat(plain.allValues("Strict-Transport-Security")).isEmpty();
+        assertThat(plain.allValues("X-Content-Type-Options")).containsExactly("nosniff");
+        assertThat(plain.allValues("Content-Security-Policy")).containsExactly(EXPECTED_CSP);
     }
 
     @Test

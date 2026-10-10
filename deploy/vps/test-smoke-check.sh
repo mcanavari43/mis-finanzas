@@ -54,7 +54,7 @@ route() {
 SECURITY_HEADERS=(
   "strict-transport-security: max-age=31536000"
   "x-content-type-options: nosniff"
-  "referrer-policy: strict-origin-when-cross-origin"
+  "referrer-policy: same-origin"
   "x-frame-options: DENY"
   "permissions-policy: camera=()"
   "content-security-policy: default-src 'self'"

@@ -2,7 +2,8 @@
 # Checks the production nginx files in this directory: assembles them into a
 # throwaway nginx.conf the way the VPS does (the two conf.d files in the http
 # context, the BEGIN/END block inside a server block), runs `nginx -t` on it
-# and asserts the properties that matter for the multi-user instance.
+# and asserts the properties that matter for the multi-user instance (and
+# that neither vhost adds the security headers the app already sends).
 #
 #   bash deploy/nginx/check.sh
 #
@@ -37,9 +38,16 @@ check "the access log uses the query-free format" has "$WORK/block.conf" ' finan
 # shellcheck disable=SC2016  # nginx variables, not shell expansions
 check "the query-free format logs the path, not the request line" has "$WORK/log_format.conf" '$uri'
 check "the query-free format never logs the query string"   lacks "$WORK/log_format.conf" '[$]request[^_]|[$]request_uri|[$]args|[$]query_string|[$]http_referer'
-for header in Strict-Transport-Security X-Content-Type-Options Referrer-Policy X-Frame-Options   Permissions-Policy Content-Security-Policy; do
-  check "security header $header is set at server level" grep -Eq "^    add_header $header .* always;" "$WORK/block.conf"
+# The app owns these headers (SecurityConfig); if nginx added them too, browsers
+# would see each one twice. Checked in both vhost files, comment lines ignored.
+DEMO_CONF="$HERE/demo.finanzas.omnigestion.app.conf"
+for header in Strict-Transport-Security X-Content-Type-Options Referrer-Policy X-Frame-Options Content-Security-Policy; do
+  for file in "$WORK/block.conf" "$DEMO_CONF"; do
+    check "nginx does not add $header ($(basename "$file"))" lacks "$file" "^[[:space:]]*add_header[[:space:]]+$header[[:space:]]"
+  done
 done
+check "Permissions-Policy (not sent by the app) is set at server level" grep -Eq "^    add_header Permissions-Policy .* always;" "$WORK/block.conf"
+check "Permissions-Policy (not sent by the app) is set in the demo" grep -Eq "^    add_header Permissions-Policy .* always;" "$DEMO_CONF"
 # shellcheck disable=SC2016  # nginx variables, not shell expansions
 check "the proxy overwrites X-Forwarded-For" has "$WORK/block.conf" 'proxy_set_header X-Forwarded-For   $remote_addr;'
 check "the general rate-limit zone is used" has "$WORK/block.conf" 'zone=finanzas_personal'
