@@ -219,11 +219,44 @@ class AdminControllerIT {
     }
 
     @Test
+    void theActivitySearchFiltersAndShowsAnEmptyMessage() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)));
+
+        String hit = mockMvc.perform(get("/admin/activity").param("q", "ANA@").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String byId = mockMvc.perform(get("/admin/activity").param("q", String.valueOf(ana)).with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String miss = mockMvc.perform(get("/admin/activity").param("q", "nobody").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(hit).contains("Cuenta desactivada").contains("method=\"get\"").contains("value=\"ANA@\"");
+        assertThat(byId).contains("Cuenta desactivada");
+        assertThat(miss).doesNotContain("Cuenta desactivada").contains("Ninguna actividad coincide");
+    }
+
+    @Test
+    void theActivitySearchEchoesTheQueryEscaped() throws Exception {
+        String body = mockMvc.perform(get("/admin/activity").param("q", "\"><script>alert(1)</script>")
+                        .with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(body).doesNotContain("<script>alert(1)").contains("&lt;script&gt;");
+    }
+
+    @Test
+    void aNormalUserGetsNotFoundOnTheActivitySearchToo() throws Exception {
+        mockMvc.perform(get("/admin/activity").param("q", "ana").with(user(TestUsers.principal(ana))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void theActivityPageIsReadOnly() throws Exception {
         String body = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(body).doesNotContain("action=\"/admin/");
+        // The only admin form is the GET search; no admin action is offered.
+        assertThat(body).doesNotContain("action=\"/admin/users").doesNotContain("action=\"/admin/invitations")
+                .doesNotContain("action=\"/admin/resets");
         mockMvc.perform(post("/admin/activity").with(user(adminPrincipal)).with(csrf()))
                 .andExpect(status().isMethodNotAllowed());
     }

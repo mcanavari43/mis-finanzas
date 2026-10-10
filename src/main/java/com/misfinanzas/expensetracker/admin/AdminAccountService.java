@@ -10,6 +10,8 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AccountTokenService.IssuedToken;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,6 +22,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
@@ -308,9 +311,37 @@ public class AdminAccountService {
 
     // ---- activity -------------------------------------------------------------------------
 
+    private static final int MAX_SEARCH_LENGTH = 254;
+    private static final int ACTIVITY_LIMIT = 50;
+
+    private static String escapeLike(String value) {
+        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
     /** The latest 50 audited actions, newest first, with the emails of actor and target. */
     public List<ActivityView> recentActivity() {
-        List<AccountAudit> latest = audit.findTop50ByOrderByCreatedAtDescIdDesc();
+        return recentActivity(null);
+    }
+
+    /**
+     * The same list narrowed by {@code query}: all digits is an account id (actor or target), anything else a
+     * case-insensitive email fragment of the actor or the target. Blank keeps the full list. The input is
+     * trimmed and cut to {@value #MAX_SEARCH_LENGTH} characters, and {@code %} and {@code _} match literally.
+     */
+    public List<ActivityView> recentActivity(String query) {
+        String term = query == null ? "" : query.strip();
+        if (term.length() > MAX_SEARCH_LENGTH) {
+            term = term.substring(0, MAX_SEARCH_LENGTH);
+        }
+        Pageable page = PageRequest.of(0, ACTIVITY_LIMIT);
+        List<AccountAudit> latest;
+        if (term.isEmpty()) {
+            latest = audit.findTop50ByOrderByCreatedAtDescIdDesc();
+        } else if (term.chars().allMatch(c -> c >= '0' && c <= '9')) {
+            latest = term.length() > 18 ? List.of() : audit.searchByUserId(Long.parseLong(term), page);
+        } else {
+            latest = audit.searchByEmail("%" + escapeLike(term.toLowerCase(Locale.ROOT)) + "%", page);
+        }
         Map<Long, String> emails = new HashMap<>();
         List<Long> ids = latest.stream()
                 .flatMap(entry -> Stream.of(entry.getActorUserId(), entry.getTargetUserId()))

@@ -689,6 +689,82 @@ class AdminAccountServiceTest {
                 java.util.Comparator.reverseOrder());
     }
 
+    private void searchFixture() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana.lopez@example.com", UserRole.USER, true);
+        long ben = account("ben_x@example.com", UserRole.USER, true);
+        service.issueInvitation(boss, null);
+        service.setEnabled(boss, ana, false);
+        service.setEnabled(boss, ben, false);
+        service.setEnabled(boss, ben, true);
+    }
+
+    private long idOf(String email) {
+        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+    }
+
+    @Test
+    void searchingByAnIdMatchesTheActorOrTheTarget() {
+        searchFixture();
+
+        assertThat(service.recentActivity(String.valueOf(idOf("ana.lopez@example.com")))).hasSize(1)
+                .allSatisfy(e -> assertThat(e.targetEmail()).isEqualTo("ana.lopez@example.com"));
+        assertThat(service.recentActivity(String.valueOf(idOf("boss@example.com")))).hasSize(4);
+        assertThat(service.recentActivity(" " + idOf("ben_x@example.com") + " ")).hasSize(2);
+        assertThat(service.recentActivity("999999")).isEmpty();
+    }
+
+    @Test
+    void searchingByAnEmailFragmentIsCaseInsensitiveOnActorAndTarget() {
+        searchFixture();
+
+        assertThat(service.recentActivity("LOPEZ")).hasSize(1);
+        assertThat(service.recentActivity("boss@")).hasSize(4);
+        assertThat(service.recentActivity("example.com")).hasSize(4);
+        assertThat(service.recentActivity("nobody")).isEmpty();
+    }
+
+    @Test
+    void wildcardsInTheSearchMatchLiterally() {
+        searchFixture();
+
+        assertThat(service.recentActivity("%")).isEmpty();
+        assertThat(service.recentActivity("_")).hasSize(2); // only ben_x@ has an underscore
+        assertThat(service.recentActivity("a_a")).isEmpty();
+        assertThat(service.recentActivity("!")).isEmpty();
+    }
+
+    @Test
+    void aBlankSearchKeepsTheFullList() {
+        searchFixture();
+
+        assertThat(service.recentActivity(null)).hasSize(4);
+        assertThat(service.recentActivity("   ")).hasSize(4);
+    }
+
+    @Test
+    void anOverlongSearchIsTruncatedNotRejected() {
+        searchFixture();
+
+        assertThat(service.recentActivity("x".repeat(5000))).isEmpty();
+        assertThat(service.recentActivity("9".repeat(5000))).isEmpty(); // digits too big for an id match nothing
+    }
+
+    @Test
+    void searchKeepsTheLimitOfFiftyAndTheNewestFirstOrder() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        long ana = account("ana@example.com", UserRole.USER, true);
+        for (int i = 0; i < 55; i++) {
+            service.setEnabled(boss, ana, i % 2 == 1);
+        }
+
+        List<AdminAccountService.ActivityView> found = service.recentActivity("ana@");
+
+        assertThat(found).hasSize(50);
+        assertThat(found).extracting(AdminAccountService.ActivityView::createdAt).isSortedAccordingTo(
+                java.util.Comparator.reverseOrder());
+    }
+
     @Test
     void anInvitationActivityHasNoTargetEmail() {
         long boss = account("boss@example.com", UserRole.ADMIN, true);

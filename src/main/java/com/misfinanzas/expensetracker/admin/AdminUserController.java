@@ -45,8 +45,9 @@ public class AdminUserController {
     }
 
     @GetMapping("/activity")
-    public String activity(Model model) {
-        model.addAttribute("activity", accounts.recentActivity());
+    public String activity(@RequestParam(value = "q", required = false) String q, Model model) {
+        model.addAttribute("activity", accounts.recentActivity(q));
+        model.addAttribute("q", q == null ? "" : q.strip());
         model.addAttribute("dateTime", AdminDates.FORMAT);
         model.addAttribute("section", "activity");
         return "admin/activity";
