@@ -1097,6 +1097,11 @@ input[type="month"]:focus {
         width: auto;
     }
 
+    /* Single-action forms (sign-in, registration, reset) keep a full-width button. */
+    .form-actions-block .button {
+        width: 100%;
+    }
+
     .ledger-item {
         grid-template-columns: 1fr auto auto;
         grid-template-areas: "main amount actions";

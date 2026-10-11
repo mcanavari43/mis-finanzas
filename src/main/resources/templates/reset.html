@@ -53,7 +53,7 @@
             <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
                   th:errors="*{confirmPassword}">Error</span>
         </div>
-        <div class="form-actions">
+        <div class="form-actions form-actions-block">
             <button class="button button-primary" type="submit" th:text="#{reset.submit}">Set password</button>
         </div>
     </form>
