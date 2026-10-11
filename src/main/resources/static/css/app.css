@@ -747,6 +747,17 @@ svg {
     border-bottom: 0;
 }
 
+.breakdown-all summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.legend-plain {
+    margin-top: var(--space-2);
+}
+
 .swatch {
     flex: none;
     width: 12px;

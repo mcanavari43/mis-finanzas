@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
+import com.misfinanzas.expensetracker.service.CategoryChart;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +29,8 @@ import java.util.regex.Pattern;
  * "Category Percentage Breakdown").
  *
  * <p>Amounts are never converted or summed across currencies, so every
- * figure on the page is scoped to one selected currency. The currencies
+ * figure on the page is scoped to one selected currency, the category chart
+ * included (see {@link CategoryChart}: seven categories and "Others" at most). The currencies
  * present in the period are offered as selectable options.
  */
 @Controller
@@ -45,11 +48,12 @@ public class DashboardController {
     private final TonePreferenceResolver tonePreferenceResolver;
     private final Clock clock;
     private final AdminResetNoticeService resetNotice;
+    private final MessageSource messages;
 
     public DashboardController(TransactionService transactionService, ObjectMapper objectMapper,
                                InsightsService insightsService, ToneCopy toneCopy,
                                TonePreferenceResolver tonePreferenceResolver, Clock clock,
-                               AdminResetNoticeService resetNotice) {
+                               AdminResetNoticeService resetNotice, MessageSource messages) {
         this.transactionService = transactionService;
         this.objectMapper = objectMapper;
         this.insightsService = insightsService;
@@ -57,6 +61,7 @@ public class DashboardController {
         this.tonePreferenceResolver = tonePreferenceResolver;
         this.clock = clock;
         this.resetNotice = resetNotice;
+        this.messages = messages;
     }
 
     @GetMapping("/dashboard")
@@ -70,8 +75,10 @@ public class DashboardController {
         log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", LogSanitizer.clean(period),
                 LogSanitizer.clean(currency),
                 resolved.from(), resolved.to(), selectedCurrency);
-        List<TransactionService.CategoryBreakdown> breakdown =
-                transactionService.categoryBreakdown(userId, resolved.from(), resolved.to(), selectedCurrency);
+        // At most eight slices (seven categories and "Others"), built here so the chart JSON is already final.
+        CategoryChart chart = CategoryChart.of(
+                transactionService.categoryBreakdown(userId, resolved.from(), resolved.to(), selectedCurrency),
+                messages.getMessage("dashboard.otherCategories", null, locale));
 
         BigDecimal incomeTotal = transactionService.incomeTotal(userId, resolved.from(), resolved.to(), selectedCurrency);
         BigDecimal expenseTotal = transactionService.expenseTotal(userId, resolved.from(), resolved.to(), selectedCurrency);
@@ -87,8 +94,9 @@ public class DashboardController {
         model.addAttribute("incomeTotal", incomeTotal);
         model.addAttribute("expenseTotal", expenseTotal);
         model.addAttribute("balance", balance(incomeTotal, expenseTotal));
-        model.addAttribute("breakdown", breakdown);
-        model.addAttribute("breakdownJson", toJson(breakdown));
+        model.addAttribute("breakdown", chart.slices());
+        model.addAttribute("breakdownJson", toJson(chart.slices()));
+        model.addAttribute("allCategories", chart.grouped() ? chart.all() : List.of());
         model.addAttribute("insightSummary", insightSummary(userId, month, selectedCurrency, currencies, request, locale));
         resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         return "dashboard";

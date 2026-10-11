@@ -158,7 +158,8 @@
     function sliceColors(data) {
         return data.map(function (entry) {
             var slot = parseInt(entry.colorSlot, 10);
-            if (!(slot >= 1 && slot <= CATEGORY_SLOTS)) {
+            // The "Others" slice (and anything without a valid slot) is neutral.
+            if (entry.other || !(slot >= 1 && slot <= CATEGORY_SLOTS)) {
                 return cssVar('--cat-other');
             }
             return cssVar('--cat-' + slot);

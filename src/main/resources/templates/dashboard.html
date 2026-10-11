@@ -112,11 +112,22 @@
             </div>
             <ul class="legend">
                 <li th:each="item : ${breakdown}">
-                    <span class="swatch" th:classappend="${'cat-swatch-' + item.colorSlot()}" aria-hidden="true"></span>
+                    <span class="swatch" th:classappend="${item.other() ? 'cat-swatch-other' : 'cat-swatch-' + item.colorSlot()}"
+                          aria-hidden="true"></span>
                     <span class="legend-name" th:text="${item.categoryName()}">Category</span>
                     <span class="legend-value amount" th:text="${item.percentage()} + '%'">0%</span>
                 </li>
             </ul>
+            <!-- Only when small categories were grouped into "Others": every category, no colours. -->
+            <details class="breakdown-all" th:unless="${allCategories.isEmpty()}">
+                <summary th:text="#{dashboard.seeAllCategories}">See all</summary>
+                <ul class="legend legend-plain">
+                    <li th:each="item : ${allCategories}">
+                        <span class="legend-name" th:text="${item.categoryName()}">Category</span>
+                        <span class="legend-value amount" th:text="${item.percentage()} + '%'">0%</span>
+                    </li>
+                </ul>
+            </details>
         </div>
     </section>
 </main>

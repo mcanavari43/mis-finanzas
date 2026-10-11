@@ -202,8 +202,16 @@ public class TransactionService {
         return breakdown;
     }
 
-    /** One category's share; {@code colorSlot} is the category's own colour (see {@link CategoryColors}). */
-    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot) {
+    /**
+     * One category's share; {@code colorSlot} is the category's own colour (see {@link CategoryColors}).
+     * {@code other} marks the "Others" slice of a {@link CategoryChart}, which has no category nor slot.
+     */
+    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot,
+                                    boolean other) {
+
+        public CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot) {
+            this(categoryName, amount, percentage, colorSlot, false);
+        }
     }
 
     /** One currency's figures for the ledger summary strip. */

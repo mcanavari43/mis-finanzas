@@ -70,6 +70,70 @@ class DashboardControllerTest {
                         "<span class=\"swatch cat-swatch-7\" aria-hidden=\"true\"></span>")));
     }
 
+    /** Ten categories (C1 largest) whose percentages add up to 100. */
+    private static List<TransactionService.CategoryBreakdown> tenCategories() {
+        List<TransactionService.CategoryBreakdown> rows = new java.util.ArrayList<>();
+        String[] percentages = {"19.00", "17.00", "15.00", "13.00", "11.00", "9.00", "7.00", "5.00", "3.00", "1.00"};
+        for (int i = 0; i < 10; i++) {
+            rows.add(new TransactionService.CategoryBreakdown("C" + (i + 1), new BigDecimal(percentages[i]),
+                    new BigDecimal(percentages[i]), i + 1));
+        }
+        return rows;
+    }
+
+    @Test
+    void dashboard_groupsAllButTheSevenLargestCategoriesIntoOthers_inTheChartAndTheLegend() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("100.00"));
+        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(tenCategories());
+
+        String html = mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06")
+                        .header("Accept-Language", "it"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String json = org.springframework.web.util.HtmlUtils.htmlUnescape(
+                html.replaceAll("(?s).*data-breakdown=\"([^\"]*)\".*", "$1"));
+        com.fasterxml.jackson.databind.JsonNode slices = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        assertThat(slices).hasSize(8);
+        assertThat(slices.get(6).path("categoryName").asText()).isEqualTo("C7");
+        assertThat(slices.get(6).path("colorSlot").asInt()).isEqualTo(7);
+        assertThat(slices.get(7).path("categoryName").asText()).isEqualTo("Altro");
+        assertThat(slices.get(7).path("other").asBoolean()).isTrue();
+        assertThat(slices.get(7).path("percentage").decimalValue()).isEqualByComparingTo("9.00");
+
+        String legend = html.substring(html.indexOf("<ul class=\"legend\">"));
+        legend = legend.substring(0, legend.indexOf("</ul>"));
+        assertThat(legend.split("<li>", -1)).as("seven categories and Others").hasSize(9);
+        assertThat(legend).contains("cat-swatch-7").contains("cat-swatch-other").doesNotContain("cat-swatch-8")
+                .contains("Altro").contains("9.00%");
+
+        String all = html.substring(html.indexOf("<details class=\"breakdown-all\""));
+        all = all.substring(0, all.indexOf("</details>"));
+        assertThat(all).contains("Vedi tutte").contains("C8").contains("C10").contains("1.00%")
+                .doesNotContain("swatch");
+    }
+
+    @Test
+    void dashboard_withoutGroupingHasNoSeeAllList() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("100.00"));
+        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(tenCategories().subList(0, 2));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("breakdown-all"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("cat-swatch-other"))));
+    }
+
     @Test
     void dashboard_usesExplicitPeriodParam_whenGiven() throws Exception {
         LocalDate from = LocalDate.of(2026, 6, 1);
