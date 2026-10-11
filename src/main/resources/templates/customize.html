@@ -28,6 +28,9 @@
         <p th:text="#{categories.empty}">You have no categories yet.</p>
     </section>
 
+    <p class="muted" th:unless="${rows.isEmpty()}" th:text="#{customize.budgets.saveFirst}">
+        Save the budgets before switching currency or editing a category.</p>
+
     <!-- Each budget input belongs to #budgets-form through its form attribute, so the per-row action forms
          are siblings of that form, never nested in it. -->
     <ul class="category-list" th:unless="${rows.isEmpty()}">

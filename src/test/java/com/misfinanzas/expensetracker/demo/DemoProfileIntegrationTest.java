@@ -172,10 +172,11 @@ class DemoProfileIntegrationTest {
 
     @Test
     void writesStillRequireACsrfToken() throws Exception {
-        mockMvc.perform(post("/budgets/999999/delete").with(csrf()))
-                .andExpect(status().isNotFound()); // past CSRF: the budget simply does not exist
+        mockMvc.perform(post("/customize/budgets").with(csrf()).param("currency", "EUR")
+                        .param("limits[999999]", "5.00"))
+                .andExpect(status().isNotFound()); // past CSRF: the category simply does not exist
 
-        mockMvc.perform(post("/budgets/999999/delete"))
+        mockMvc.perform(post("/customize/budgets").param("currency", "EUR").param("limits[999999]", "5.00"))
                 .andExpect(status().isForbidden());
     }
 

@@ -14,12 +14,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -103,6 +105,9 @@ class CustomizeControllerTest {
 
         String html = page("/customize");
 
+        assertThat(html.indexOf("Guardá los presupuestos antes de cambiar de moneda o editar una categoría."))
+                .as("the save-first hint sits above the budget inputs")
+                .isPositive().isLessThan(html.indexOf("name=\"limits[3]\""));
         int defaults = html.indexOf("action=\"/categories/defaults\"");
         assertThat(defaults).isPositive().isLessThan(html.indexOf("Ocio"));
         assertThat(html).contains("Agregar las predeterminadas");
@@ -185,20 +190,47 @@ class CustomizeControllerTest {
     }
 
     @Test
-    void anInvalidLimitSavesNothing_andKeepsWhatWasTyped() throws Exception {
-        twoCategoriesWithAnEuroBudgetOnOcio();
-
+    void anInvalidLimitSavesNothing_andRedirectsWithWhatWasTyped() throws Exception {
         for (String bad : new String[] {"-5", "0", "1.999", "abc"}) {
-            String html = mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+            MvcResult result = mockMvc.perform(post("/customize/budgets").with(csrf())
+                            .with(user(TestUsers.principal(1)))
                             .param("currency", "EUR").param("limits[3]", "75").param("limits[4]", bad))
-                    .andExpect(status().isOk())
-                    .andExpect(view().name("customize"))
-                    .andReturn().getResponse().getContentAsString();
-
-            assertThat(html).as(bad).containsPattern("name=\"limits\\[3\\]\"[^>]*value=\"75\"")
-                    .contains("El límite debe ser un importe positivo con hasta 2 decimales.");
+                    .andExpect(redirectedUrl("/customize"))
+                    .andExpect(flash().attribute("error", "budgets.limitInvalid"))
+                    .andExpect(flash().attribute("invalidLimits", Set.of(4L)))
+                    .andReturn();
+            @SuppressWarnings("unchecked") Map<Object, Object> typed = (Map<Object, Object>) result.getFlashMap().get("limits");
+            assertThat(typed).as(bad).containsEntry(3L, "75").containsEntry(4L, bad);
         }
         verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    void anInvalidLimitInAnotherCurrencyReturnsToThatCurrency() throws Exception {
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "USD").param("limits[3]", "-1"))
+                .andExpect(redirectedUrl("/customize?currency=USD"))
+                .andExpect(flash().attribute("error", "budgets.limitInvalid"));
+    }
+
+    @Test
+    void theFlashedRejectionShowsWhatWasTypedAndMarksTheRow() throws Exception {
+        twoCategoriesWithAnEuroBudgetOnOcio();
+        Map<Long, String> typed = new HashMap<>();
+        typed.put(3L, "75");
+        typed.put(4L, "1.999");
+
+        String html = mockMvc.perform(get("/customize").with(user(TestUsers.principal(1)))
+                        .flashAttr("limits", typed).flashAttr("invalidLimits", Set.of(4L))
+                        .flashAttr("error", "budgets.limitInvalid"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("name=\"limits\\[3\\]\"[^>]*value=\"75\"")
+                .containsPattern("name=\"limits\\[4\\]\"[^>]*value=\"1.999\"")
+                .containsPattern("<div class=\"category-budget has-error\">")
+                .contains("role=\"alert\">El límite debe ser un importe positivo con hasta 2 decimales.");
+        verify(budgetService, never()).findByCurrency(anyLong(), anyString());
     }
 
     @Test

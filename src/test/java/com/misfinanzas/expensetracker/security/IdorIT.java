@@ -99,10 +99,6 @@ class IdorIT {
                     "/transactions/{id}", "/transactions/{tx}", TX_FORM),
             probe("delete B's transaction", HttpMethod.POST,
                     "/transactions/{id}/delete", "/transactions/{tx}/delete"),
-            probe("change the limit of B's budget", HttpMethod.POST,
-                    "/budgets/{id}", "/budgets/{budget}", "monthlyLimit", "1.00"),
-            probe("unlink (delete) B's budget", HttpMethod.POST,
-                    "/budgets/{id}/delete", "/budgets/{budget}/delete"),
             probe("rename B's category", HttpMethod.POST,
                     "/categories/{id}/rename", "/categories/{cat}/rename", "name", "Renamed by A"),
             probe("merge B's category into another of B's", HttpMethod.POST,
@@ -114,8 +110,6 @@ class IdorIT {
 
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(
-            probe("link a budget to B's category by id", HttpMethod.POST,
-                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"),
             probe("file a new expense under B's category by id", HttpMethod.POST,
                     "/transactions", "/transactions", "type", "EXPENSE", "amount", "1.00", "currency", "EUR",
                     "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),

@@ -48,8 +48,8 @@ public class CustomizeController {
 
     @GetMapping
     public String show(@CurrentUserId long userId, @RequestParam(required = false) String currency, Model model) {
-        String normalized = BudgetForm.normalizeCurrency(currency);
-        String chosen = BudgetForm.isValidCurrency(normalized) ? normalized : DEFAULT_CURRENCY;
+        String normalized = BudgetLimitsForm.normalizeCurrency(currency);
+        String chosen = BudgetLimitsForm.isValidCurrency(normalized) ? normalized : DEFAULT_CURRENCY;
         if (!model.containsAttribute("limits")) {
             Map<Long, String> limits = new HashMap<>();
             budgetService.findByCurrency(userId, chosen).forEach(budget ->
@@ -67,16 +67,20 @@ public class CustomizeController {
         return "customize";
     }
 
-    /** Saves every budget of the form's currency at once; nothing is saved while any limit is invalid. */
+    /**
+     * Saves every budget of the form's currency at once; nothing is saved while any limit is invalid. Every
+     * outcome is a redirect back to the page (post/redirect/get): a rejected form flashes what was typed, the
+     * invalid rows and the error, so the page shows them again without re-posting on reload.
+     */
     @PostMapping("/budgets")
     public String saveBudgets(@CurrentUserId long userId, @ModelAttribute("budgetsForm") BudgetLimitsForm form,
-                              BindingResult bindingResult, Model model, RedirectAttributes redirect) {
+                              BindingResult bindingResult, RedirectAttributes redirect) {
         if (bindingResult.hasErrors()) {
             // Only a hand-made request has a key that is not a category id.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String currency = form.getCurrency();
-        if (!BudgetForm.isValidCurrency(currency)) {
+        if (!BudgetLimitsForm.isValidCurrency(currency)) {
             redirect.addFlashAttribute("error", "customize.currencyInvalid");
             return "redirect:/customize";
         }
@@ -88,7 +92,7 @@ public class CustomizeController {
                 return;
             }
             BigDecimal limit = parse(typed.trim());
-            if (BudgetForm.isValidLimit(limit)) {
+            if (BudgetLimitsForm.isValidLimit(limit)) {
                 limits.put(categoryId, limit);
             } else {
                 invalid.add(categoryId);
@@ -96,15 +100,20 @@ public class CustomizeController {
         });
         if (!invalid.isEmpty()) {
             log.warn("Rejected budgets: {} invalid limit(s)", invalid.size());
-            model.addAttribute("limits", form.getLimits());
-            model.addAttribute("invalidLimits", invalid);
-            model.addAttribute("error", "budgets.limitInvalid");
-            return show(userId, currency, model);
+            redirect.addFlashAttribute("limits", new HashMap<>(form.getLimits()));
+            redirect.addFlashAttribute("invalidLimits", invalid);
+            redirect.addFlashAttribute("error", "budgets.limitInvalid");
+            return backTo(currency, redirect);
         }
         budgetService.saveMonthlyLimits(userId, currency, limits);
         log.info("Budgets saved: currency={} categories={}", currency, limits.size());
         redirect.addFlashAttribute("notice", "customize.budgetsSaved");
         redirect.addFlashAttribute("noticeArg", currency);
+        return backTo(currency, redirect);
+    }
+
+    /** The page again, in the currency that was being edited. */
+    private static String backTo(String currency, RedirectAttributes redirect) {
         if (!DEFAULT_CURRENCY.equals(currency)) {
             redirect.addAttribute("currency", currency);
         }
