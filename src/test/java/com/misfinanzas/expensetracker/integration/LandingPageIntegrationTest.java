@@ -60,6 +60,11 @@ class LandingPageIntegrationTest {
     }
 
     @Test
+    void withoutAContactLinkTheTourLinkIsThePrimaryAction() throws Exception {
+        assertThat(landing()).containsPattern("<a[^>]*class=\"button button-primary\"[^>]*href=\"#tour\"");
+    }
+
+    @Test
     void theOpenGraphImageIsAnAbsoluteUrlOnThePublicAddress() throws Exception {
         assertThat(landing())
                 .contains("property=\"og:title\"")

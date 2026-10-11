@@ -465,6 +465,18 @@ svg {
     background: var(--surface-2);
 }
 
+/* Secondary action next to a primary one: a visible outline, unlike the faint ghost border. */
+.button-outline {
+    background: var(--surface);
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+.button-outline:hover {
+    background: var(--surface-2);
+    border-color: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
 .button-danger-ghost {
     background: transparent;
     color: var(--expense);
@@ -1732,93 +1744,253 @@ body.landing {
     font-size: 0.95rem;
 }
 
+/* The landing page is wider than the app pages: the hero needs room for two columns.
+   Spacing stays on the 8px scale (the 48px and 64px steps only exist here). */
+body.landing {
+    --landing-max: 1080px;
+    --landing-gap: 48px;
+    --landing-gap-lg: 64px;
+    /* Phone bezel around the screenshots: dark in both themes, lifted a little on a dark page. */
+    --landing-frame: #16181d;
+    --landing-shot-shadow: 0 2px 4px rgba(16, 18, 23, 0.06), 0 24px 48px -16px rgba(16, 18, 23, 0.3);
+}
+
+@media (prefers-color-scheme: dark) {
+    body.landing {
+        --landing-frame: #2c313b;
+        --landing-shot-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), 0 24px 48px -16px rgba(0, 0, 0, 0.6);
+    }
+}
+
 .landing-page {
-    gap: var(--space-6);
+    max-width: var(--landing-max);
+    gap: var(--landing-gap);
     padding-top: var(--space-5);
 }
 
-.landing-hero {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    text-align: center;
+/* Anchored sections clear the sticky top bar. */
+.landing-page > section {
+    scroll-margin-top: calc(var(--topbar-height) + env(safe-area-inset-top) + var(--space-4));
 }
 
-.landing-mark {
-    width: 72px;
-    height: 72px;
-    border-radius: 18px;
-    box-shadow: var(--shadow);
+/* ----- Hero: copy and CTAs, then one phone screenshot ----- */
+.landing-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-6);
+}
+
+.landing-hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
 }
 
 .landing-title {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
     gap: var(--space-2) var(--space-3);
     margin: 0;
-    font-size: clamp(1.9rem, 8vw, 2.6rem);
+    font-size: clamp(2.25rem, 7vw, 3.5rem);
     font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
 }
 
 .badge-beta {
     display: inline-flex;
     align-items: center;
-    padding: 2px var(--space-3);
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
     border-radius: var(--radius-pill);
     background: var(--accent-soft);
     color: var(--accent-strong);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
+    line-height: 1.2;
     text-transform: uppercase;
 }
 
 .landing-tagline {
-    max-width: 36rem;
+    max-width: 60ch;
     color: var(--text-muted);
-    font-size: 1.08rem;
-}
-
-.landing-beta-notice {
-    max-width: 36rem;
+    font-size: 1.125rem;
+    line-height: 1.6;
 }
 
 .landing-actions {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-3);
-}
-
-.landing-signin {
-    display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--space-2);
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+}
+
+.landing-actions .button,
+.landing-contact-button {
+    min-height: 48px;
+    padding: 0 var(--space-5);
+    font-size: 1rem;
+}
+
+.landing-beta-note {
+    max-width: 60ch;
     color: var(--text-muted);
+    font-size: 0.875rem;
 }
 
-.landing-signin a,
-.landing-footer a {
-    font-weight: 600;
+/* Below 900px the hero is a single column: the screenshot would push the benefits out of the
+   first screen and repeat the tour's first step (same image, so hiding it costs no download). */
+.landing-hero-shot {
+    display: none;
+    position: relative;
+    isolation: isolate;
+    justify-self: center;
+    width: min(100%, 300px);
+    margin: 0;
 }
 
+/* A soft accent glow behind the phone. */
+.landing-hero-shot::before {
+    content: "";
+    position: absolute;
+    inset: 8% -16%;
+    z-index: -1;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, var(--accent-soft), transparent);
+}
+
+.landing-hero-shot img,
+.tour-shot img {
+    width: 100%;
+    height: auto;
+    border: 6px solid var(--landing-frame);
+    border-radius: 32px;
+    background: var(--landing-frame);
+    box-shadow: var(--landing-shot-shadow);
+}
+
+/* Phones: the CTAs fill the width, the primary one first. */
+@media (max-width: 479px) {
+    .landing-actions {
+        flex-direction: column;
+        align-self: stretch;
+    }
+
+    .landing-actions .button {
+        width: 100%;
+    }
+}
+
+@media (min-width: 900px) {
+    .landing-page {
+        gap: var(--landing-gap-lg);
+        padding-top: var(--landing-gap);
+    }
+
+    .landing-hero {
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        gap: var(--landing-gap);
+    }
+
+    .landing-hero-shot {
+        display: block;
+    }
+
+    .landing-hero-shot img {
+        border-width: 8px;
+        border-radius: 40px;
+    }
+}
+
+/* ----- Benefits: four compact cards ----- */
+.benefit-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* On a phone each card is a row: icon on the left, title and line on the right. */
+.benefit {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: var(--space-1);
+    align-content: start;
+    padding: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.benefit-icon {
+    grid-row: span 2;
+    width: 40px;
+    height: 40px;
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    fill: none;
+    stroke: var(--accent-strong);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.benefit-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.benefit-text {
+    color: var(--text-muted);
+    font-size: 0.9375rem;
+}
+
+@media (min-width: 600px) {
+    .benefit-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .benefit {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: var(--space-2);
+        padding: var(--space-5);
+    }
+
+    .benefit-icon {
+        grid-row: auto;
+        margin-bottom: var(--space-2);
+    }
+}
+
+@media (min-width: 900px) {
+    .benefit-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+/* ----- Tour: screenshot and text side by side, alternating ----- */
 .landing-section-title {
     margin: 0;
-    font-size: 1.4rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
+    font-size: clamp(1.5rem, 4vw, 2rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
 }
 
 .landing-tour {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-6);
 }
 
 .landing-tour > .landing-section-title {
@@ -1828,7 +2000,7 @@ body.landing {
 .tour-steps {
     display: flex;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--landing-gap);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -1838,28 +2010,13 @@ body.landing {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-4);
-    padding: var(--space-5) var(--space-4);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    /* Anchored steps clear the sticky top bar. */
-    scroll-margin-top: calc(var(--topbar-height) + env(safe-area-inset-top) + var(--space-3));
+    gap: var(--space-5);
+    scroll-margin-top: calc(var(--topbar-height) + env(safe-area-inset-top) + var(--space-4));
 }
 
 .tour-shot {
-    width: min(100%, 260px);
+    width: min(100%, 220px);
     margin: 0;
-}
-
-.tour-shot img {
-    width: 100%;
-    height: auto;
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    background: var(--bg);
-    box-shadow: var(--shadow);
 }
 
 .tour-shot-install {
@@ -1870,15 +2027,17 @@ body.landing {
     gap: var(--space-3);
     aspect-ratio: 390 / 560;
     border: 1px solid var(--border);
-    border-radius: 22px;
+    border-radius: 32px;
     background: linear-gradient(160deg, var(--accent-soft), var(--surface-2));
 }
 
 .tour-shot-install img {
     width: 96px;
+    height: 96px;
     border: 0;
     border-radius: 24px;
     background: none;
+    box-shadow: var(--shadow);
 }
 
 .tour-shot-name {
@@ -1888,18 +2047,18 @@ body.landing {
 .tour-body {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--space-2);
     width: 100%;
-    max-width: 30rem;
+    max-width: 60ch;
     text-align: center;
 }
 
 .tour-count {
     display: inline-flex;
-    justify-content: center;
     gap: var(--space-1);
-    color: var(--accent);
-    font-size: 0.8rem;
+    color: var(--accent-strong);
+    font-size: 0.8125rem;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -1907,28 +2066,72 @@ body.landing {
 
 .tour-title {
     margin: 0;
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     font-weight: 700;
+    line-height: 1.3;
 }
 
 .tour-text {
     color: var(--text-muted);
 }
 
-.tour-nav {
-    display: flex;
-    justify-content: center;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
+@media (min-width: 720px) {
+    .tour-steps {
+        gap: var(--landing-gap-lg);
+    }
+
+    .tour-step {
+        flex-direction: row;
+        justify-content: center;
+        gap: var(--landing-gap-lg);
+    }
+
+    .tour-step:nth-child(even) {
+        flex-direction: row-reverse;
+    }
+
+    .tour-shot {
+        flex: 0 0 auto;
+        width: 240px;
+    }
+
+    .tour-body {
+        flex: 0 1 28rem;
+        align-items: flex-start;
+        text-align: left;
+    }
+
+    .tour-title {
+        font-size: 1.5rem;
+    }
+
+    .tour-text {
+        font-size: 1.0625rem;
+    }
 }
 
+/* ----- Closing CTA ----- */
 .landing-contact {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-5) var(--space-4);
+    gap: var(--space-4);
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: var(--landing-gap) var(--space-5);
+    background: linear-gradient(160deg, var(--accent-soft), var(--surface) 70%);
     text-align: center;
+}
+
+.landing-contact-text {
+    max-width: 60ch;
+    color: var(--text-muted);
+    font-size: 1.0625rem;
+}
+
+.landing-contact-button {
+    margin-top: var(--space-2);
 }
 
 .button-icon {
@@ -1937,17 +2140,30 @@ body.landing {
     fill: currentColor;
 }
 
+/* ----- Footer ----- */
 .landing-footer {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: var(--space-2);
-    max-width: var(--page-max);
-    margin: var(--space-4) auto 0;
+    max-width: var(--landing-max);
+    margin: var(--landing-gap) auto 0;
     padding: var(--space-5) max(var(--space-4), env(safe-area-inset-right)) var(--space-6) max(var(--space-4), env(safe-area-inset-left));
     border-top: 1px solid var(--border);
     color: var(--text-muted);
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     text-align: center;
+}
+
+.landing-footer p {
+    max-width: 60ch;
+}
+
+.landing-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: 600;
 }
 
 /* Same trade-off as the app's top bar: on a phone the logo stays, the name goes. */
@@ -1969,33 +2185,6 @@ body.landing {
 
 .button.landing-topbar-signin {
     white-space: nowrap;
-}
-
-/* Wide screens: screenshot and text side by side, alternating. */
-@media (min-width: 720px) {
-    .tour-step {
-        flex-direction: row;
-        justify-content: center;
-        gap: var(--space-6);
-        padding: var(--space-6);
-    }
-
-    .tour-step:nth-child(even) {
-        flex-direction: row-reverse;
-    }
-
-    .tour-shot {
-        flex: 0 0 260px;
-    }
-
-    .tour-body {
-        text-align: left;
-    }
-
-    .tour-count,
-    .tour-nav {
-        justify-content: flex-start;
-    }
 }
 
 /* ---------- Settings: "How do I get my key?" guide ---------- */
