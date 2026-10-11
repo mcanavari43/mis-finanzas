@@ -55,7 +55,8 @@ class LandingPageIntegrationTest {
 
     @Test
     void theTelegramButtonIsHiddenWhileNoContactLinkIsConfigured() throws Exception {
-        assertThat(landing()).doesNotContain("t.me").doesNotContain("Escribime por Telegram");
+        assertThat(landing()).doesNotContain("t.me").doesNotContain("Escribime por Telegram")
+                .doesNotContain("href=\"#contact\"");
     }
 
     @Test

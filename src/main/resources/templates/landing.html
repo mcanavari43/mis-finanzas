@@ -50,6 +50,8 @@
             Free invite-only beta. It may change or close.</p>
         <div class="landing-actions">
             <a class="button button-primary" href="#tour" th:text="#{landing.tourLink}">See how it works</a>
+            <a class="button button-secondary" href="#contact" th:unless="${#strings.isEmpty(telegramUrl)}"
+               th:text="#{landing.wantToUse}">I want to use it</a>
             <p class="landing-signin">
                 <span th:text="#{landing.haveAccount}">I already have an account</span>
                 <span aria-hidden="true">&rarr;</span>
@@ -93,7 +95,7 @@
         </ol>
     </section>
 
-    <section class="card landing-contact" th:unless="${#strings.isEmpty(telegramUrl)}"
+    <section id="contact" class="card landing-contact" th:unless="${#strings.isEmpty(telegramUrl)}"
              aria-labelledby="contact-title">
         <h2 id="contact-title" class="landing-section-title" th:text="#{landing.contact.title}">Want to try it?</h2>
         <p th:text="#{landing.contact.text}">Access is by invitation only.</p>
