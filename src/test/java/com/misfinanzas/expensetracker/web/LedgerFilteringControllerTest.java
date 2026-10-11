@@ -160,7 +160,7 @@ class LedgerFilteringControllerTest {
     void update_redirectsBackToCarriedPeriod() throws Exception {
         mockMvc.perform(post("/transactions/1").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
-                        .param("date", "2026-06-15").param("concept", "Mercadona").param("category", "Supermercado")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("newCategory", "Supermercado")
                         .param("period", "2026-03"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions?period=2026-03"));

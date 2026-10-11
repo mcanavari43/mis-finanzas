@@ -110,6 +110,42 @@
         }
     });
 
+    // Category choice on the expense form: the "new category" name field only
+    // shows (and is only submitted) while "+ New category" is selected. Without
+    // this script both controls stay visible and a typed name wins.
+    function isNewCategoryChosen(select) {
+        var option = select.options[select.selectedIndex];
+        return !!option && option.hasAttribute('data-new-category');
+    }
+
+    function syncNewCategoryField(select, focus) {
+        var field = select.form && select.form.querySelector('[data-new-category-field]');
+        var input = field && field.querySelector('input');
+        if (!field || !input) {
+            return;
+        }
+        var chosen = isNewCategoryChosen(select);
+        field.hidden = !chosen;
+        input.disabled = !chosen;
+        if (chosen && focus) {
+            input.focus();
+        }
+    }
+
+    function initCategorySelects() {
+        var selects = document.querySelectorAll('[data-category-select]');
+        for (var i = 0; i < selects.length; i++) {
+            syncNewCategoryField(selects[i], false);
+        }
+    }
+
+    document.addEventListener('change', function (event) {
+        var select = event.target;
+        if (select.matches && select.matches('[data-category-select]')) {
+            syncNewCategoryField(select, true);
+        }
+    });
+
     // Doughnut chart for the dashboard category breakdown. Colors come from
     // the CSS custom properties so the chart follows light/dark mode.
     function cssVar(name) {
@@ -253,4 +289,5 @@
 
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
+    document.addEventListener('DOMContentLoaded', initCategorySelects);
 })();

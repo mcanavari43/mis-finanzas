@@ -49,11 +49,13 @@ public class TransactionController {
     }
 
     @GetMapping("/new")
-    public String newForm(@RequestParam(defaultValue = "EXPENSE") TransactionType type, Model model) {
+    public String newForm(@CurrentUserId long userId, @RequestParam(defaultValue = "EXPENSE") TransactionType type,
+                          Model model) {
         TransactionForm form = new TransactionForm();
         form.setType(type);
         model.addAttribute("form", form);
         model.addAttribute("formAction", "/transactions");
+        addCategories(model, userId);
         return "confirm";
     }
 
@@ -64,6 +66,7 @@ public class TransactionController {
         if (bindingResult.hasErrors()) {
             log.warn("Rejected transaction creation due to validation errors: {}", bindingResult.getFieldErrors());
             model.addAttribute("formAction", "/transactions");
+            addCategories(model, userId);
             return "confirm";
         }
         transactionService.save(userId, form.getType(), toCommand(form));
@@ -80,6 +83,7 @@ public class TransactionController {
         Transaction transaction = transactionService.find(userId, id);
         model.addAttribute("form", TransactionForm.fromTransaction(transaction));
         addEditAttributes(model, id, returnRange(period, from, to));
+        addCategories(model, userId);
         return "confirm";
     }
 
@@ -96,6 +100,7 @@ public class TransactionController {
             log.warn("Rejected transaction update (id={}) due to validation errors: {}", id,
                     bindingResult.getFieldErrors());
             addEditAttributes(model, id, returnRange);
+            addCategories(model, userId);
             return "confirm";
         }
         transactionService.edit(userId, id, toCommand(form));
@@ -158,8 +163,13 @@ public class TransactionController {
         model.addAttribute("cancelUrl", ledgerUri(returnRange));
     }
 
+    /** The user's categories, for the category select of {@code confirm.html}. */
+    private void addCategories(Model model, long userId) {
+        model.addAttribute("categories", transactionService.categories(userId));
+    }
+
     private TransactionCommand toCommand(TransactionForm form) {
         return new TransactionCommand(form.getAmount(), form.getCurrency(), form.getDate(), form.getConcept(),
-                form.getCategory());
+                form.getCategoryId(), form.getNewCategory());
     }
 }

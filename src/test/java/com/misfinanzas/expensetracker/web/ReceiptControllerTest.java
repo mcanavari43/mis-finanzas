@@ -7,6 +7,7 @@ import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.domain.Category;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -123,6 +124,64 @@ class ReceiptControllerTest {
     }
 
     @Test
+    void postUpload_preselectsTheUsersMatchingCategory() throws Exception {
+        Category groceries = new Category(1L, "Supermercado", "supermercado");
+        org.springframework.test.util.ReflectionTestUtils.setField(groceries, "id", 12L);
+        Category leisure = new Category(1L, "Ocio", "ocio");
+        org.springframework.test.util.ReflectionTestUtils.setField(leisure, "id", 13L);
+        when(transactionService.categories(1L)).thenReturn(List.of(leisure, groceries));
+        when(transactionService.existingCategory(1L, "Supermercado")).thenReturn(java.util.Optional.of(groceries));
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult("Mercadona",
+                new BigDecimal("42.50"), LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true));
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<option value=\"12\"\\s+selected=\"selected\">Supermercado</option>.*")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<option value=\"13\">Ocio</option>")))
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input[^>]*name=\"newCategory\" value=\"\".*")));
+    }
+
+    @Test
+    void postUpload_prefillsTheNewCategoryField_whenTheSuggestionIsNotACategoryOfTheUser() throws Exception {
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult("Farmacia Sol",
+                new BigDecimal("8.20"), LocalDate.of(2026, 6, 10), "Farmacia", "EUR", 0.92, true));
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input[^>]*name=\"newCategory\" value=\"Farmacia\".*")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<option value=\"\" data-new-category selected=\"selected\">")));
+    }
+
+    @Test
+    void postConfirm_withASelectedCategory_savesThatCategoryId() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Mercadona").param("categoryId", "12").param("newCategory", ""))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", 12L, "")));
+    }
+
+    @Test
+    void postConfirm_withAForeignCategoryId_isA404() throws Exception {
+        when(transactionService.save(anyLong(), any(), any()))
+                .thenThrow(new java.util.NoSuchElementException("Category not found: 99"));
+
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Mercadona").param("categoryId", "99"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void postUpload_rendersEmptyConfirmForm_whenExtractionIsUnreadable() throws Exception {
         when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
         MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", JPEG);
@@ -141,7 +200,7 @@ class ReceiptControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
                         .param("concept", "Mercadona")
-                        .param("category", "Supermercado"))
+                        .param("newCategory", "Supermercado"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
@@ -221,7 +280,7 @@ class ReceiptControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
                         .param("concept", "Mercadona")
-                        .param("category", ""))
+                        .param("newCategory", ""))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
@@ -244,7 +303,7 @@ class ReceiptControllerTest {
     void postConfirm_savesUnderTheAuthenticatedUser() throws Exception {
         mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(2)))
                         .param("amount", "1.00").param("currency", "EUR").param("date", "2026-06-10")
-                        .param("concept", "Dia").param("category", "Zapatos"))
+                        .param("concept", "Dia").param("newCategory", "Zapatos"))
                 .andExpect(redirectedUrl("/dashboard"));
 
         verify(transactionService).save(eq(2L), eq(TransactionType.EXPENSE), any());

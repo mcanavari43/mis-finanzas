@@ -21,6 +21,8 @@ class TransactionFormTest {
         Transaction transaction = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("42.50"),
                 "EUR", LocalDate.of(2026, 6, 10), "Mercadona", category);
 
+        org.springframework.test.util.ReflectionTestUtils.setField(category, "id", 9L);
+
         TransactionForm form = TransactionForm.fromTransaction(transaction);
 
         assertThat(form.getType()).isEqualTo(TransactionType.EXPENSE);
@@ -28,7 +30,8 @@ class TransactionFormTest {
         assertThat(form.getCurrency()).isEqualTo("EUR");
         assertThat(form.getDate()).isEqualTo(LocalDate.of(2026, 6, 10));
         assertThat(form.getConcept()).isEqualTo("Mercadona");
-        assertThat(form.getCategory()).isEqualTo("Supermercado");
+        assertThat(form.getCategoryId()).isEqualTo(9L);
+        assertThat(form.getNewCategory()).isNull();
     }
 
     @Test
@@ -39,7 +42,7 @@ class TransactionFormTest {
         TransactionForm form = TransactionForm.fromTransaction(transaction);
 
         assertThat(form.getType()).isEqualTo(TransactionType.INCOME);
-        assertThat(form.getCategory()).isNull();
+        assertThat(form.getCategoryId()).isNull();
     }
 
     @Test

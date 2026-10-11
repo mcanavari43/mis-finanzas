@@ -873,6 +873,11 @@ svg {
     min-width: 0;
 }
 
+/* The new-category field, hidden by app.js until "+ New category" is chosen. */
+.field[hidden] {
+    display: none;
+}
+
 .field-row {
     display: flex;
     gap: var(--space-3);

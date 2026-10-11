@@ -6,6 +6,8 @@ import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.Optional;
 
 /**
  * Resolves a free-form category name suggested at extraction/entry time to
@@ -48,6 +50,25 @@ public class CategoryNormalizer {
      */
     public void seedDefaults(long userId, Locale locale) {
         DefaultCategories.namesFor(locale).forEach(name -> resolve(userId, name));
+    }
+
+    /** One of the user's categories; an unknown id and another user's id are both a {@link NoSuchElementException}. */
+    public Category find(long userId, Long id) {
+        return categoryRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new NoSuchElementException("Category not found: " + id));
+    }
+
+    /** The user's category sharing {@code name}'s normalized key, if any. Never creates one. */
+    public Optional<Category> existing(long userId, String name) {
+        if (name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+        return categoryRepository.findByUserIdAndNormalizedKey(userId, normalize(name));
+    }
+
+    /** The user's categories, alphabetical. */
+    public List<Category> categories(long userId) {
+        return categoryRepository.findByUserIdOrderByDisplayNameAsc(userId);
     }
 
     /** The user's category display names, alphabetical. */

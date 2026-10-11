@@ -54,6 +54,92 @@ class TransactionControllerTest {
                 .andExpect(view().name("confirm"));
     }
 
+    private static Category category(long id, String name) {
+        Category category = new Category(1L, name, name.toLowerCase(java.util.Locale.ROOT));
+        org.springframework.test.util.ReflectionTestUtils.setField(category, "id", id);
+        return category;
+    }
+
+    @Test
+    void newForm_offersTheUsersCategoriesInOrder_thenANewCategoryOption() throws Exception {
+        when(transactionService.categories(1L)).thenReturn(List.of(category(3, "Ocio"), category(4, "Vivienda")));
+
+        String html = mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        org.assertj.core.api.Assertions.assertThat(html)
+                .containsPattern("(?s)<select id=\"categoryId\"[^>]*name=\"categoryId\"[^>]*data-category-select.*"
+                        + "<option value=\"3\">Ocio</option>\\s*<option value=\"4\">Vivienda</option>\\s*"
+                        + "<option value=\"\" data-new-category>\\+ Nueva categoría…</option>\\s*</select>")
+                .containsPattern("<input id=\"newCategory\"[^>]*name=\"newCategory\"")
+                .contains("data-new-category-field")
+                .doesNotContain("name=\"category\"");
+    }
+
+    @Test
+    void editForm_preselectsTheTransactionsCategory() throws Exception {
+        Category ocio = category(3, "Ocio");
+        when(transactionService.categories(1L)).thenReturn(List.of(ocio, category(4, "Vivienda")));
+        when(transactionService.find(1L, 8L)).thenReturn(new Transaction(1L, TransactionType.EXPENSE,
+                new BigDecimal("10.00"), "EUR", LocalDate.of(2026, 6, 1), "Cine", ocio));
+
+        mockMvc.perform(get("/transactions/8/edit").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<option value=\"3\"\\s+selected=\"selected\">Ocio</option>.*")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<option value=\"4\">Vivienda</option>")));
+    }
+
+    @Test
+    void create_withASelectedCategory_passesItsIdToTheService() throws Exception {
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("categoryId", "4"))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", 4L, null)));
+    }
+
+    @Test
+    void create_withANewCategoryName_passesTheNameToTheService() throws Exception {
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("categoryId", "")
+                        .param("newCategory", "Farmacia"))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("25.00"), "EUR", LocalDate.of(2026, 6, 15), "Mercadona", null, "Farmacia")));
+    }
+
+    @Test
+    void create_withAForeignCategoryId_isA404() throws Exception {
+        when(transactionService.save(anyLong(), any(), any()))
+                .thenThrow(new java.util.NoSuchElementException("Category not found: 99"));
+
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("categoryId", "99"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void create_rerendersTheCategoryChoicesAfterAValidationError_keepingTheTypedNewName() throws Exception {
+        when(transactionService.categories(1L)).thenReturn(List.of(category(3, "Ocio")));
+
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("newCategory", "Farmacia"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("<option value=\"3\">Ocio</option>")))
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input[^>]*name=\"newCategory\" value=\"Farmacia\".*")));
+    }
+
     @Test
     void create_savesTransactionThroughService() throws Exception {
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
@@ -137,7 +223,7 @@ class TransactionControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-15")
                         .param("concept", "Mercadona")
-                        .param("category", "Supermercado"))
+                        .param("newCategory", "Supermercado"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
@@ -198,7 +284,7 @@ class TransactionControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-15")
                         .param("concept", "Mercadona")
-                        .param("category", ""))
+                        .param("newCategory", ""))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
@@ -214,7 +300,7 @@ class TransactionControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-15")
                         .param("concept", "Mercadona")
-                        .param("category", ""))
+                        .param("newCategory", ""))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "La categoría es obligatoria para un gasto.")))
@@ -241,7 +327,7 @@ class TransactionControllerTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-15")
                         .param("concept", "Mercadona")
-                        .param("category", "Supermercado"))
+                        .param("newCategory", "Supermercado"))
                 .andExpect(status().isNotFound());
     }
 

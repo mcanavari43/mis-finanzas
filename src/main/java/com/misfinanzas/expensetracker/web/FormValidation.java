@@ -15,9 +15,9 @@ final class FormValidation {
     }
 
     static void requireCategoryForExpense(TransactionForm form, BindingResult bindingResult) {
-        if (form.getType() == TransactionType.EXPENSE
-                && (form.getCategory() == null || form.getCategory().isBlank())) {
-            bindingResult.rejectValue("category", "category.required", "Category is required for an expense");
+        if (form.getType() == TransactionType.EXPENSE && form.getCategoryId() == null && !form.hasNewCategory()
+                && !bindingResult.hasFieldErrors("categoryId")) {
+            bindingResult.rejectValue("categoryId", "category.required", "Category is required for an expense");
         }
     }
 }

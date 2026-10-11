@@ -89,7 +89,7 @@ class TransactionEditDeleteFlowIntegrationTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
                         .param("concept", "Mercadona (corrected)")
-                        .param("category", "Supermercado"))
+                        .param("newCategory", "Supermercado"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
@@ -159,7 +159,7 @@ class TransactionEditDeleteFlowIntegrationTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/transactions/" + mine.getId()).with(csrf()).with(user(TestUsers.principal(intruder)))
                         .param("type", "EXPENSE").param("amount", "1.00").param("currency", "EUR")
-                        .param("date", "2026-06-10").param("concept", "Hijacked").param("category", "Supermercado"))
+                        .param("date", "2026-06-10").param("concept", "Hijacked").param("newCategory", "Supermercado"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/transactions/" + mine.getId() + "/delete").with(csrf())
                         .with(user(TestUsers.principal(intruder))))

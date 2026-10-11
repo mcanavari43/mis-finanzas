@@ -4,10 +4,12 @@ import org.junit.jupiter.api.BeforeEach;
 import com.misfinanzas.expensetracker.support.Owners;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.support.TestUsers;
+import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.web.TransactionForm;
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,9 @@ class ReceiptUploadConfirmFlowIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private CategoryRepository categoryRepository;
+
     private long userId;
 
     @BeforeEach
@@ -91,7 +96,8 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(prefilled.getCurrency()).isEqualTo("EUR");
         assertThat(prefilled.getDate()).isEqualTo(LocalDate.of(2026, 6, 10));
         assertThat(prefilled.getConcept()).isEqualTo("Mercadona");
-        assertThat(prefilled.getCategory()).isEqualTo("Supermercado");
+        assertThat(prefilled.getCategoryId()).as("the user has no such category yet").isNull();
+        assertThat(prefilled.getNewCategory()).isEqualTo("Supermercado");
         assertThat(Owners.transactionsOf(transactionRepository, userId)).isEmpty();
 
         mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userId)))
@@ -99,7 +105,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
                         .param("concept", "Mercadona")
-                        .param("category", "Supermercado"))
+                        .param("newCategory", "Supermercado"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
@@ -126,7 +132,8 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(emptyForm.getAmount()).isNull();
         assertThat(emptyForm.getDate()).isNull();
         assertThat(emptyForm.getConcept()).isNull();
-        assertThat(emptyForm.getCategory()).isNull();
+        assertThat(emptyForm.getCategoryId()).isNull();
+        assertThat(emptyForm.getNewCategory()).isNull();
         assertThat(Owners.transactionsOf(transactionRepository, userId)).isEmpty();
 
         // Extraction failure is never a dead end (spec: "Extraction Failure
@@ -137,7 +144,7 @@ class ReceiptUploadConfirmFlowIntegrationTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-11")
                         .param("concept", "Manual entry after unreadable photo")
-                        .param("category", "Varios"))
+                        .param("newCategory", "Varios"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
 
@@ -145,5 +152,33 @@ class ReceiptUploadConfirmFlowIntegrationTest {
         assertThat(persisted).hasSize(1);
         assertThat(persisted.get(0).getConcept()).isEqualTo("Manual entry after unreadable photo");
         assertThat(persisted.get(0).getCategory().getDisplayName()).isEqualTo("Varios");
+    }
+
+    @Test
+    void aSuggestedCategoryTheUserAlreadyHasIsPreselected_andTheChoiceIsSaved() throws Exception {
+        Category groceries = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(new ExtractionResult(
+                "Mercadona", new BigDecimal("42.50"), LocalDate.of(2026, 6, 10),
+                "SUPERMERCADO", "EUR", 0.92, true));
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg",
+                new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10});
+
+        MvcResult uploadResult = mockMvc.perform(multipart("/upload").file(photo).with(csrf())
+                        .with(user(TestUsers.principal(userId))))
+                .andExpect(status().isOk())
+                .andReturn();
+        TransactionForm prefilled = (TransactionForm) uploadResult.getModelAndView().getModel().get("form");
+        assertThat(prefilled.getCategoryId()).isEqualTo(groceries.getId());
+        assertThat(prefilled.getNewCategory()).isNull();
+        assertThat(uploadResult.getResponse().getContentAsString())
+                .containsPattern("<option value=\"" + groceries.getId() + "\"[^>]*selected");
+
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userId)))
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Mercadona").param("categoryId", String.valueOf(groceries.getId())))
+                .andExpect(status().is3xxRedirection());
+
+        assertThat(Owners.transactionsOf(transactionRepository, userId)).singleElement()
+                .satisfies(saved -> assertThat(saved.getCategory().getId()).isEqualTo(groceries.getId()));
     }
 }

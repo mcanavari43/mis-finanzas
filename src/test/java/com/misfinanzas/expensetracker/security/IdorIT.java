@@ -86,7 +86,7 @@ class IdorIT {
     }
 
     private static final String[] TX_FORM = {"type", "EXPENSE", "amount", "1.00", "currency", "EUR",
-            "date", "2026-06-10", "concept", "hijacked", "category", "Hijack"};
+            "date", "2026-06-10", "concept", "hijacked", "newCategory", "Hijack"};
 
     /** Every {id} route, attacked by id. The guard test keeps this table complete. */
     static final List<Probe> PROBES = List.of(
@@ -104,7 +104,13 @@ class IdorIT {
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(
             probe("link a budget to B's category by id", HttpMethod.POST,
-                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"));
+                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"),
+            probe("file a new expense under B's category by id", HttpMethod.POST,
+                    "/transactions", "/transactions", "type", "EXPENSE", "amount", "1.00", "currency", "EUR",
+                    "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),
+            probe("confirm a receipt under B's category by id", HttpMethod.POST,
+                    "/confirm", "/confirm", "amount", "1.00", "currency", "EUR",
+                    "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"));
 
     /** Routes with a path variable that is not a resource id (a language code), so nothing to attack by id. */
     static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}");
@@ -225,7 +231,7 @@ class IdorIT {
 
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(userA)))
                         .param("type", "EXPENSE").param("amount", "3.00").param("currency", "EUR")
-                        .param("date", "2026-06-11").param("concept", "A-purchase").param("category", B_CATEGORY))
+                        .param("date", "2026-06-11").param("concept", "A-purchase").param("newCategory", B_CATEGORY))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(rowsOf(userB)).as("B's rows").isEqualTo(bBefore);
@@ -244,7 +250,7 @@ class IdorIT {
 
         mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userA)))
                         .param("type", "EXPENSE").param("amount", "4.00").param("currency", "EUR")
-                        .param("date", "2026-06-12").param("concept", "A-receipt").param("category", B_CATEGORY))
+                        .param("date", "2026-06-12").param("concept", "A-receipt").param("newCategory", B_CATEGORY))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(rowsOf(userB)).as("B's rows").isEqualTo(bBefore);
