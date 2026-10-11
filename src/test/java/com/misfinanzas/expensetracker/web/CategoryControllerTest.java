@@ -15,6 +15,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -260,5 +261,77 @@ class CategoryControllerTest {
                 .andExpect(redirectedUrl("/categories"))
                 .andExpect(flash().attribute("error", "categories.merge.targetRequired"));
         verify(categoryService, never()).delete(anyLong(), any());
+    }
+
+    // ---- default categories -----------------------------------------------------------------
+
+    @Test
+    void thePageOffersToAddTheMissingDefaultCategoriesWithAPostForm() throws Exception {
+        when(categoryService.overview(1L)).thenReturn(List.of());
+
+        String html = mockMvc.perform(get("/categories").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String form = html.substring(html.indexOf("action=\"/categories/defaults\""));
+        form = form.substring(0, form.indexOf("</form>"));
+        assertThat(form).contains("name=\"_csrf\"").contains("Agregar las predeterminadas");
+        assertThat(html).containsPattern("<form[^>]+action=\"/categories/defaults\"\\s+method=\"post\"");
+    }
+
+    @Test
+    void theButtonIsItalianForAnItalianBrowser() throws Exception {
+        when(categoryService.overview(1L)).thenReturn(List.of());
+
+        String html = mockMvc.perform(get("/categories").with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "it"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Aggiungi quelle predefinite");
+    }
+
+    @Test
+    void addingTheDefaultsUsesTheRequestLanguageAndFlashesHowManyWereAdded() throws Exception {
+        when(categoryService.addMissingDefaults(2L, Locale.ITALIAN)).thenReturn(3);
+
+        mockMvc.perform(post("/categories/defaults").with(csrf()).with(user(TestUsers.principal(2)))
+                        .header("Accept-Language", "it"))
+                .andExpect(redirectedUrl("/categories"))
+                .andExpect(flash().attribute("notice", "categories.defaultsAdded"))
+                .andExpect(flash().attribute("noticeArg", 3));
+
+        verify(categoryService).addMissingDefaults(2L, Locale.ITALIAN);
+    }
+
+    @Test
+    void whenNoDefaultIsMissingTheMessageSaysSo() throws Exception {
+        when(categoryService.addMissingDefaults(anyLong(), any())).thenReturn(0);
+
+        mockMvc.perform(post("/categories/defaults").with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(redirectedUrl("/categories"))
+                .andExpect(flash().attribute("notice", "categories.defaultsNone"));
+    }
+
+    @Test
+    void theFlashedCountIsRenderedInTheUsersLanguage() throws Exception {
+        when(categoryService.overview(1L)).thenReturn(List.of());
+
+        String spanish = mockMvc.perform(get("/categories").with(user(TestUsers.principal(1)))
+                        .flashAttr("notice", "categories.defaultsAdded").flashAttr("noticeArg", 3))
+                .andReturn().getResponse().getContentAsString();
+        String italianNone = mockMvc.perform(get("/categories").with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "it").flashAttr("notice", "categories.defaultsNone"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(spanish).contains("Se agregaron 3 categorías predeterminadas.");
+        assertThat(italianNone).contains("Hai già tutte le categorie predefinite.");
+    }
+
+    @Test
+    void addingTheDefaultsNeedsACsrfToken() throws Exception {
+        mockMvc.perform(post("/categories/defaults").with(user(TestUsers.principal(1))))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(categoryService);
     }
 }

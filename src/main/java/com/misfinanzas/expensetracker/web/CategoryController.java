@@ -16,11 +16,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
  * The signed-in user's categories: list them with their usage and colour, and create, rename, recolour,
- * merge or delete one.
+ * merge or delete one, or add the default categories they are missing.
  * Plain POST forms (CSRF tokens rendered by th:action), each answered with a redirect back to the page and a
  * flashed notice or explanation. An id that is not the user's is a 404. Like the settings page it links from,
  * the page is absent in the demo profile (the routes answer 404).
@@ -49,6 +50,16 @@ public class CategoryController {
     public String create(@CurrentUserId long userId, @RequestParam(required = false) String name,
                          RedirectAttributes redirect) {
         return apply(redirect, "categories.created", () -> categoryService.create(userId, name));
+    }
+
+    /** Adds the default categories (in the request's language) that the user does not have yet. */
+    @PostMapping("/defaults")
+    public String addDefaults(@CurrentUserId long userId, Locale locale, RedirectAttributes redirect) {
+        int added = categoryService.addMissingDefaults(userId, locale);
+        redirect.addFlashAttribute("notice", added > 0 ? "categories.defaultsAdded" : "categories.defaultsNone");
+        redirect.addFlashAttribute("noticeArg", added > 0 ? added : null);
+        log.info("Default categories added: {}", added);
+        return PAGE;
     }
 
     @PostMapping("/{id}/rename")

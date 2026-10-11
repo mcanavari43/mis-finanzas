@@ -29,6 +29,8 @@ public interface CategoryRepository extends Repository<Category, Long> {
 
     List<Category> findByUserIdOrderByDisplayNameAsc(Long userId);
 
+    long countByUserId(Long userId);
+
     /** How many of the user's categories use each colour slot (unused slots are absent). */
     @Query("SELECT c.colorSlot AS slot, COUNT(c) AS count FROM Category c WHERE c.userId = :userId GROUP BY c.colorSlot")
     List<SlotUsage> countColorSlots(@Param("userId") Long userId);

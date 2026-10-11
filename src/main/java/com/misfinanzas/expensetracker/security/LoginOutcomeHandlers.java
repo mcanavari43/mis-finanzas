@@ -13,24 +13,33 @@ import org.springframework.security.web.authentication.SimpleUrlAuthenticationFa
 
 import java.io.IOException;
 import java.time.Clock;
+import java.util.function.BiConsumer;
 
 /**
  * What happens after a form login attempt. Every failure (unknown email, wrong
  * password, disabled account, anything else) is counted against the throttle
  * and answered with the same redirect (or the "paused" one once blocked, for known and unknown emails alike), so nothing reveals which accounts exist.
  * A success clears the email-and-address counter (not the address-wide one),
- * records the login time and continues to the page that was asked for.
+ * records the login time, runs the sign-in hook (the default categories for an account without any, see
+ * {@link DefaultCategoriesOnSignIn}) and continues to the page that was asked for.
  */
 public final class LoginOutcomeHandlers {
 
     private final RateLimiter limiter;
     private final UserRepository users;
     private final Clock clock;
+    private final BiConsumer<HttpServletRequest, AppUserPrincipal> onSignIn;
 
     public LoginOutcomeHandlers(RateLimiter limiter, UserRepository users, Clock clock) {
+        this(limiter, users, clock, (request, principal) -> { });
+    }
+
+    public LoginOutcomeHandlers(RateLimiter limiter, UserRepository users, Clock clock,
+                                BiConsumer<HttpServletRequest, AppUserPrincipal> onSignIn) {
         this.limiter = limiter;
         this.users = users;
         this.clock = clock;
+        this.onSignIn = onSignIn;
     }
 
     public AuthenticationFailureHandler failure() {
@@ -58,6 +67,7 @@ public final class LoginOutcomeHandlers {
             limiter.clear(LoginThrottleFilter.emailKey(authentication.getName(), request.getRemoteAddr()));
             if (authentication.getPrincipal() instanceof AppUserPrincipal principal) {
                 users.recordLogin(principal.getUserId(), clock.instant());
+                onSignIn.accept(request, principal);
             }
             redirect.onAuthenticationSuccess(request, response, authentication);
         };

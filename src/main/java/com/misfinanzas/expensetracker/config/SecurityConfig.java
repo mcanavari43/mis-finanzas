@@ -3,12 +3,15 @@ package com.misfinanzas.expensetracker.config;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
 import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
+import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
+import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.web.PrivacyController;
 import jakarta.servlet.DispatcherType;
@@ -35,6 +38,7 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.authentication.rememberme.JdbcTokenRepositoryImpl;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
+import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
@@ -133,13 +137,25 @@ public class SecurityConfig {
         return new SessionRevoker(sessionRegistry, tokens);
     }
 
+    /**
+     * Runs on form login and on remember-me sign-in: an account without categories gets the default ones.
+     * Not in the demo, whose seeder brings the demo user's categories.
+     */
+    @Bean
+    @Profile("!demo")
+    public DefaultCategoriesOnSignIn defaultCategoriesOnSignIn(CategoryService categoryService,
+                                                               LocaleResolver localeResolver) {
+        return new DefaultCategoriesOnSignIn(categoryService, localeResolver);
+    }
+
     @Bean
     @Profile("!demo")
     public PersistentTokenBasedRememberMeServices rememberMeServices(
             UserDetailsService userDetailsService, PersistentTokenRepository tokens,
+            DefaultCategoriesOnSignIn onSignIn,
             @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies) {
         PersistentTokenBasedRememberMeServices services =
-                new PersistentTokenBasedRememberMeServices(randomKey(), userDetailsService, tokens);
+                new SignInAwareRememberMeServices(randomKey(), userDetailsService, tokens, onSignIn);
         services.setCookieName(REMEMBER_ME_COOKIE);
         services.setTokenValiditySeconds((int) REMEMBER_ME_VALIDITY.toSeconds());
         services.setUseSecureCookie(secureCookies);
@@ -150,9 +166,10 @@ public class SecurityConfig {
     @Profile("!demo")
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
                                               SessionRegistry sessionRegistry, RateLimiter rateLimiter,
-                                              UserRepository users, Clock clock) throws Exception {
+                                              UserRepository users, Clock clock,
+                                              DefaultCategoriesOnSignIn onSignIn) throws Exception {
         common(http);
-        LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock);
+        LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock, onSignIn);
         HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
         AntPathRequestMatcher adminPaths = new AntPathRequestMatcher(ADMIN_PATHS);
         http.authorizeHttpRequests(requests -> requests

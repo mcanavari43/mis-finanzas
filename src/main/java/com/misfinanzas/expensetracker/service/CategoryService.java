@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
@@ -115,6 +116,38 @@ public class CategoryService {
             categories.deleteByIdAndUserId(source.getId(), userId);
         });
         return target;
+    }
+
+    /**
+     * Adds the default categories of {@code locale} (see {@link DefaultCategories}) that the user does not have
+     * yet, in one transaction. A default counts as present when one of the user's categories shares its
+     * normalized key, so "supermercado " or "SUPERMERCADO" is not duplicated. Each new category gets the
+     * user's least-used colour, like any other new category. Returns how many were added.
+     */
+    public int addMissingDefaults(long userId, Locale locale) {
+        Integer added = transaction.execute(status -> {
+            int count = 0;
+            for (String name : DefaultCategories.namesFor(locale)) {
+                if (normalizer.existing(userId, name).isEmpty()) {
+                    normalizer.resolve(userId, name);
+                    count++;
+                }
+            }
+            return count;
+        });
+        return added == null ? 0 : added;
+    }
+
+    /**
+     * Gives an account without a single category the default ones of {@code locale}; an account with at least
+     * one category is never changed. Cheap when there is nothing to do (one count query). Returns how many
+     * categories were added.
+     */
+    public int seedDefaultsIfEmpty(long userId, Locale locale) {
+        if (categories.countByUserId(userId) > 0) {
+            return 0;
+        }
+        return addMissingDefaults(userId, locale);
     }
 
     /** Gives the category another of the twelve colour slots. */
