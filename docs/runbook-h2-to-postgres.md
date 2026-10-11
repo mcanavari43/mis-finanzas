@@ -215,7 +215,7 @@ row fails or any count/sum differs, nothing is committed.
 
 ```bash
 docker exec -i mis-finanzas-prod-db sh -c \
-  'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psql-rc' < ops/migration/verify.sql
+  'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psqlrc' < ops/migration/verify.sql
 ```
 
 - The row counts and totals match the importer's output and your notes.
