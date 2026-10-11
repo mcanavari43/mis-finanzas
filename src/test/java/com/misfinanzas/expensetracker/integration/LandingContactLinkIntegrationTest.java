@@ -34,6 +34,15 @@ class LandingContactLinkIntegrationTest {
     }
 
     @Test
+    void theHeroOffersAShortcutToTheContactSection() throws Exception {
+        String html = mockMvc.perform(get("/")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("<a[^>]*href=\"#contact\"[^>]*>Quiero usarla</a>")
+                .containsPattern("<section[^>]*id=\"contact\"");
+    }
+
+    @Test
     void thePrivacyNoticeNamesTheSameTelegramContact() throws Exception {
         String html = mockMvc.perform(get("/privacidad")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
