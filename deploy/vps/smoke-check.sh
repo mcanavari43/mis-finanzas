@@ -16,7 +16,8 @@
 #   demo  the dashboard opens with no login (the visitor is signed in as the
 #         demo user); the login, registration, reset and settings routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); / is
-#         the public landing page (200, with the guided tour); the dashboard
+#         the public landing page (200, with the guided tour); the privacy
+#         notice /privacidad is public; the dashboard
 #         sends an anonymous visitor to /login; over https, the landing page
 #         carries no noindex X-Robots-Tag
 #   staging  the same as prod, except that over https nginx's X-Robots-Tag
@@ -94,6 +95,9 @@ else
   # The bare domain is the public landing page; every app page still needs a session.
   expect_status / 200 "the landing page is public"
   if [[ "$(body /)" == *'class="tour-step"'* ]]; then ok "  ... and shows the guided tour"; else bad "  ... but it is not the landing page"; fi
+  # Linked from the sign-up form, so it must be readable before signing in.
+  expect_status /privacidad 200 "the privacy notice is public"
+  if [[ "$(body /privacidad)" == *'Garante per la protezione dei dati personali'* ]]; then ok "  ... and is the privacy notice"; else bad "  ... but it is not the privacy notice"; fi
   got="$(headers /dashboard | awk 'tolower($1) == "location:" { print $2 }')"
   if [[ "$(status /dashboard)" == "302" && "$got" == *"/login" ]]; then ok "the dashboard sends an anonymous visitor to /login"; else bad "the dashboard does not send an anonymous visitor to /login (location: ${got:-none})"; fi
   PAGE=/login

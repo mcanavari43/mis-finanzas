@@ -10,6 +10,7 @@ import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
+import com.misfinanzas.expensetracker.web.PrivacyController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
@@ -159,6 +160,8 @@ public class SecurityConfig {
                         // The public landing page (LandingController); a signed-in user is sent on to the dashboard.
                         // Production chain only: the demo signs every visitor in, so its "/" stays the dashboard.
                         .requestMatchers(LANDING_PATH).permitAll()
+                        // The privacy notice (PrivacyController): exactly this path, readable before signing up.
+                        .requestMatchers(PrivacyController.PATH).permitAll()
                         // The internal forward that renders the ordinary 404 page for the hidden admin area.
                         .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
                                 new AntPathRequestMatcher(HiddenAdminHandlers.UNMAPPED_PATH))).permitAll()

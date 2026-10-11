@@ -106,7 +106,10 @@
 
 <footer class="landing-footer">
     <p th:text="#{landing.betaNotice}">Free invite-only beta. It may change or close.</p>
-    <p th:text="#{landing.footer.privacy}">No ads, no tracking.</p>
+    <p>
+        <span th:text="#{landing.footer.privacy}">No ads, no tracking.</span>
+        <a th:href="@{/privacidad}" th:text="#{privacy.link}">Privacy</a>
+    </p>
     <p>
         <span th:text="#{landing.haveAccount}">I already have an account</span>
         <span aria-hidden="true">&rarr;</span>

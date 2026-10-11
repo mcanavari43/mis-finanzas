@@ -77,6 +77,7 @@ healthy_prod() { # healthy_prod <base>
   healthy_common "$base"
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}"
   route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}"
+  route "$base/privacidad" 200 '<p>Garante per la protezione dei dati personali</p>'
   route "$base/dashboard" 302 '' "location: $base/login"
 }
 
@@ -85,6 +86,7 @@ healthy_staging() { # healthy_staging <base>: prod plus the noindex header from 
   healthy_common "$base"
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
   route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
+  route "$base/privacidad" 200 '<p>Garante per la protezione dei dati personali</p>'
   route "$base/dashboard" 302 '' "location: $base/login"
 }
 
@@ -160,6 +162,19 @@ check "prod sending an anonymous visitor of / to /login (no landing page) fails"
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/" 200 '<html>something else</html>'
 run_smoke prod "$PROD"
 check "prod serving something that is not the landing page at / fails" rc_is 1
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/privacidad" 302 '' "location: $PROD/login"
+run_smoke prod "$PROD"
+check "prod sending an anonymous visitor of /privacidad to /login fails" rc_is 1
+check "  ... and names the privacy notice" reports "FAIL the privacy notice is public"
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/privacidad" 200 '<html>something else</html>'
+run_smoke prod "$PROD"
+check "prod serving something that is not the privacy notice fails" rc_is 1
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/privacidad" 404 ''
+run_smoke staging "$STAGING"
+check "staging without the privacy notice fails" rc_is 1
 
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"
 route "$PROD/" 200 '<li class="tour-step">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"

@@ -115,6 +115,17 @@ class RegistrationFlowIntegrationTest {
     }
 
     @Test
+    void theFormLinksToThePrivacyNoticeWithoutAConsentCheckbox() throws Exception {
+        String raw = invitation();
+
+        mockMvc.perform(get("/register").param("token", raw))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Al crear la cuenta aceptas")))
+                .andExpect(content().string(containsString("href=\"/privacidad\"")))
+                .andExpect(content().string(not(containsString("type=\"checkbox\""))));
+    }
+
+    @Test
     void anInvalidLinkIsA404WithNoForm() throws Exception {
         mockMvc.perform(get("/register").param("token", "no-such-token"))
                 .andExpect(status().isNotFound())

@@ -1,0 +1,117 @@
+package com.misfinanzas.expensetracker.integration;
+
+import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
+import com.misfinanzas.expensetracker.support.TestUsers;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+/**
+ * The privacy notice at {@code /privacidad} is public on the production chain,
+ * translated, indexable, and linked from the landing and sign-in pages.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class PrivacyPageIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockBean
+    private ReceiptExtractionService receiptExtractor;
+
+    private String page(MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void anAnonymousVisitorCanReadTheNoticeInSpanish() throws Exception {
+        String html = mockMvc.perform(get("/privacidad")).andExpect(status().isOk())
+                .andExpect(view().name("privacy")).andReturn().getResponse().getContentAsString();
+
+        assertThat(html)
+                .contains("<h1 class=\"page-title\">Privacidad</h1>")
+                .contains("Quién es el responsable")
+                .contains("Qué datos se guardan y para qué")
+                .contains("Fotos de recibos")
+                .contains("Dónde están los datos")
+                .contains("Quién puede ver los datos")
+                .contains("Cookies")
+                .contains("Cuánto tiempo se conservan")
+                .contains("Tus derechos")
+                .contains("Servicio en beta")
+                .contains("2026-10-11")
+                .contains("JSESSIONID")
+                .contains("remember-me")
+                .contains("<code>lang</code>")
+                .contains("<code>tone</code>")
+                .contains("Garante per la protezione dei dati personali");
+    }
+
+    @Test
+    void anItalianBrowserGetsTheNoticeInItalian() throws Exception {
+        assertThat(page(get("/privacidad").header("Accept-Language", "it-IT,it;q=0.9")))
+                .contains("lang=\"it\"")
+                .contains("<h1 class=\"page-title\">Privacy</h1>")
+                .contains("Chi è il titolare")
+                .contains("Foto degli scontrini")
+                .contains("I tuoi diritti");
+    }
+
+    @Test
+    void theLanguageCookieWinsOverTheBrowser() throws Exception {
+        assertThat(page(get("/privacidad").header("Accept-Language", "es-ES").cookie(new Cookie("lang", "it"))))
+                .contains("Chi è il titolare");
+    }
+
+    @Test
+    void withoutAContactLinkTheNoticePointsToTheAdministrator() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .doesNotContain("t.me")
+                .contains("contacta con el administrador que te invitó");
+    }
+
+    @Test
+    void aSignedInUserCanOpenItToo() throws Exception {
+        assertThat(page(get("/privacidad").with(user(TestUsers.principal(1)))))
+                .contains("Quién es el responsable");
+    }
+
+    @Test
+    void thePageIsIndexableAndHasNoInlineCode() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("name=\"robots\" content=\"index, follow\"")
+                .doesNotContain("noindex")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>")
+                .doesNotContain(" style=\"")
+                .doesNotContainPattern("\\son[a-z]+=\"")
+                .doesNotContain("class=\"tabbar\"");
+    }
+
+    @Test
+    void theLandingAndSignInPagesLinkToTheNotice() throws Exception {
+        assertThat(page(get("/"))).contains("href=\"/privacidad\"");
+        assertThat(page(get("/login"))).contains("href=\"/privacidad\"");
+    }
+
+    @Test
+    void theSettingsPageLinksToTheNotice() throws Exception {
+        assertThat(page(get("/settings").with(user(TestUsers.principal(1))))).contains("href=\"/privacidad\"");
+    }
+
+    @Test
+    void onlyTheExactPathIsPublic() throws Exception {
+        mockMvc.perform(get("/privacidad/extra")).andExpect(status().is3xxRedirection());
+    }
+}
