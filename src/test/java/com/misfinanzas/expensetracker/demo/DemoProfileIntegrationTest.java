@@ -219,7 +219,7 @@ class DemoProfileIntegrationTest {
         mockMvc.perform(get("/transactions").param("period", PinnedClockConfig.CURRENT_MONTH.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("Alquiler piso"), containsString("Endesa luz"))));
-        mockMvc.perform(get("/budgets"))
+        mockMvc.perform(get("/customize"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("Restaurantes"), containsString("Supermercado"))));
         mockMvc.perform(get("/dashboard"))
@@ -257,9 +257,14 @@ class DemoProfileIntegrationTest {
             mockMvc.perform(post(path).with(csrf()).param("name", "x").param("targetId", "2"))
                     .andExpect(status().isNotFound());
         }
-        mockMvc.perform(get("/budgets"))
+        // Customize still edits the budgets in the demo, without the category forms that would 404.
+        mockMvc.perform(get("/customize"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("href=\"/categories\""))));
+                .andExpect(content().string(containsString("action=\"/customize/budgets\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("action=\"/categories"))));
+        mockMvc.perform(get("/budgets"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "/customize"));
     }
 
     @ParameterizedTest

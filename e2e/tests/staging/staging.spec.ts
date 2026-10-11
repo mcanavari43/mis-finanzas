@@ -79,6 +79,41 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(page.getByRole('heading', { name: 'Contraseña', exact: true })).toBeVisible();
   });
 
+  test('Customize lists the categories and saves a budget in one submit', async ({ page }) => {
+    await page.goto('/dashboard');
+    await page.getByRole('navigation', { name: 'Navegación principal' })
+      .getByRole('link', { name: 'Personalizar' }).click();
+    await expect(page).toHaveURL(/\/customize$/);
+    await expect(page.getByRole('heading', { name: 'Personalizar', level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Agregar las predeterminadas' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '+ Nueva categoría' })).toBeVisible();
+
+    // Accounts get the default categories at sign-in, so there is at least one row.
+    const budget = page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)');
+    const original = await budget.inputValue();
+    const save = page.getByRole('button', { name: 'Guardar presupuestos' });
+    const saved = page.getByRole('status').filter({ hasText: 'Presupuestos en EUR guardados.' });
+    try {
+      await budget.fill('12.34');
+      await save.click();
+      await expect(saved).toBeVisible();
+      await expect(page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)')).toHaveValue('12.34');
+    } finally {
+      // Put back what was there; an empty value means no budget.
+      await page.goto('/customize');
+      await page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)').fill(original);
+      await save.click();
+      await expect(saved).toBeVisible();
+    }
+
+    // The old pages now lead here.
+    for (const old of ['/budgets', '/categories']) {
+      const response = await page.request.get(old, { maxRedirects: 0 });
+      expect(response.status(), old).toBe(302);
+      expect(new URL(response.headers()['location'], page.url()).pathname, old).toBe('/customize');
+    }
+  });
+
   test('an invited person registers, signs in and out, and the admin disables them', async ({
     page,
     isolatedContext,

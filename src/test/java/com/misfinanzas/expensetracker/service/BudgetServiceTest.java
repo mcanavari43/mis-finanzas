@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,5 +89,40 @@ class BudgetServiceTest {
         assertThat(service.findAll(userId)).singleElement()
                 .satisfies(kept -> assertThat(kept.getMonthlyLimit()).isEqualByComparingTo("150.00"));
         assertThat(service.categories(userId)).extracting(Category::getDisplayName).containsExactly("Ocio");
+    }
+
+    @Test
+    void saveMonthlyLimits_setsUpdatesAndRemovesTheBudgetsOfOneCurrency() {
+        Category ropa = categoryRepository.save(new Category(userId, "Ropa", "ropa"));
+        Category casa = categoryRepository.save(new Category(userId, "Casa", "casa"));
+        service.save(userId, ropa.getId(), "EUR", new BigDecimal("50"));
+        service.save(userId, casa.getId(), "EUR", new BigDecimal("70"));
+        service.save(userId, ropa.getId(), "USD", new BigDecimal("40"));
+
+        Map<Long, BigDecimal> limits = new HashMap<>();
+        limits.put(ocio.getId(), new BigDecimal("120.5")); // new
+        limits.put(ropa.getId(), null);                    // empty: no budget any more
+        limits.put(casa.getId(), new BigDecimal("90"));    // changed
+        service.saveMonthlyLimits(userId, "EUR", limits);
+
+        assertThat(service.findByCurrency(userId, "EUR"))
+                .extracting(b -> b.getCategory().getDisplayName(), CategoryBudget::getMonthlyLimit)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("Ocio", new BigDecimal("120.50")),
+                        org.assertj.core.groups.Tuple.tuple("Casa", new BigDecimal("90.00")));
+        assertThat(service.findByCurrency(userId, "USD")).as("other currencies are untouched").hasSize(1);
+    }
+
+    @Test
+    void saveMonthlyLimits_withAnotherUsersCategoryChangesNothing() {
+        Category theirs = categoryRepository.save(new Category(otherUserId, "Suyo", "suyo"));
+        Map<Long, BigDecimal> limits = new HashMap<>();
+        limits.put(ocio.getId(), new BigDecimal("10"));
+        limits.put(theirs.getId(), new BigDecimal("10"));
+
+        assertThatThrownBy(() -> service.saveMonthlyLimits(userId, "EUR", limits))
+                .isInstanceOf(NoSuchElementException.class);
+        assertThat(service.findAll(userId)).as("checked before anything is written").isEmpty();
+        assertThat(service.findAll(otherUserId)).isEmpty();
     }
 }

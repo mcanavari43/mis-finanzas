@@ -1569,47 +1569,7 @@ input[type="month"]:focus {
     font-size: 0.85rem;
 }
 
-.budget-list {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.budget-item {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-}
-
-.budget-main {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-.budget-edit {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-.budget-edit .input {
-    flex: 1;
-    min-width: 0;
-}
-
-.budget-item > form:last-child {
-    grid-row: 1;
-    grid-column: 2;
-}
-
-/* ---------- Categories page ---------- */
+/* ---------- Customize page (categories and their budgets) ---------- */
 .category-list {
     display: grid;
     gap: var(--space-2);
@@ -1687,6 +1647,11 @@ input[type="month"]:focus {
 
 .category-meta {
     font-size: 0.85rem;
+}
+
+.category-budget {
+    display: grid;
+    gap: var(--space-1);
 }
 
 .category-actions summary {

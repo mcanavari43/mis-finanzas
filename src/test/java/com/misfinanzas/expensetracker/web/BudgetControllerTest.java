@@ -1,8 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.support.TestUsers;
-import com.misfinanzas.expensetracker.domain.Category;
-import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,22 +11,17 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(BudgetController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
@@ -41,24 +34,10 @@ class BudgetControllerTest {
     private BudgetService budgetService;
 
     @Test
-    void list_rendersBudgetsAndCategoryChoices() throws Exception {
-        Category ocio = new Category(1L, "Ocio", "ocio");
-        when(budgetService.findAll(1L)).thenReturn(List.of(new CategoryBudget(1L, ocio, "EUR", new BigDecimal("150.00"))));
-        when(budgetService.categories(1L)).thenReturn(List.of(ocio));
-
+    void theOldPageRedirectsToCustomize() throws Exception {
         mockMvc.perform(get("/budgets").with(user(TestUsers.principal(1))))
-                .andExpect(status().isOk())
-                .andExpect(view().name("budgets"))
-                .andExpect(content().string(containsString("Presupuestos")))
-                .andExpect(content().string(containsString("value=\"150.00\"")));
-    }
-
-    @Test
-    void list_linksToTheCategoriesPage() throws Exception {
-        mockMvc.perform(get("/budgets").with(user(TestUsers.principal(1))))
-                .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
-                        org.hamcrest.Matchers.containsString("href=\"/categories\"")));
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/customize"));
     }
 
     @Test
@@ -66,7 +45,7 @@ class BudgetControllerTest {
         mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(1))).param("categoryId", "3").param("currency", " eur ")
                         .param("monthlyLimit", "200.00"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/budgets"));
+                .andExpect(redirectedUrl("/customize"));
 
         verify(budgetService).save(1L, 3L, "EUR", new BigDecimal("200.00"));
     }
@@ -75,14 +54,12 @@ class BudgetControllerTest {
     void save_rejectsInvalidInput_withoutSaving() throws Exception {
         mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(1))).param("categoryId", "3").param("currency", "EURO")
                         .param("monthlyLimit", "-5"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("budgets"))
-                .andExpect(model().attributeHasFieldErrors("form", "currency", "monthlyLimit"))
-                .andExpect(content().string(containsString("La moneda debe ser un código de 3 letras")));
+                .andExpect(redirectedUrl("/customize"))
+                .andExpect(flash().attribute("error", "customize.currencyInvalid"));
 
         mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(1))).param("currency", "EUR").param("monthlyLimit", "10.555"))
-                .andExpect(status().isOk())
-                .andExpect(model().attributeHasFieldErrors("form", "categoryId", "monthlyLimit"));
+                .andExpect(redirectedUrl("/customize"))
+                .andExpect(flash().attribute("error", "budgets.limitInvalid"));
 
         verify(budgetService, never()).save(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any());
     }
@@ -90,38 +67,30 @@ class BudgetControllerTest {
     @Test
     void updateLimit_acceptsPositiveAmounts_andRejectsOthers() throws Exception {
         mockMvc.perform(post("/budgets/4").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "120.50"))
-                .andExpect(redirectedUrl("/budgets"));
+                .andExpect(redirectedUrl("/customize"));
         verify(budgetService).updateLimit(1L, 4L, new BigDecimal("120.50"));
 
-        mockMvc.perform(post("/budgets/5").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "0"))
-                .andExpect(status().isOk())
-                .andExpect(model().attribute("limitError", 5L));
-        mockMvc.perform(post("/budgets/5").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", "1.999"))
-                .andExpect(status().isOk())
-                .andExpect(model().attribute("limitError", 5L));
+        for (String bad : new String[] {"0", "1.999"}) {
+            mockMvc.perform(post("/budgets/5").with(csrf()).with(user(TestUsers.principal(1))).param("monthlyLimit", bad))
+                    .andExpect(redirectedUrl("/customize"))
+                    .andExpect(flash().attribute("error", "budgets.limitInvalid"));
+        }
         verify(budgetService, never()).updateLimit(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(5L), any());
     }
 
     @Test
     void delete_removesAndRedirects() throws Exception {
-        mockMvc.perform(post("/budgets/4/delete").with(csrf()).with(user(TestUsers.principal(1)))).andExpect(redirectedUrl("/budgets"));
+        mockMvc.perform(post("/budgets/4/delete").with(csrf()).with(user(TestUsers.principal(1)))).andExpect(redirectedUrl("/customize"));
         verify(budgetService).delete(1L, 4L);
     }
 
     @Test
     void everyRouteActsOnTheAuthenticatedUsersId() throws Exception {
-        Category theirs = new Category(2L, "Zapatos", "zapatos");
-        when(budgetService.findAll(2L)).thenReturn(List.of(new CategoryBudget(2L, theirs, "USD", new BigDecimal("33.00"))));
-        when(budgetService.categories(2L)).thenReturn(List.of(theirs));
-
-        mockMvc.perform(get("/budgets").with(user(TestUsers.principal(2))))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Zapatos")));
         mockMvc.perform(post("/budgets/4/delete").with(csrf()).with(user(TestUsers.principal(2))))
-                .andExpect(redirectedUrl("/budgets"));
+                .andExpect(redirectedUrl("/customize"));
         mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(2))).param("categoryId", "9")
                         .param("currency", "usd").param("monthlyLimit", "10.00"))
-                .andExpect(redirectedUrl("/budgets"));
+                .andExpect(redirectedUrl("/customize"));
 
         verify(budgetService).delete(2L, 4L);
         verify(budgetService).save(2L, 9L, "USD", new BigDecimal("10.00"));

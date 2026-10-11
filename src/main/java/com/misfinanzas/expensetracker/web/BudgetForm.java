@@ -41,7 +41,22 @@ public class BudgetForm {
     }
 
     public void setCurrency(String currency) {
-        this.currency = currency == null ? null : currency.trim().toUpperCase(Locale.ROOT);
+        this.currency = normalizeCurrency(currency);
+    }
+
+    /** Trims and upper-cases a currency code, as binding does. */
+    static String normalizeCurrency(String currency) {
+        return currency == null ? null : currency.trim().toUpperCase(Locale.ROOT);
+    }
+
+    /** True for a three-letter code, the rule {@link #getCurrency()} is validated against. */
+    static boolean isValidCurrency(String currency) {
+        return currency != null && currency.matches("[A-Z]{3}");
+    }
+
+    /** True for a positive amount with at most two decimals, the rule {@link #getMonthlyLimit()} is validated against. */
+    static boolean isValidLimit(BigDecimal limit) {
+        return limit != null && limit.signum() > 0 && limit.scale() <= 2 && limit.precision() - limit.scale() <= 17;
     }
 
     public BigDecimal getMonthlyLimit() {
