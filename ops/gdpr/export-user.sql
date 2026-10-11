@@ -1,0 +1,106 @@
+-- GDPR access and portability: everything stored about ONE account, as a single JSON document.
+-- See docs/machete-operaciones.md, "Pedidos de privacidad (RGPD)". Usually run through
+-- ops/gdpr/export-user.sh; by hand:
+--
+--   docker exec -i mis-finanzas-prod-db sh -c \
+--     'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psqlrc -v email=person@example.org' \
+--     < ops/gdpr/export-user.sql > export.json
+--
+-- Read-only (READ ONLY transaction). Prints only the JSON on stdout. An unknown email fails with
+-- an error on stderr and a non-zero exit code (3), and prints nothing on stdout.
+--
+-- Never exported: the password hash, the encrypted AI key, token hashes and remember-me
+-- series/tokens (credentials, not information about the person), and other users' data
+-- (in audit entries only the action and its time are kept, not who performed it).
+\set ON_ERROR_STOP on
+\set QUIET on
+\pset tuples_only on
+\pset format unaligned
+\pset pager off
+
+\if :{?email}
+\else
+DO $$ BEGIN RAISE EXCEPTION 'pass the account email with -v email=<address>'; END $$;
+\endif
+
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+
+SELECT EXISTS (SELECT 1 FROM users WHERE email = lower(trim(:'email'))) AS gdpr_user_found \gset
+\if :gdpr_user_found
+\else
+DO $$ BEGIN RAISE EXCEPTION 'no account has that email (emails are stored trimmed and lower-cased)'; END $$;
+\endif
+
+WITH target AS (
+    SELECT * FROM users WHERE email = lower(trim(:'email'))
+)
+SELECT json_build_object(
+    'format', 'mis-finanzas-gdpr-export/1',
+    'exported_at', now(),
+    'account', (
+        SELECT json_build_object(
+            'email', t.email,
+            'role', t.role,
+            'enabled', t.enabled,
+            'created_at', t.created_at,
+            'last_login_at', t.last_login_at,
+            'tone', t.tone,
+            'password_reset_by_admin_at', t.password_reset_by_admin_at)
+        FROM target t),
+    'categories', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'id', c.id,
+                   'name', c.display_name) ORDER BY c.id)
+        FROM categories c JOIN target t ON c.user_id = t.id), '[]'::json),
+    'transactions', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'id', x.id,
+                   'type', x.type,
+                   'date', x.date,
+                   'amount', x.amount,
+                   'currency', x.currency,
+                   'concept', x.concept,
+                   'category_id', x.category_id,
+                   'category', c.display_name,
+                   'created_at', x.created_at,
+                   'updated_at', x.updated_at) ORDER BY x.date, x.id)
+        FROM transactions x
+        JOIN target t ON x.user_id = t.id
+        LEFT JOIN categories c ON c.id = x.category_id AND c.user_id = x.user_id), '[]'::json),
+    'category_budgets', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'category_id', b.category_id,
+                   'category', c.display_name,
+                   'currency', b.currency,
+                   'monthly_limit', b.monthly_limit) ORDER BY b.category_id, b.currency)
+        FROM category_budgets b
+        JOIN target t ON b.user_id = t.id
+        JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id), '[]'::json),
+    -- The key itself is stored only encrypted and is never exported; key_hint is its last 4 characters.
+    'ai_settings', (
+        SELECT json_build_object(
+            'provider', s.provider,
+            'key_last_4', s.key_hint,
+            'updated_at', s.updated_at)
+        FROM user_ai_settings s JOIN target t ON s.user_id = t.id),
+    -- "Keep me signed in" devices: only when each was last used, never the series or token.
+    'remember_me_logins', COALESCE((
+        SELECT json_agg(json_build_object('last_used', p.last_used) ORDER BY p.last_used)
+        FROM persistent_logins p JOIN target t ON p.username = t.email), '[]'::json),
+    -- Password reset links issued for this account: dates only, never the token hash.
+    'password_reset_links', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'created_at', k.created_at,
+                   'expires_at', k.expires_at,
+                   'used_at', k.used_at,
+                   'revoked_at', k.revoked_at) ORDER BY k.created_at)
+        FROM account_token k JOIN target t ON k.user_id = t.id), '[]'::json),
+    -- Administrator actions on this account: what and when, not which administrator.
+    'account_audit', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'action', a.action,
+                   'created_at', a.created_at) ORDER BY a.created_at, a.id)
+        FROM account_audit a JOIN target t ON a.target_user_id = t.id), '[]'::json)
+);
+
+COMMIT;
