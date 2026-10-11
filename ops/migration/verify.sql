@@ -2,7 +2,7 @@
 -- the importer's own verification (docs/runbook-h2-to-postgres.md, step 8):
 --
 --   docker exec -i mis-finanzas-prod-db sh -c \
---     'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psql-rc' < ops/migration/verify.sql
+--     'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psqlrc' < ops/migration/verify.sql
 --
 -- Compare the counts and sums with what the importer printed and with the old
 -- instance's dashboard. The two "must be 0" queries must return 0.
