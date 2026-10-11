@@ -49,6 +49,20 @@ test.describe('demo', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('the + menu offers expense and income (no scanning in the demo)', async ({ page, consoleErrors }) => {
+    await page.goto('/dashboard');
+    const bar = page.getByRole('navigation', { name: 'Navegación principal' });
+    const plus = bar.locator('summary');
+
+    await expect(plus).toHaveAccessibleName('Añadir: un gasto o un ingreso');
+    await plus.click();
+    await expect(bar.getByRole('link', { name: 'Ingreso', exact: true })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Escanear ticket' })).toHaveCount(0);
+    await bar.getByRole('link', { name: 'Gasto', exact: true }).click();
+    await expect(page).toHaveURL(/\/transactions\/new\?type=EXPENSE$/);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('Customize shows the budgets without the category management', async ({ page, consoleErrors }) => {
     await page.goto('/dashboard');
     await page.getByRole('navigation', { name: 'Navegación principal' })

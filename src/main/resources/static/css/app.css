@@ -404,6 +404,48 @@ svg {
     background: var(--accent-strong);
 }
 
+/* The "+" is a <details>: its summary is the raised tab and its menu opens above the bar. The bar is
+   the containing block, so the offset clears the bar, the home-indicator inset and the raised badge. */
+.tab-menu > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.tab-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.tab-menu-list {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + var(--space-6));
+    transform: translateX(-50%);
+    display: grid;
+    gap: var(--space-1);
+    min-width: 13rem;
+    margin: 0;
+    padding: var(--space-2);
+    list-style: none;
+}
+
+.tab-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.tab-menu-item:hover,
+.tab-menu-item[aria-current="page"] {
+    background: var(--surface-2);
+    color: var(--accent);
+}
+
 /* ---------- Page layout ---------- */
 .page {
     display: flex;
@@ -1216,9 +1258,18 @@ input[type="month"]:focus {
     }
 
     .tab-primary {
-        order: 5;
         background: var(--accent);
         color: var(--on-accent);
+    }
+
+    /* On wide screens the bar sits at the top, so the menu drops below the "+". */
+    .tab-menu {
+        position: relative;
+    }
+
+    .tab-menu-list {
+        bottom: auto;
+        top: calc(100% + var(--space-2));
     }
 
     .tab-primary:hover,

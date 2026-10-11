@@ -79,6 +79,27 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(page.getByRole('heading', { name: 'Contraseña', exact: true })).toBeVisible();
   });
 
+  test('the + of the tab bar opens a menu that reaches a new expense', async ({ page }) => {
+    await page.goto('/dashboard');
+    const bar = page.getByRole('navigation', { name: 'Navegación principal' });
+    const plus = bar.locator('summary');
+    const expense = bar.getByRole('link', { name: 'Gasto', exact: true });
+
+    await expect(plus).toHaveAccessibleName('Añadir: escanear un ticket, un gasto o un ingreso');
+    await expect(expense).toBeHidden();
+    await plus.click();
+    await expect(bar.getByRole('link', { name: 'Escanear ticket' })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Ingreso', exact: true })).toBeVisible();
+    await expect(expense).toBeVisible();
+    const box = await expense.boundingBox();
+    expect(box?.height ?? 0, 'menu items are at least 44px tall').toBeGreaterThanOrEqual(44);
+
+    await expense.click();
+    await expect(page).toHaveURL(/\/transactions\/new\?type=EXPENSE$/);
+    await expect(page.getByRole('heading', { name: 'Nuevo movimiento', level: 1 })).toBeVisible();
+    await expect(bar.getByRole('link', { name: 'Gasto', exact: true })).toBeHidden();
+  });
+
   test('Customize lists the categories and saves a budget in one submit', async ({ page }) => {
     await page.goto('/dashboard');
     await page.getByRole('navigation', { name: 'Navegación principal' })

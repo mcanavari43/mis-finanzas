@@ -61,6 +61,24 @@ class PwaAssetsIntegrationTest {
     }
 
     @Test
+    void thePlusShowsActiveOnTheScanExpenseAndIncomePages_andMarksTheCurrentItem() throws Exception {
+        String[][] pages = {
+                {"/upload", "/upload"},
+                {"/transactions/new?type=EXPENSE", "/transactions/new?type=EXPENSE"},
+                {"/transactions/new?type=INCOME", "/transactions/new?type=INCOME"}};
+        for (String[] page : pages) {
+            String html = mockMvc.perform(get(page[0]).with(user(TestUsers.principal(1)))).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            org.assertj.core.api.Assertions.assertThat(html).as(page[0])
+                    .containsPattern("<summary class=\"tab tab-primary is-active\"")
+                    .containsPattern("href=\"" + java.util.regex.Pattern.quote(page[1]) + "\"\\s+aria-current=\"page\"");
+        }
+        String dashboard = mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
+                .andReturn().getResponse().getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(dashboard).contains("<summary class=\"tab tab-primary\"");
+    }
+
+    @Test
     void everyPage_worksUnderASelfOnlyCsp_withoutInlineScriptsOrStyles() throws Exception {
         for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/customize",
                 "/transactions/new", "/settings"}) {

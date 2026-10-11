@@ -26,7 +26,7 @@
 </head>
 <body>
 <!-- App chrome: top bar plus primary navigation. "active" is one of
-     dashboard | ledger | upload | expense | income | none. -->
+     dashboard | ledger | upload | expense | income | insights | customize | none. -->
 <th:block th:fragment="nav(active)">
     <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
     <div class="demo-banner" role="note" th:if="${demoMode}">
@@ -80,40 +80,49 @@
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4V6Zm0 5h16v2H4v-2Zm0 5h10v2H4v-2Z"/></svg>
             <span th:text="#{nav.ledger}">Ledger</span>
         </a>
-        <a class="tab tab-primary" th:if="${scanEnabled}" th:href="@{/upload}"
-           th:classappend="${active == 'upload'} ? 'is-active'"
-           th:attr="aria-current=${active == 'upload'} ? 'page' : null">
-            <span class="tab-primary-badge" aria-hidden="true">
-                <svg class="tab-icon" viewBox="0 0 24 24"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
-            </span>
-            <span th:text="#{nav.scan}">Scan</span>
-        </a>
-        <!-- Without receipt scanning (e.g. the public demo) the main action is manual entry. -->
-        <a class="tab tab-primary" th:unless="${scanEnabled}" th:href="@{/transactions/new(type='EXPENSE')}"
-           th:classappend="${active == 'expense' or active == 'upload'} ? 'is-active'"
-           th:attr="aria-current=${active == 'expense'} ? 'page' : null">
-            <span class="tab-primary-badge" aria-hidden="true">
-                <svg class="tab-icon" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
-            </span>
-            <span th:text="#{nav.add}">Add</span>
-        </a>
-        <a class="tab" th:if="${scanEnabled}" th:href="@{/transactions/new(type='EXPENSE')}"
-           th:classappend="${active == 'expense'} ? 'is-active'"
-           th:attr="aria-current=${active == 'expense'} ? 'page' : null">
-            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11H7v-2h10v2Z"/></svg>
-            <span th:text="#{nav.newExpense}">New expense</span>
-        </a>
-        <a class="tab" th:unless="${scanEnabled}" th:href="@{/insights}"
-           th:classappend="${active == 'insights'} ? 'is-active'"
+        <!-- The main action: one "+" that opens a short menu. A native disclosure, so it needs no script
+             (self-only CSP) and works with the keyboard; following an item loads a new page, which closes it. -->
+        <details class="tab-menu"
+                 th:with="adding=${active == 'upload' or active == 'expense' or active == 'income'}">
+            <summary class="tab tab-primary" th:classappend="${adding} ? 'is-active'" th:aria-label="${scanEnabled} ? #{nav.addMenu} : #{nav.addMenuManual}">
+                <span class="tab-primary-badge" aria-hidden="true">
+                    <svg class="tab-icon" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
+                </span>
+                <span th:text="#{nav.add}">Add</span>
+            </summary>
+            <ul class="card tab-menu-list">
+                <li th:if="${scanEnabled}">
+                    <a class="tab-menu-item" th:href="@{/upload}"
+                       th:attr="aria-current=${active == 'upload'} ? 'page' : null">
+                        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4H9Zm3 4.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
+                        <span th:text="#{nav.scanReceipt}">Scan receipt</span>
+                    </a>
+                </li>
+                <li>
+                    <a class="tab-menu-item" th:href="@{/transactions/new(type='EXPENSE')}"
+                       th:attr="aria-current=${active == 'expense'} ? 'page' : null">
+                        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11H7v-2h10v2Z"/></svg>
+                        <span th:text="#{nav.expense}">Expense</span>
+                    </a>
+                </li>
+                <li>
+                    <a class="tab-menu-item" th:href="@{/transactions/new(type='INCOME')}"
+                       th:attr="aria-current=${active == 'income'} ? 'page' : null">
+                        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4v2Z"/></svg>
+                        <span th:text="#{nav.income}">Income</span>
+                    </a>
+                </li>
+            </ul>
+        </details>
+        <a class="tab" th:href="@{/insights}" th:classappend="${active == 'insights'} ? 'is-active'"
            th:attr="aria-current=${active == 'insights'} ? 'page' : null">
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h14v2H5v-2Zm1-8h3v6H6v-6Zm5-4h3v10h-3V7Zm5 2h3v8h-3V9Z"/></svg>
             <span th:text="#{nav.insights}">Insights</span>
         </a>
-        <a class="tab" th:href="@{/transactions/new(type='INCOME')}"
-           th:classappend="${active == 'income'} ? 'is-active'"
-           th:attr="aria-current=${active == 'income'} ? 'page' : null">
-            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm5 11h-4v4h-2v-4H7v-2h4V7h2v4h4v2Z"/></svg>
-            <span th:text="#{nav.newIncome}">New income</span>
+        <a class="tab" th:href="@{/customize}" th:classappend="${active == 'customize'} ? 'is-active'"
+           th:attr="aria-current=${active == 'customize'} ? 'page' : null">
+            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9.2a3 3 0 0 1 5.6 0H20v2h-1.2a3 3 0 0 1-5.6 0H4V6Zm12 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM4 16h3.2a3 3 0 0 1 5.6 0H20v2h-7.2a3 3 0 0 1-5.6 0H4v-2Zm6 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></svg>
+            <span th:text="#{nav.customize}">Customize</span>
         </a>
     </nav>
 </th:block>
