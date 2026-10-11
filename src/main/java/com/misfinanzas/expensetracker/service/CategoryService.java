@@ -122,9 +122,10 @@ public class CategoryService {
      * Adds the default categories of {@code locale} (see {@link DefaultCategories}) that the user does not have
      * yet, in one transaction. A default counts as present when one of the user's categories shares its
      * normalized key, so "supermercado " or "SUPERMERCADO" is not duplicated. Each new category gets the
-     * user's least-used colour, like any other new category. Returns how many were added.
+     * user's least-used colour, like any other new category. Returns how many were added. Used by
+     * {@link #seedDefaultsIfEmpty}.
      */
-    public int addMissingDefaults(long userId, Locale locale) {
+    int addMissingDefaults(long userId, Locale locale) {
         Integer added = transaction.execute(status -> {
             int count = 0;
             for (String name : DefaultCategories.namesFor(locale)) {

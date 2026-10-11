@@ -85,7 +85,6 @@ test.describe('staging: signed in as the E2E admin', () => {
       .getByRole('link', { name: 'Personalizar' }).click();
     await expect(page).toHaveURL(/\/customize$/);
     await expect(page.getByRole('heading', { name: 'Personalizar', level: 1 })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Agregar las predeterminadas' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '+ Nueva categoría' })).toBeVisible();
 
     // Accounts get the default categories at sign-in, so there is at least one row.

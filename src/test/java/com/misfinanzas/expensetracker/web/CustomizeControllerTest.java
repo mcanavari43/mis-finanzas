@@ -100,7 +100,7 @@ class CustomizeControllerTest {
     }
 
     @Test
-    void theDefaultsButtonComesFirst_andTheRowActionsReuseTheCategoryEndpoints() throws Exception {
+    void theRowActionsReuseTheCategoryEndpoints() throws Exception {
         twoCategoriesWithAnEuroBudgetOnOcio();
 
         String html = page("/customize");
@@ -108,9 +108,8 @@ class CustomizeControllerTest {
         assertThat(html.indexOf("Guardá los presupuestos antes de cambiar de moneda o editar una categoría."))
                 .as("the save-first hint sits above the budget inputs")
                 .isPositive().isLessThan(html.indexOf("name=\"limits[3]\""));
-        int defaults = html.indexOf("action=\"/categories/defaults\"");
-        assertThat(defaults).isPositive().isLessThan(html.indexOf("Ocio"));
-        assertThat(html).contains("Agregar las predeterminadas");
+        assertThat(html).as("the add-the-defaults button is gone; new accounts get them at sign-in")
+                .doesNotContain("/categories/defaults", "predeterminadas");
         String row = html.substring(html.indexOf("category-swatch cat-swatch-5"));
         row = row.substring(0, row.indexOf("</li>"));
         assertThat(row).as("row actions are tucked into a per-row disclosure")
@@ -358,46 +357,5 @@ class CustomizeControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
                         "Ya existe la categoría «Restaurantes». Si quieres juntarlas, usa «Unir».")));
-    }
-
-    @Test
-    void thePageOffersToAddTheMissingDefaultCategoriesWithAPostForm() throws Exception {
-        when(categoryService.overview(1L)).thenReturn(List.of());
-
-        String html = mockMvc.perform(get("/customize").with(user(TestUsers.principal(1))))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-
-        String form = html.substring(html.indexOf("action=\"/categories/defaults\""));
-        form = form.substring(0, form.indexOf("</form>"));
-        assertThat(form).contains("name=\"_csrf\"").contains("Agregar las predeterminadas");
-        assertThat(html).containsPattern("<form[^>]+action=\"/categories/defaults\"\\s+method=\"post\"");
-    }
-
-    @Test
-    void theButtonIsItalianForAnItalianBrowser() throws Exception {
-        when(categoryService.overview(1L)).thenReturn(List.of());
-
-        String html = mockMvc.perform(get("/customize").with(user(TestUsers.principal(1)))
-                        .header("Accept-Language", "it"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-
-        assertThat(html).contains("Aggiungi quelle predefinite");
-    }
-
-    @Test
-    void theFlashedCountIsRenderedInTheUsersLanguage() throws Exception {
-        when(categoryService.overview(1L)).thenReturn(List.of());
-
-        String spanish = mockMvc.perform(get("/customize").with(user(TestUsers.principal(1)))
-                        .flashAttr("notice", "categories.defaultsAdded").flashAttr("noticeArg", 3))
-                .andReturn().getResponse().getContentAsString();
-        String italianNone = mockMvc.perform(get("/customize").with(user(TestUsers.principal(1)))
-                        .header("Accept-Language", "it").flashAttr("notice", "categories.defaultsNone"))
-                .andReturn().getResponse().getContentAsString();
-
-        assertThat(spanish).contains("Se agregaron 3 categorías predeterminadas.");
-        assertThat(italianNone).contains("Hai già tutte le categorie predefinite.");
     }
 }

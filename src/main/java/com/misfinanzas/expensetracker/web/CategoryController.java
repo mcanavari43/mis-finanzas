@@ -15,12 +15,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.util.Locale;
 import java.util.function.Supplier;
 
 /**
- * Changes to the signed-in user's categories: create, rename, recolour, merge or delete one, or add the default
- * categories they are missing. The forms live on the Customize page ({@link CustomizeController}); each POST
+ * Changes to the signed-in user's categories: create, rename, recolour, merge or delete one. The forms live on the Customize page ({@link CustomizeController}); each POST
  * (CSRF tokens rendered by th:action) is answered with a redirect back there and a flashed notice or
  * explanation. An id that is not the user's is a 404. The old list page redirects to Customize. Absent in the
  * demo profile (the routes answer 404).
@@ -49,16 +47,6 @@ public class CategoryController {
     public String create(@CurrentUserId long userId, @RequestParam(required = false) String name,
                          RedirectAttributes redirect) {
         return apply(redirect, "categories.created", () -> categoryService.create(userId, name));
-    }
-
-    /** Adds the default categories (in the request's language) that the user does not have yet. */
-    @PostMapping("/defaults")
-    public String addDefaults(@CurrentUserId long userId, Locale locale, RedirectAttributes redirect) {
-        int added = categoryService.addMissingDefaults(userId, locale);
-        redirect.addFlashAttribute("notice", added > 0 ? "categories.defaultsAdded" : "categories.defaultsNone");
-        redirect.addFlashAttribute("noticeArg", added > 0 ? added : null);
-        log.info("Default categories added: {}", added);
-        return PAGE;
     }
 
     @PostMapping("/{id}/rename")

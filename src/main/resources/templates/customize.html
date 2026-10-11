@@ -16,14 +16,6 @@
         Refused.</p>
 
     <!-- Category management does not exist in the demo (its routes answer 404): there the page edits budgets only. -->
-    <form class="card form" th:unless="${demoMode}" th:action="@{/categories/defaults}" method="post">
-        <p class="muted" th:text="#{categories.defaults.hint}">Adds the default categories you are missing.</p>
-        <div>
-            <button class="button button-secondary" type="submit" th:text="#{categories.defaults.add}">
-                Add the defaults</button>
-        </div>
-    </form>
-
     <section class="card empty-state" th:if="${rows.isEmpty()}">
         <p th:text="#{categories.empty}">You have no categories yet.</p>
     </section>

@@ -58,7 +58,6 @@ test.describe('demo', () => {
       .getByLabel('Presupuesto mensual (EUR)')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Guardar presupuestos' })).toBeVisible();
     // Category management does not exist in the demo.
-    await expect(page.getByRole('button', { name: 'Agregar las predeterminadas' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '+ Nueva categoría' })).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });

@@ -13,7 +13,6 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.Locale;
 import java.util.NoSuchElementException;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -177,37 +176,6 @@ class CategoryControllerTest {
                 .andExpect(redirectedUrl("/customize"))
                 .andExpect(flash().attribute("error", "categories.merge.targetRequired"));
         verify(categoryService, never()).delete(anyLong(), any());
-    }
-
-    // ---- default categories -----------------------------------------------------------------
-
-    @Test
-    void addingTheDefaultsUsesTheRequestLanguageAndFlashesHowManyWereAdded() throws Exception {
-        when(categoryService.addMissingDefaults(2L, Locale.ITALIAN)).thenReturn(3);
-
-        mockMvc.perform(post("/categories/defaults").with(csrf()).with(user(TestUsers.principal(2)))
-                        .header("Accept-Language", "it"))
-                .andExpect(redirectedUrl("/customize"))
-                .andExpect(flash().attribute("notice", "categories.defaultsAdded"))
-                .andExpect(flash().attribute("noticeArg", 3));
-
-        verify(categoryService).addMissingDefaults(2L, Locale.ITALIAN);
-    }
-
-    @Test
-    void whenNoDefaultIsMissingTheMessageSaysSo() throws Exception {
-        when(categoryService.addMissingDefaults(anyLong(), any())).thenReturn(0);
-
-        mockMvc.perform(post("/categories/defaults").with(csrf()).with(user(TestUsers.principal(1))))
-                .andExpect(redirectedUrl("/customize"))
-                .andExpect(flash().attribute("notice", "categories.defaultsNone"));
-    }
-
-    @Test
-    void addingTheDefaultsNeedsACsrfToken() throws Exception {
-        mockMvc.perform(post("/categories/defaults").with(user(TestUsers.principal(1))))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(categoryService);
     }
 
     @Test
