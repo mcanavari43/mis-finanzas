@@ -19,6 +19,49 @@
           autocomplete="off">
         <h2 class="card-title" th:text="#{settings.ai.heading}">Receipt reading</h2>
         <p class="muted" th:text="#{settings.ai.intro}">Pick a provider and paste your API key.</p>
+        <!-- A plain disclosure: no script needed, so it works under the self-only CSP. -->
+        <details class="key-guide">
+            <summary th:text="#{settings.ai.guide.title}">How do I get my key?</summary>
+            <div class="key-guide-body">
+                <p class="muted" th:text="#{settings.ai.guide.intro}">You need an API key from one provider.</p>
+
+                <h3 class="key-guide-heading" th:text="#{settings.ai.guide.gemini.heading}">Google Gemini</h3>
+                <ol class="key-guide-steps">
+                    <li>
+                        <span th:text="#{settings.ai.guide.open}">Open</span>
+                        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
+                           >aistudio.google.com/apikey<span class="visually-hidden"
+                                th:text="#{settings.ai.guide.newTab}"> (opens in a new tab)</span></a>
+                        <span th:text="#{settings.ai.guide.gemini.step1}">and sign in.</span>
+                    </li>
+                    <li th:text="#{settings.ai.guide.gemini.step2}">Create an API key.</li>
+                    <li th:text="#{settings.ai.guide.gemini.step3}">Copy the key.</li>
+                    <li th:text="#{settings.ai.guide.gemini.step4}">Paste it here and save.</li>
+                </ol>
+                <p class="key-guide-note" th:text="#{settings.ai.guide.gemini.note}">The free tier has limits.</p>
+
+                <h3 class="key-guide-heading" th:text="#{settings.ai.guide.openrouter.heading}">OpenRouter</h3>
+                <ol class="key-guide-steps">
+                    <li>
+                        <span th:text="#{settings.ai.guide.open}">Open</span>
+                        <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer"
+                           >openrouter.ai/keys<span class="visually-hidden"
+                                th:text="#{settings.ai.guide.newTab}"> (opens in a new tab)</span></a>
+                        <span th:text="#{settings.ai.guide.openrouter.step1}">and sign in.</span>
+                    </li>
+                    <li th:text="#{settings.ai.guide.openrouter.step2}">Create a key.</li>
+                    <li th:text="#{settings.ai.guide.openrouter.step3}">Paste it here and save.</li>
+                </ol>
+
+                <h3 class="key-guide-heading" th:text="#{settings.ai.guide.security.heading}">Security</h3>
+                <ul class="key-guide-steps">
+                    <li th:text="#{settings.ai.guide.security.stored}">Stored encrypted.</li>
+                    <li th:text="#{settings.ai.guide.security.private}">Never share it.</li>
+                    <li th:text="#{settings.ai.guide.security.leak}">If it leaks, replace it.</li>
+                    <li th:text="#{settings.ai.guide.security.manual}">Manual entry still works.</li>
+                </ul>
+            </div>
+        </details>
         <p class="muted" th:if="${maskedKey == null}" th:text="#{settings.ai.noKey}">No key saved.</p>
         <p th:if="${maskedKey != null}">
             <span th:text="#{settings.ai.current}">Saved key:</span>

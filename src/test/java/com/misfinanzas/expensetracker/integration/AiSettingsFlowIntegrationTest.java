@@ -202,4 +202,30 @@ class AiSettingsFlowIntegrationTest {
 
         assertThat(output.getAll()).doesNotContain(KEY).doesNotContain("SECRETKEY");
     }
+
+    @Test
+    void thePageExplainsHowToGetAKeyFromEachProvider() throws Exception {
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(ana))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(html)
+                .contains("<details class=\"key-guide\"")
+                .contains("¿Cómo consigo mi clave?")
+                .containsPattern("<a[^>]*href=\"https://aistudio\\.google\\.com/apikey\"[^>]*target=\"_blank\""
+                        + "[^>]*rel=\"noopener noreferrer\"")
+                .containsPattern("<a[^>]*href=\"https://openrouter\\.ai/keys\"[^>]*target=\"_blank\""
+                        + "[^>]*rel=\"noopener noreferrer\"")
+                .contains("Google Gemini")
+                .contains("OpenRouter")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>")
+                .doesNotContain(" style=\"")
+                .doesNotContainPattern("\\son[a-z]+=\"");
+    }
+
+    @Test
+    void theKeyGuideIsTranslatedIntoItalian() throws Exception {
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(ana))).header("Accept-Language", "it-IT"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Come ottengo la mia chiave?")));
+    }
 }
