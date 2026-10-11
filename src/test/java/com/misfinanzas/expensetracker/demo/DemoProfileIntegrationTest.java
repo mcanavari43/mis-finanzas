@@ -238,6 +238,11 @@ class DemoProfileIntegrationTest {
         mockMvc.perform(get("/dashboard")).andExpect(status().isOk());
     }
 
+    @Test
+    void thePrivacyNoticeIsServedInTheDemoToo() throws Exception {
+        mockMvc.perform(get("/privacidad")).andExpect(status().isOk());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/login", "/register", "/admin", "/admin/users", "/settings", "/settings/password",
             "/reset"})

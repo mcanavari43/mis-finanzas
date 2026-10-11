@@ -53,7 +53,11 @@
             <button class="button button-primary" type="submit" th:text="#{login.submit}">Sign in</button>
         </div>
     </form>
-    <p class="login-about"><a th:href="@{/}" th:text="#{login.whatIs}">What is Mis Finanzas</a></p>
+    <p class="login-about">
+        <a th:href="@{/}" th:text="#{login.whatIs}">What is Mis Finanzas</a>
+        <span aria-hidden="true">&middot;</span>
+        <a th:href="@{/privacidad}" th:text="#{privacy.link}">Privacy</a>
+    </p>
 </main>
 </body>
 </html>

@@ -56,6 +56,12 @@
             <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
                   th:errors="*{confirmPassword}">Error</span>
         </div>
+        <!-- Informational, not a consent checkbox: the notice explains how the data is handled. -->
+        <p class="muted register-privacy">
+            <span th:text="#{register.privacy.before}">By creating the account you accept the</span>
+            <a th:href="@{/privacidad}" th:text="#{register.privacy.link}">privacy notice</a><span
+                th:text="#{register.privacy.after}">.</span>
+        </p>
         <div class="form-actions form-actions-block">
             <button class="button button-primary" type="submit" th:text="#{register.submit}">Create account</button>
         </div>

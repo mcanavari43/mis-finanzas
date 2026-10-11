@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{privacy.title}">Privacy · Mis Finanzas</title>
+    <meta name="description" th:content="#{privacy.description}"/>
+    <!-- Public and worth finding: unlike the sign-in and sign-up forms, this page may be indexed. -->
+    <meta name="robots" content="index, follow"/>
+</head>
+<body class="privacy">
+<a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
+<header class="topbar">
+    <span class="brand">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
+    </span>
+    <nav class="locale-switch" th:aria-label="#{nav.language}">
+        <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
+           th:classappend="${#locale.language == 'es'} ? 'is-active'"
+           th:attr="aria-current=${#locale.language == 'es'} ? 'true' : null">ES</a>
+        <a th:href="@{/locale/it}" th:text="#{locale.it}" hreflang="it" lang="it"
+           th:classappend="${#locale.language == 'it'} ? 'is-active'"
+           th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
+    </nav>
+</header>
+
+<main id="main" class="page page-narrow privacy-page">
+    <h1 class="page-title" th:text="#{privacy.heading}">Privacy</h1>
+    <p class="muted">
+        <span th:text="#{privacy.updated}">Last updated:</span>
+        <time datetime="2026-10-11">2026-10-11</time>
+    </p>
+    <p th:text="#{privacy.intro}">What this beta instance stores and how it is handled.</p>
+
+    <section class="card privacy-section" aria-labelledby="privacy-owner">
+        <h2 id="privacy-owner" class="card-title" th:text="#{privacy.owner.heading}">Who is responsible</h2>
+        <p th:text="#{privacy.owner.text}">The owner of this beta instance, a private individual.</p>
+        <p th:unless="${#strings.isEmpty(telegramUrl)}">
+            <span th:text="#{privacy.owner.contact}">Contact:</span>
+            <a th:href="${telegramUrl}" rel="noopener noreferrer" th:text="#{privacy.owner.contactLink}">Telegram</a>
+        </p>
+        <p th:if="${#strings.isEmpty(telegramUrl)}" th:text="#{privacy.owner.noContact}">
+            Contact the administrator who invited you.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-stored">
+        <h2 id="privacy-stored" class="card-title" th:text="#{privacy.stored.heading}">What is stored, and why</h2>
+        <p th:text="#{privacy.stored.intro}">Only what the app needs:</p>
+        <ul class="privacy-list">
+            <li th:text="#{privacy.stored.account}">Account email and a hashed password.</li>
+            <li th:text="#{privacy.stored.finances}">Transactions, categories and budgets.</li>
+            <li th:text="#{privacy.stored.preferences}">Preferences.</li>
+            <li th:text="#{privacy.stored.aiKey}">The AI provider key, encrypted, only if saved.</li>
+            <li th:text="#{privacy.stored.technical}">Technical records.</li>
+            <li th:text="#{privacy.stored.links}">Invitation and reset links.</li>
+            <li th:text="#{privacy.stored.logs}">Server logs.</li>
+        </ul>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-receipts">
+        <h2 id="privacy-receipts" class="card-title" th:text="#{privacy.receipts.heading}">Receipt photos</h2>
+        <p th:text="#{privacy.receipts.notStored}">Receipt photos are not stored.</p>
+        <p th:text="#{privacy.receipts.provider}">The provider's own terms apply.</p>
+        <p th:text="#{privacy.receipts.noKey}">Without a key nothing is sent.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-where">
+        <h2 id="privacy-where" class="card-title" th:text="#{privacy.where.heading}">Where</h2>
+        <p th:text="#{privacy.where.server}">A server in the European Union.</p>
+        <p th:text="#{privacy.where.backups}">Nightly backups, kept for 14 days.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-access">
+        <h2 id="privacy-access" class="card-title" th:text="#{privacy.access.heading}">Who can see the data</h2>
+        <ul class="privacy-list">
+            <li th:text="#{privacy.access.own}">Each account sees only its own data.</li>
+            <li th:text="#{privacy.access.admin}">The administrator manages accounts.</li>
+            <li th:text="#{privacy.access.noSharing}">Nothing is sold or shared.</li>
+        </ul>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-cookies">
+        <h2 id="privacy-cookies" class="card-title" th:text="#{privacy.cookies.heading}">Cookies</h2>
+        <p th:text="#{privacy.cookies.intro}">Only technical cookies.</p>
+        <ul class="privacy-list">
+            <li><code>JSESSIONID</code>: <span th:text="#{privacy.cookies.session}">the session.</span></li>
+            <li><code>remember-me</code>: <span th:text="#{privacy.cookies.rememberMe}">keep me signed in.</span></li>
+            <li><code>lang</code>: <span th:text="#{privacy.cookies.lang}">the language.</span></li>
+            <li><code>tone</code>: <span th:text="#{privacy.cookies.tone}">the comments tone.</span></li>
+        </ul>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-retention">
+        <h2 id="privacy-retention" class="card-title" th:text="#{privacy.retention.heading}">Retention</h2>
+        <ul class="privacy-list">
+            <li th:text="#{privacy.retention.account}">While the account exists.</li>
+            <li th:text="#{privacy.retention.disabled}">Disabled accounts until deletion is requested.</li>
+            <li th:text="#{privacy.retention.backups}">Backups roll over after 14 days.</li>
+            <li th:text="#{privacy.retention.links}">Unused links expire.</li>
+        </ul>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-rights">
+        <h2 id="privacy-rights" class="card-title" th:text="#{privacy.rights.heading}">Your rights</h2>
+        <p th:text="#{privacy.rights.intro}">Under the GDPR you can ask for:</p>
+        <ul class="privacy-list">
+            <li th:text="#{privacy.rights.access}">Access.</li>
+            <li th:text="#{privacy.rights.rectification}">Rectification.</li>
+            <li th:text="#{privacy.rights.deletion}">Deletion.</li>
+            <li th:text="#{privacy.rights.portability}">Portability.</li>
+        </ul>
+        <p th:text="#{privacy.rights.howTo}">Requests go through the contact above.</p>
+        <p th:text="#{privacy.rights.complaint}">You can also complain to the supervisory authority.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-beta">
+        <h2 id="privacy-beta" class="card-title" th:text="#{privacy.beta.heading}">Beta service</h2>
+        <p th:text="#{privacy.beta.text}">Free beta; it can change or close.</p>
+    </section>
+
+    <p class="privacy-back">
+        <a th:if="${signedIn}" th:href="@{/dashboard}" th:text="#{privacy.back.app}">Back to the app</a>
+        <a th:unless="${signedIn}" th:href="@{/}" th:text="#{privacy.back.home}">Home</a>
+    </p>
+</main>
+</body>
+</html>

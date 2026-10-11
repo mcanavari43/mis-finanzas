@@ -129,7 +129,7 @@ public class ReceiptController {
             return "confirm";
         }
         transactionService.save(userId, TransactionType.EXPENSE, toCommand(form));
-        log.info("Receipt confirmed and saved as expense: concept={}", LogSanitizer.clean(form.getConcept()));
+        log.info("Receipt confirmed and saved as expense");
         return "redirect:/dashboard";
     }
 

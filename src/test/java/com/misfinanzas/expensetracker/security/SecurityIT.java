@@ -323,7 +323,8 @@ class SecurityIT {
             + "form-action 'self'; frame-ancestors 'none'";
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/css/app.css", "/js/app.js", "/manifest.webmanifest", "/icons/icon.svg"})
+    @ValueSource(strings = {"/", "/login", "/privacidad", "/css/app.css", "/js/app.js", "/manifest.webmanifest",
+            "/icons/icon.svg"})
     void pagesAndStaticAssetsCarryEachSecurityHeaderExactlyOnce(String path) throws Exception {
         java.net.http.HttpHeaders headers = get(path, Map.of(), "X-Forwarded-Proto", "https").headers();
 
