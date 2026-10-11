@@ -19,7 +19,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.util.function.Supplier;
 
 /**
- * The signed-in user's categories: list them with their usage, and create, rename, merge or delete one.
+ * The signed-in user's categories: list them with their usage and colour, and create, rename, recolour,
+ * merge or delete one.
  * Plain POST forms (CSRF tokens rendered by th:action), each answered with a redirect back to the page and a
  * flashed notice or explanation. An id that is not the user's is a 404. Like the settings page it links from,
  * the page is absent in the demo profile (the routes answer 404).
@@ -60,6 +61,12 @@ public class CategoryController {
     public String merge(@CurrentUserId long userId, @PathVariable Long id,
                         @RequestParam(required = false) Long targetId, RedirectAttributes redirect) {
         return apply(redirect, "categories.merged", () -> categoryService.merge(userId, id, targetId));
+    }
+
+    @PostMapping("/{id}/color")
+    public String color(@CurrentUserId long userId, @PathVariable Long id,
+                        @RequestParam(required = false) Integer slot, RedirectAttributes redirect) {
+        return apply(redirect, "categories.colorChanged", () -> categoryService.setColor(userId, id, slot));
     }
 
     @PostMapping("/{id}/delete")

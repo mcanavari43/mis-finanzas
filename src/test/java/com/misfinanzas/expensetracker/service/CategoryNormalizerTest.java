@@ -57,6 +57,31 @@ class CategoryNormalizerTest {
     }
 
     @Test
+    void resolve_givesANewCategoryTheUsersLeastUsedColourSlot() {
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
+        when(categoryRepository.countColorSlots(USER)).thenReturn(java.util.List.of(
+                slotUsage(1, 2), slotUsage(2, 1), slotUsage(3, 1)));
+        when(categoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        assertThat(normalizer.resolve(USER, "Farmacia").getColorSlot()).isEqualTo(4);
+    }
+
+    private static CategoryRepository.SlotUsage slotUsage(int slot, long count) {
+        return new CategoryRepository.SlotUsage() {
+            @Override
+            public Integer getSlot() {
+                return slot;
+            }
+
+            @Override
+            public Long getCount() {
+                return count;
+            }
+        };
+    }
+
+    @Test
     void normalize_preservesNTildeAsDistinctLetter_doesNotCollapseIntoPlainN() {
         assertThat(CategoryNormalizer.normalize("Baño")).isNotEqualTo(CategoryNormalizer.normalize("Bano"));
     }

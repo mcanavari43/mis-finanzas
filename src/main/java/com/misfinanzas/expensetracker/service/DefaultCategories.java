@@ -30,11 +30,18 @@ public final class DefaultCategories {
         return locale != null && "it".equals(locale.getLanguage()) ? ITALIAN : SPANISH;
     }
 
-    /** A default category with its normalized key, for writers that bypass JPA (the bootstrap). */
-    public record Seed(String displayName, String normalizedKey) {
+    /**
+     * A default category with its normalized key and colour slot, for writers that bypass JPA (the bootstrap).
+     * The slots are 1..12 in order, which is what least-used assignment gives an account without categories.
+     */
+    public record Seed(String displayName, String normalizedKey, int colorSlot) {
     }
 
     public static List<Seed> seedsFor(Locale locale) {
-        return namesFor(locale).stream().map(name -> new Seed(name, CategoryNormalizer.normalize(name))).toList();
+        List<String> names = namesFor(locale);
+        return java.util.stream.IntStream.range(0, names.size())
+                .mapToObj(i -> new Seed(names.get(i), CategoryNormalizer.normalize(names.get(i)),
+                        i % CategoryColors.SLOTS + 1))
+                .toList();
     }
 }

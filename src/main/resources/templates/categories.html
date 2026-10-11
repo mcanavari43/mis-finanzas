@@ -34,6 +34,7 @@
     <ul class="category-list" th:unless="${rows.isEmpty()}">
         <li class="card category-item" th:each="row : ${rows}" th:with="c=${row.category()}">
             <div class="category-main">
+                <span class="category-swatch" th:classappend="${'cat-swatch-' + c.colorSlot}" aria-hidden="true"></span>
                 <span class="category-name" th:text="${c.displayName}">Ocio</span>
                 <span class="category-meta muted"
                       th:text="#{categories.transactionCount(${row.transactionCount()})}">4 transactions</span>
@@ -48,6 +49,21 @@
                                th:id="'rename-' + ${c.id}" th:value="${c.displayName}"/>
                         <button class="button button-secondary button-small" type="submit"
                                 th:text="#{categories.rename.submit}">Rename</button>
+                    </div>
+                </form>
+                <form class="category-action" th:action="@{/categories/{id}/color(id=${c.id})}" method="post">
+                    <fieldset class="color-picker">
+                        <legend class="field-label" th:text="#{categories.color}">Colour</legend>
+                        <label class="color-choice" th:each="slot : ${#numbers.sequence(1, 12)}">
+                            <input type="radio" name="slot" th:value="${slot}" th:checked="${slot == c.colorSlot}"
+                                   th:attr="aria-label=#{categories.color.slot(${slot})}"/>
+                            <span class="color-choice-swatch" th:classappend="${'cat-swatch-' + slot}"
+                                  aria-hidden="true"></span>
+                        </label>
+                    </fieldset>
+                    <div>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{categories.color.submit}">Save colour</button>
                     </div>
                 </form>
                 <form class="category-action" th:if="${rows.size() > 1}"

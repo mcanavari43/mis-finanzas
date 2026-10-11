@@ -195,13 +195,15 @@ public class TransactionService {
 
         List<CategoryBreakdown> breakdown = new ArrayList<>(rowCount);
         for (int i = 0; i < rowCount; i++) {
+            Integer slot = totals.get(i).getColorSlot();
             breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
-                    flooredPercentages[i]));
+                    flooredPercentages[i], slot != null ? slot : 1));
         }
         return breakdown;
     }
 
-    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage) {
+    /** One category's share; {@code colorSlot} is the category's own colour (see {@link CategoryColors}). */
+    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot) {
     }
 
     /** One currency's figures for the ledger summary strip. */

@@ -146,18 +146,23 @@
         }
     });
 
-    // Doughnut chart for the dashboard category breakdown. Colors come from
-    // the CSS custom properties so the chart follows light/dark mode.
+    // Doughnut chart for the dashboard category breakdown. Each slice uses its
+    // category's own colour slot (--cat-1 .. --cat-12 in app.css), read from the
+    // CSS custom properties so the chart follows light/dark mode.
+    var CATEGORY_SLOTS = 12;
+
     function cssVar(name) {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     }
 
-    function chartPalette() {
-        var colors = [];
-        for (var i = 1; i <= 8; i++) {
-            colors.push(cssVar('--chart-' + i));
-        }
-        return colors;
+    function sliceColors(data) {
+        return data.map(function (entry) {
+            var slot = parseInt(entry.colorSlot, 10);
+            if (!(slot >= 1 && slot <= CATEGORY_SLOTS)) {
+                return cssVar('--cat-other');
+            }
+            return cssVar('--cat-' + slot);
+        });
     }
 
     function initCategoryChart() {
@@ -172,14 +177,13 @@
         if (!canvas || !window.Chart || !Array.isArray(data) || data.length === 0) {
             return;
         }
-        var palette = chartPalette();
         var chart = new window.Chart(canvas, {
             type: 'doughnut',
             data: {
                 labels: data.map(function (entry) { return entry.categoryName; }),
                 datasets: [{
                     data: data.map(function (entry) { return entry.percentage; }),
-                    backgroundColor: data.map(function (_, i) { return palette[i % palette.length]; }),
+                    backgroundColor: sliceColors(data),
                     borderColor: cssVar('--surface'),
                     borderWidth: 3,
                     hoverOffset: 6
@@ -204,9 +208,8 @@
 
         var scheme = window.matchMedia('(prefers-color-scheme: dark)');
         var onSchemeChange = function () {
-            var colors = chartPalette();
             var dataset = chart.data.datasets[0];
-            dataset.backgroundColor = data.map(function (_, i) { return colors[i % colors.length]; });
+            dataset.backgroundColor = sliceColors(data);
             dataset.borderColor = cssVar('--surface');
             chart.update();
         };

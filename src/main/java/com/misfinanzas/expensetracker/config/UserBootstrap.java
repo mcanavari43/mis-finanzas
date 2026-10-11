@@ -49,7 +49,7 @@ public class UserBootstrap {
     private final Clock clock;
     private final PasswordPolicy policy = PasswordPolicy.bundled();
     private static final String INSERT_CATEGORY =
-            "INSERT INTO categories (user_id, display_name, normalized_key) VALUES (?, ?, ?)";
+            "INSERT INTO categories (user_id, display_name, normalized_key, color_slot) VALUES (?, ?, ?, ?)";
 
     /** Set when this run created the first admin, who still needs the default categories. */
     private boolean adminCreated;
@@ -190,7 +190,7 @@ public class UserBootstrap {
             return;
         }
         for (DefaultCategories.Seed seed : DefaultCategories.seedsFor(DefaultCategories.DEFAULT_LOCALE)) {
-            jdbc.update(INSERT_CATEGORY, adminId, seed.displayName(), seed.normalizedKey());
+            jdbc.update(INSERT_CATEGORY, adminId, seed.displayName(), seed.normalizedKey(), seed.colorSlot());
         }
         log.info("Gave the first admin the default categories");
     }

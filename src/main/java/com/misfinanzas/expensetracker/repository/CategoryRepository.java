@@ -29,6 +29,16 @@ public interface CategoryRepository extends Repository<Category, Long> {
 
     List<Category> findByUserIdOrderByDisplayNameAsc(Long userId);
 
+    /** How many of the user's categories use each colour slot (unused slots are absent). */
+    @Query("SELECT c.colorSlot AS slot, COUNT(c) AS count FROM Category c WHERE c.userId = :userId GROUP BY c.colorSlot")
+    List<SlotUsage> countColorSlots(@Param("userId") Long userId);
+
+    interface SlotUsage {
+        Integer getSlot();
+
+        Long getCount();
+    }
+
     /**
      * Deletes the user's category; returns 0 when the id is unknown or belongs to someone else. Pending changes
      * (moved transactions and budgets) are flushed first so the composite foreign keys see them.

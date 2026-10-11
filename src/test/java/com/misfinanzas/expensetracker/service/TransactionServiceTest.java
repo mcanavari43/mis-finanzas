@@ -291,9 +291,9 @@ class TransactionServiceTest {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
         when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
-                new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("50.00")),
-                new FakeCategoryTotal(2L, "Transporte", new BigDecimal("30.00")),
-                new FakeCategoryTotal(3L, "Ocio", new BigDecimal("20.00"))));
+                new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("50.00"), 3),
+                new FakeCategoryTotal(2L, "Transporte", new BigDecimal("30.00"), 11),
+                new FakeCategoryTotal(3L, "Ocio", new BigDecimal("20.00"), 3)));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
         List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(USER, from, to, "EUR");
@@ -306,6 +306,12 @@ class TransactionServiceTest {
                 .filteredOn(item -> item.categoryName().equals("Supermercado"))
                 .first()
                 .satisfies(item -> assertThat(item.percentage()).isEqualByComparingTo("50.00"));
+        assertThat(breakdown).as("each slice carries its category's own colour slot, shared or not")
+                .extracting(TransactionService.CategoryBreakdown::categoryName,
+                        TransactionService.CategoryBreakdown::colorSlot)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("Supermercado", 3),
+                        org.assertj.core.groups.Tuple.tuple("Transporte", 11),
+                        org.assertj.core.groups.Tuple.tuple("Ocio", 3));
     }
 
     @Test
@@ -313,9 +319,9 @@ class TransactionServiceTest {
         LocalDate from = LocalDate.of(2026, 6, 1);
         LocalDate to = LocalDate.of(2026, 6, 30);
         when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
-                new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("100.00")),
-                new FakeCategoryTotal(2L, "Transporte", new BigDecimal("100.00")),
-                new FakeCategoryTotal(3L, "Ocio", new BigDecimal("100.00"))));
+                new FakeCategoryTotal(1L, "Supermercado", new BigDecimal("100.00"), 1),
+                new FakeCategoryTotal(2L, "Transporte", new BigDecimal("100.00"), 2),
+                new FakeCategoryTotal(3L, "Ocio", new BigDecimal("100.00"), 3)));
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 
         List<TransactionService.CategoryBreakdown> breakdown = service.categoryBreakdown(USER, from, to, "EUR");
@@ -358,7 +364,12 @@ class TransactionServiceTest {
     }
 
     private record FakeCategoryTotal(Long categoryId, String categoryName,
-                                      BigDecimal total) implements CategoryTotal {
+                                      BigDecimal total, Integer colorSlot) implements CategoryTotal {
+        @Override
+        public Integer getColorSlot() {
+            return colorSlot;
+        }
+
         @Override
         public Long getCategoryId() {
             return categoryId;

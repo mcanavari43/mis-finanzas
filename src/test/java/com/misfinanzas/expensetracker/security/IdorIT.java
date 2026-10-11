@@ -108,7 +108,9 @@ class IdorIT {
             probe("merge B's category into another of B's", HttpMethod.POST,
                     "/categories/{id}/merge", "/categories/{cat}/merge", "targetId", "{cat2}"),
             probe("delete B's category", HttpMethod.POST,
-                    "/categories/{id}/delete", "/categories/{cat}/delete"));
+                    "/categories/{id}/delete", "/categories/{cat}/delete"),
+            probe("recolour B's category", HttpMethod.POST,
+                    "/categories/{id}/color", "/categories/{cat}/color", "slot", "7"));
 
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(

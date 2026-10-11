@@ -88,7 +88,7 @@ public class CategoryService {
     /**
      * Merges {@code sourceId} into {@code targetId}, in one transaction: every transaction moves to the target;
      * per currency, a budget only the source has moves to the target, and when both have one the target's is
-     * kept and the source's dropped; then the source is deleted. Returns the target.
+     * kept and the source's dropped; then the source is deleted. The target keeps its colour. Returns the target.
      */
     public Category merge(long userId, Long sourceId, Long targetId) {
         if (targetId == null) {
@@ -115,6 +115,16 @@ public class CategoryService {
             categories.deleteByIdAndUserId(source.getId(), userId);
         });
         return target;
+    }
+
+    /** Gives the category another of the twelve colour slots. */
+    public Category setColor(long userId, Long id, Integer slot) {
+        Category category = normalizer.find(userId, id);
+        if (!CategoryColors.isValid(slot)) {
+            throw new CategoryRejectedException("categories.color.invalid", category.getDisplayName());
+        }
+        category.setColorSlot(slot);
+        return categories.save(category);
     }
 
     /** Deletes a category without transactions, with its budgets; one in use is refused (merge it instead). */

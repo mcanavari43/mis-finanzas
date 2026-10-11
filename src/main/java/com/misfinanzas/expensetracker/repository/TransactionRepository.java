@@ -116,13 +116,14 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
     @Query("""
             SELECT t.category.id AS categoryId,
                    t.category.displayName AS categoryName,
+                   t.category.colorSlot AS colorSlot,
                    COALESCE(SUM(t.amount), 0) AS total
             FROM Transaction t
             WHERE t.userId = :userId
               AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
-            GROUP BY t.category.id, t.category.displayName
+            GROUP BY t.category.id, t.category.displayName, t.category.colorSlot
             """)
     List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("userId") Long userId,
                                                       @Param("currency") String currency,
@@ -256,6 +257,8 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
         Long getCategoryId();
 
         String getCategoryName();
+
+        Integer getColorSlot();
 
         BigDecimal getTotal();
     }

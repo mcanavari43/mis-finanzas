@@ -128,6 +128,10 @@ class RegistrationServiceTest {
                 .isEqualTo(DefaultCategories.namesFor(java.util.Locale.forLanguageTag("es")));
         assertThat(categoryNamesOf("bea@example.com")).isEqualTo(DefaultCategories.namesFor(java.util.Locale.ITALIAN));
         assertThat(categoryNamesOf("admin@example.com")).as("existing accounts are not touched").isEmpty();
+        assertThat(jdbc.queryForList("SELECT c.color_slot FROM categories c JOIN users u ON u.id = c.user_id"
+                + " WHERE u.email = 'bea@example.com' ORDER BY c.id", Integer.class))
+                .as("the twelve defaults get twelve distinct colours")
+                .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
     }
 
     @Test

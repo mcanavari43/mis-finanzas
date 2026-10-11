@@ -84,6 +84,49 @@ class CategoryControllerTest {
     }
 
     @Test
+    void eachCategoryShowsItsSwatchAndAPickerOfTheTwelveColours() throws Exception {
+        Category ocio = new Category(1L, "Ocio", "ocio", 5);
+        ReflectionTestUtils.setField(ocio, "id", 3L);
+        when(categoryService.overview(1L)).thenReturn(List.of(new CategoryOverview(ocio, 0, false)));
+
+        String html = mockMvc.perform(get("/categories").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("class=\"category-swatch cat-swatch-5\"")
+                .contains("action=\"/categories/3/color\"");
+        String picker = html.substring(html.indexOf("action=\"/categories/3/color\""));
+        picker = picker.substring(0, picker.indexOf("</form>"));
+        for (int slot = 1; slot <= 12; slot++) {
+            assertThat(picker).contains("value=\"" + slot + "\"").contains("cat-swatch-" + slot);
+        }
+        assertThat(picker).containsPattern("type=\"radio\" name=\"slot\" value=\"5\"[^>]*checked")
+                .doesNotContainPattern("value=\"4\"[^>]*checked");
+        assertThat(html).doesNotContain(" style=\"");
+    }
+
+    @Test
+    void theColourChangeGoesThroughTheServiceForTheSignedInUser() throws Exception {
+        when(categoryService.setColor(2L, 5L, 7)).thenReturn(category(5, "Ocio"));
+
+        mockMvc.perform(post("/categories/5/color").with(csrf()).with(user(TestUsers.principal(2))).param("slot", "7"))
+                .andExpect(redirectedUrl("/categories"))
+                .andExpect(flash().attribute("notice", "categories.colorChanged"));
+
+        verify(categoryService).setColor(2L, 5L, 7);
+    }
+
+    @Test
+    void aColourChangeOnAnotherUsersCategoryIsA404() throws Exception {
+        when(categoryService.setColor(1L, 99L, 7)).thenThrow(new NoSuchElementException("Category not found: 99"));
+
+        mockMvc.perform(post("/categories/99/color").with(csrf()).with(user(TestUsers.principal(1))).param("slot", "7"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/categories/99/color").with(user(TestUsers.principal(1))).param("slot", "7"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void theOnlyCategoryCannotBeMergedIntoAnything() throws Exception {
         when(categoryService.overview(1L)).thenReturn(List.of(new CategoryOverview(category(3, "Ocio"), 1, false)));
 

@@ -4,7 +4,9 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 
 import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -35,13 +37,22 @@ public class CategoryNormalizer {
      * Resolves {@code suggestedName} to one of the user's categories sharing
      * the same normalized key, silently reusing it with no user prompt. When
      * the user has no such category, persists and returns a new one owned by
-     * them with {@code suggestedName} as its display name. Categories are
+     * them with {@code suggestedName} as its display name and the user's least-used
+     * colour slot (see {@link CategoryColors#leastUsed}). Categories are
      * unique per user: another user's "Supermercado" is never reused.
      */
     public Category resolve(long userId, String suggestedName) {
         String key = normalize(suggestedName);
         return categoryRepository.findByUserIdAndNormalizedKey(userId, key)
-                .orElseGet(() -> categoryRepository.save(new Category(userId, suggestedName.trim(), key)));
+                .orElseGet(() -> categoryRepository.save(
+                        new Category(userId, suggestedName.trim(), key, nextColorSlot(userId))));
+    }
+
+    private int nextColorSlot(long userId) {
+        Map<Integer, Long> usage = new HashMap<>();
+        categoryRepository.countColorSlots(userId)
+                .forEach(row -> usage.put(row.getSlot(), row.getCount()));
+        return CategoryColors.leastUsed(usage);
     }
 
     /**

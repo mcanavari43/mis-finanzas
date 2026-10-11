@@ -287,6 +287,67 @@ class CategoryServiceTest {
         assertThat(rowsOf(other)).isEqualTo(theirsBefore);
     }
 
+    // ---- colour ---------------------------------------------------------------------------
+
+    private Category category(long owner, String name, int slot) {
+        return categories.save(new Category(owner, name, CategoryNormalizer.normalize(name), slot));
+    }
+
+    @Test
+    void aNewCategoryTakesTheLeastUsedColourSlot() {
+        category(user, "Uno", 1);
+        category(user, "Dos", 2);
+        category(user, "Otro uno", 1);
+        category(other, "Ajeno", 3);
+
+        assertThat(service.create(user, "Nueva").getColorSlot()).isEqualTo(3);
+    }
+
+    @Test
+    void theColourCanBeChangedToAnyOfTheTwelveSlots() {
+        Category ocio = category(user, "Ocio", 1);
+
+        service.setColor(user, ocio.getId(), 12);
+        flush();
+
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user).orElseThrow().getColorSlot()).isEqualTo(12);
+    }
+
+    @Test
+    void aSlotOutsideOneToTwelveIsRefused() {
+        Category ocio = category(user, "Ocio", 5);
+
+        assertThat(rejection(() -> service.setColor(user, ocio.getId(), 13)).getMessageKey())
+                .isEqualTo("categories.color.invalid");
+        assertThat(rejection(() -> service.setColor(user, ocio.getId(), null)).getMessageKey())
+                .isEqualTo("categories.color.invalid");
+        flush();
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user).orElseThrow().getColorSlot()).isEqualTo(5);
+    }
+
+    @Test
+    void changingTheColourOfAnotherUsersCategoryIsNotFound() {
+        Category theirs = category(other, "Ajeno", 4);
+
+        assertThatThrownBy(() -> service.setColor(user, theirs.getId(), 6)).isInstanceOf(NoSuchElementException.class);
+        flush();
+        assertThat(categories.findByIdAndUserId(theirs.getId(), other).orElseThrow().getColorSlot()).isEqualTo(4);
+    }
+
+    @Test
+    void mergeKeepsTheTargetsColour_andRenameKeepsTheColour() {
+        Category bares = category(user, "Bares", 2);
+        Category restaurantes = category(user, "Restaurantes", 9);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        service.rename(user, restaurantes.getId(), "Comer fuera");
+        flush();
+
+        Category kept = categories.findByIdAndUserId(restaurantes.getId(), user).orElseThrow();
+        assertThat(kept.getDisplayName()).isEqualTo("Comer fuera");
+        assertThat(kept.getColorSlot()).isEqualTo(9);
+    }
+
     // ---- delete ---------------------------------------------------------------------------
 
     @Test

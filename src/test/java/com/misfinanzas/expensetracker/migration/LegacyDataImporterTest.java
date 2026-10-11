@@ -124,6 +124,8 @@ class LegacyDataImporterTest {
                         org.assertj.core.api.Assertions.tuple(1L, target.ownerId(), "Supermercado"),
                         org.assertj.core.api.Assertions.tuple(3L, target.ownerId(), "Ocio"),
                         org.assertj.core.api.Assertions.tuple(7L, target.ownerId(), "Viajes"));
+        assertThat(target.jdbc().queryForList("SELECT color_slot FROM categories ORDER BY id", Integer.class))
+                .as("imported categories get distinct colours in id order").containsExactly(1, 2, 3);
         assertThat(rows(target, "SELECT id, user_id, type, category_id, concept FROM transactions ORDER BY id"))
                 .extracting(r -> r.get("id"), r -> r.get("user_id"), r -> r.get("type"), r -> r.get("category_id"),
                         r -> r.get("concept"))

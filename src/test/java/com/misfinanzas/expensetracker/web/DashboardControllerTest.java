@@ -56,7 +56,7 @@ class DashboardControllerTest {
         when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("300.00"));
         when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(List.of(
                 new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
-                        new BigDecimal("100.00"))));
+                        new BigDecimal("100.00"), 7)));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
@@ -64,7 +64,10 @@ class DashboardControllerTest {
                 .andExpect(model().attribute("selectedCurrency", "EUR"))
                 .andExpect(model().attribute("incomeTotal", new BigDecimal("1500.00")))
                 .andExpect(model().attribute("expenseTotal", new BigDecimal("300.00")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Supermercado")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Supermercado")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("&quot;colorSlot&quot;:7")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<span class=\"swatch cat-swatch-7\" aria-hidden=\"true\"></span>")));
     }
 
     @Test

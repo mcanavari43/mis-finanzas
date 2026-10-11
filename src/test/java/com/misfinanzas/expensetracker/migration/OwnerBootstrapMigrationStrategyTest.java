@@ -104,6 +104,8 @@ class OwnerBootstrapMigrationStrategyTest {
                 .isEqualTo(DefaultCategories.namesFor(Locale.forLanguageTag("es")));
         assertThat(db.jdbc().queryForList("SELECT normalized_key FROM categories ORDER BY id", String.class))
                 .contains("vivienda", "educacion", "otros");
+        assertThat(db.jdbc().queryForList("SELECT color_slot FROM categories ORDER BY id", Integer.class))
+                .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
     }
 
     @Test
