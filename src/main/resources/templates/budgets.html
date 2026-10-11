@@ -69,6 +69,11 @@
             <a class="button button-ghost" th:href="@{/insights}" th:text="#{insights.link}">Monthly insights</a>
         </div>
     </form>
+
+    <!-- The Categories page, like the settings it is linked from, does not exist in the demo. -->
+    <p class="page-links" th:unless="${demoMode}">
+        <a th:href="@{/categories}" th:text="#{categories.link}">Manage categories</a>
+    </p>
 </main>
 </body>
 </html>

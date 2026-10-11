@@ -54,6 +54,14 @@ class BudgetControllerTest {
     }
 
     @Test
+    void list_linksToTheCategoriesPage() throws Exception {
+        mockMvc.perform(get("/budgets").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
+                        org.hamcrest.Matchers.containsString("href=\"/categories\"")));
+    }
+
+    @Test
     void save_normalizesCurrencyAndRedirects() throws Exception {
         mockMvc.perform(post("/budgets").with(csrf()).with(user(TestUsers.principal(1))).param("categoryId", "3").param("currency", " eur ")
                         .param("monthlyLimit", "200.00"))

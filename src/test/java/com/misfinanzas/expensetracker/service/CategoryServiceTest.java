@@ -1,0 +1,325 @@
+package com.misfinanzas.expensetracker.service;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryBudget;
+import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.support.Owners;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * The rules of the Categories page against the real schema (composite foreign keys included):
+ * create, rename, merge and delete, always inside one user's data.
+ */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:CategoryServiceTest;DB_CLOSE_DELAY=-1")
+@Transactional
+class CategoryServiceTest {
+
+    @Autowired
+    private CategoryService service;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private CategoryRepository categories;
+
+    @Autowired
+    private TransactionRepository transactions;
+
+    @Autowired
+    private CategoryBudgetRepository budgets;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private long user;
+    private long other;
+
+    @BeforeEach
+    void createUsers() {
+        user = Owners.create(users, "categories-user@example.com");
+        other = Owners.create(users, "categories-other@example.com");
+    }
+
+    private Category category(long owner, String name) {
+        return categories.save(new Category(owner, name, CategoryNormalizer.normalize(name)));
+    }
+
+    private void expense(long owner, Category category, String amount) {
+        transactions.save(new Transaction(owner, TransactionType.EXPENSE, new BigDecimal(amount), "EUR",
+                LocalDate.of(2026, 6, 10), "Purchase", category));
+    }
+
+    private CategoryBudget budget(long owner, Category category, String currency, String limit) {
+        return budgets.save(new CategoryBudget(owner, category, currency, new BigDecimal(limit)));
+    }
+
+    private void flush() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private CategoryRejectedException rejection(Runnable action) {
+        try {
+            action.run();
+        } catch (CategoryRejectedException e) {
+            return e;
+        }
+        throw new AssertionError("Expected the change to be rejected");
+    }
+
+    private List<Map<String, Object>> rowsOf(long owner) {
+        flush();
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        rows.addAll(jdbc.queryForList("SELECT * FROM categories WHERE user_id = ? ORDER BY id", owner));
+        rows.addAll(jdbc.queryForList("SELECT * FROM transactions WHERE user_id = ? ORDER BY id", owner));
+        rows.addAll(jdbc.queryForList("SELECT * FROM category_budgets WHERE user_id = ? ORDER BY id", owner));
+        return rows;
+    }
+
+    // ---- overview -------------------------------------------------------------------------
+
+    @Test
+    void theOverviewListsTheUsersCategoriesWithTransactionCountsAndBudgets() {
+        Category ocio = category(user, "Ocio");
+        Category ropa = category(user, "Ropa");
+        Category vivienda = category(user, "Vivienda");
+        expense(user, ocio, "10.00");
+        expense(user, ocio, "5.00");
+        expense(user, vivienda, "700.00");
+        budget(user, ropa, "EUR", "50.00");
+        category(other, "Ajeno");
+        flush();
+
+        List<CategoryService.CategoryOverview> overview = service.overview(user);
+
+        assertThat(overview).extracting(row -> row.category().getDisplayName(), CategoryService.CategoryOverview::transactionCount,
+                        CategoryService.CategoryOverview::hasBudget)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("Ocio", 2L, false),
+                        org.assertj.core.groups.Tuple.tuple("Ropa", 0L, true),
+                        org.assertj.core.groups.Tuple.tuple("Vivienda", 1L, false));
+    }
+
+    // ---- create ---------------------------------------------------------------------------
+
+    @Test
+    void createAddsACategoryWithATrimmedName() {
+        Category created = service.create(user, "  Mascotas ");
+
+        assertThat(created.getDisplayName()).isEqualTo("Mascotas");
+        assertThat(created.getNormalizedKey()).isEqualTo("mascotas");
+        assertThat(created.getUserId()).isEqualTo(user);
+    }
+
+    @Test
+    void createRefusesANearDuplicateAndNamesTheExistingCategory() {
+        category(user, "Educación");
+
+        CategoryRejectedException rejected = rejection(() -> service.create(user, "EDUCACION"));
+
+        assertThat(rejected.getMessageKey()).isEqualTo("categories.create.duplicate");
+        assertThat(rejected.getArgument()).isEqualTo("Educación");
+        assertThat(categories.findByUserIdOrderByDisplayNameAsc(user)).hasSize(1);
+    }
+
+    @Test
+    void anotherUsersCategoryIsNoDuplicate() {
+        category(other, "Mascotas");
+
+        assertThat(service.create(user, "Mascotas").getUserId()).isEqualTo(user);
+    }
+
+    @Test
+    void createRefusesABlankOrTooLongName() {
+        assertThat(rejection(() -> service.create(user, "   ")).getMessageKey()).isEqualTo("categories.name.required");
+        assertThat(rejection(() -> service.create(user, null)).getMessageKey()).isEqualTo("categories.name.required");
+        assertThat(rejection(() -> service.create(user, "x".repeat(256))).getMessageKey())
+                .isEqualTo("categories.name.tooLong");
+    }
+
+    // ---- rename ---------------------------------------------------------------------------
+
+    @Test
+    void renameChangesTheNameAndItsNormalizedKey() {
+        Category ocio = category(user, "Ocio");
+
+        service.rename(user, ocio.getId(), "Tiempo libre");
+        flush();
+
+        Category renamed = categories.findByIdAndUserId(ocio.getId(), user).orElseThrow();
+        assertThat(renamed.getDisplayName()).isEqualTo("Tiempo libre");
+        assertThat(renamed.getNormalizedKey()).isEqualTo("tiempo libre");
+    }
+
+    @Test
+    void renameMayChangeOnlyCaseOrAccents() {
+        Category ocio = category(user, "ocio");
+
+        service.rename(user, ocio.getId(), "Ócio");
+
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user).orElseThrow().getDisplayName()).isEqualTo("Ócio");
+    }
+
+    @Test
+    void renameOntoAnotherCategorysNameIsRefusedSuggestingAMerge() {
+        Category ocio = category(user, "Ocio");
+        category(user, "Restaurantes");
+
+        CategoryRejectedException rejected = rejection(() -> service.rename(user, ocio.getId(), "restaurantes"));
+
+        assertThat(rejected.getMessageKey()).isEqualTo("categories.rename.conflict");
+        assertThat(rejected.getArgument()).isEqualTo("Restaurantes");
+        flush();
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user).orElseThrow().getDisplayName()).isEqualTo("Ocio");
+    }
+
+    @Test
+    void renamingAnotherUsersCategoryIsNotFound() {
+        Category theirs = category(other, "Ajeno");
+
+        assertThatThrownBy(() -> service.rename(user, theirs.getId(), "Mio")).isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> service.rename(user, 999_999L, "Mio")).isInstanceOf(NoSuchElementException.class);
+    }
+
+    // ---- merge ----------------------------------------------------------------------------
+
+    @Test
+    void mergeMovesEveryTransactionToTheTargetAndDeletesTheSource() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        expense(user, bares, "10.00");
+        expense(user, bares, "12.00");
+        expense(user, restaurantes, "30.00");
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(categories.findByIdAndUserId(bares.getId(), user)).isEmpty();
+        assertThat(Owners.transactionsOf(transactions, user))
+                .allSatisfy(tx -> assertThat(tx.getCategory().getId()).isEqualTo(restaurantes.getId()))
+                .hasSize(3);
+    }
+
+    @Test
+    void mergeMovesTheSourceBudgetWhenOnlyTheSourceHasOne() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        CategoryBudget sourceBudget = budget(user, bares, "EUR", "80.00");
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        CategoryBudget moved = budgets.findByIdAndUserId(sourceBudget.getId(), user).orElseThrow();
+        assertThat(moved.getCategory().getId()).isEqualTo(restaurantes.getId());
+        assertThat(moved.getMonthlyLimit()).isEqualByComparingTo("80.00");
+    }
+
+    @Test
+    void mergeKeepsTheTargetBudgetAndDropsTheSourceBudgetWhenBothHaveOne_perCurrency() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        CategoryBudget sourceUsd = budget(user, bares, "USD", "40.00");
+        CategoryBudget targetEur = budget(user, restaurantes, "EUR", "200.00");
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        List<CategoryBudget> left = budgets.findAllOrdered(user);
+        assertThat(left).extracting(CategoryBudget::getCurrency, b -> b.getMonthlyLimit().toPlainString(),
+                        b -> b.getCategory().getId())
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("EUR", "200.00", restaurantes.getId()),
+                        org.assertj.core.groups.Tuple.tuple("USD", "40.00", restaurantes.getId()));
+        assertThat(left).extracting(CategoryBudget::getId).containsExactlyInAnyOrder(targetEur.getId(), sourceUsd.getId());
+    }
+
+    @Test
+    void mergeIntoItselfIsRefused() {
+        Category ocio = category(user, "Ocio");
+
+        assertThat(rejection(() -> service.merge(user, ocio.getId(), ocio.getId())).getMessageKey())
+                .isEqualTo("categories.merge.same");
+        assertThat(rejection(() -> service.merge(user, ocio.getId(), null)).getMessageKey())
+                .isEqualTo("categories.merge.targetRequired");
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user)).isPresent();
+    }
+
+    @Test
+    void mergeWithAnotherUsersCategoryOnEitherSideIsNotFound_andChangesNothing() {
+        Category mine = category(user, "Ocio");
+        expense(user, mine, "10.00");
+        Category theirs = category(other, "Ajeno");
+        expense(other, theirs, "20.00");
+        List<Map<String, Object>> mineBefore = rowsOf(user);
+        List<Map<String, Object>> theirsBefore = rowsOf(other);
+
+        assertThatThrownBy(() -> service.merge(user, mine.getId(), theirs.getId()))
+                .isInstanceOf(NoSuchElementException.class);
+        assertThatThrownBy(() -> service.merge(user, theirs.getId(), mine.getId()))
+                .isInstanceOf(NoSuchElementException.class);
+
+        assertThat(rowsOf(user)).isEqualTo(mineBefore);
+        assertThat(rowsOf(other)).isEqualTo(theirsBefore);
+    }
+
+    // ---- delete ---------------------------------------------------------------------------
+
+    @Test
+    void deleteRemovesAnUnusedCategoryTogetherWithItsBudgets() {
+        Category ropa = category(user, "Ropa");
+        budget(user, ropa, "EUR", "50.00");
+        budget(user, ropa, "USD", "20.00");
+
+        service.delete(user, ropa.getId());
+        flush();
+
+        assertThat(categories.findByIdAndUserId(ropa.getId(), user)).isEmpty();
+        assertThat(budgets.findAllOrdered(user)).isEmpty();
+    }
+
+    @Test
+    void deleteIsRefusedWhileTheCategoryHasTransactions_suggestingAMerge() {
+        Category ocio = category(user, "Ocio");
+        expense(user, ocio, "10.00");
+        List<Map<String, Object>> before = rowsOf(user);
+
+        CategoryRejectedException rejected = rejection(() -> service.delete(user, ocio.getId()));
+
+        assertThat(rejected.getMessageKey()).isEqualTo("categories.delete.inUse");
+        assertThat(rowsOf(user)).isEqualTo(before);
+    }
+
+    @Test
+    void deletingAnotherUsersCategoryIsNotFound() {
+        Category theirs = category(other, "Ajeno");
+
+        assertThatThrownBy(() -> service.delete(user, theirs.getId())).isInstanceOf(NoSuchElementException.class);
+        flush();
+        assertThat(categories.findByIdAndUserId(theirs.getId(), other)).isPresent();
+    }
+}

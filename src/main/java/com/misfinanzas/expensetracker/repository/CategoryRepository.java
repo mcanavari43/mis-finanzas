@@ -29,6 +29,15 @@ public interface CategoryRepository extends Repository<Category, Long> {
 
     List<Category> findByUserIdOrderByDisplayNameAsc(Long userId);
 
+    /**
+     * Deletes the user's category; returns 0 when the id is unknown or belongs to someone else. Pending changes
+     * (moved transactions and budgets) are flushed first so the composite foreign keys see them.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true)
+    @Query("DELETE FROM Category c WHERE c.id = :id AND c.userId = :userId")
+    int deleteByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
     @Transactional
     @Modifying
     @Query("DELETE FROM Category c WHERE c.userId = :userId")

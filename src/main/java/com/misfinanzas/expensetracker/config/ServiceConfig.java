@@ -18,6 +18,7 @@ import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
+import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
@@ -57,6 +58,16 @@ public class ServiceConfig {
     @Bean
     public CategoryNormalizer categoryNormalizer(CategoryRepository categoryRepository) {
         return new CategoryNormalizer(categoryRepository);
+    }
+
+    /** The Categories page: create, rename, merge and delete. */
+    @Bean
+    public CategoryService categoryService(CategoryRepository categoryRepository, CategoryNormalizer categoryNormalizer,
+                                           TransactionRepository transactionRepository,
+                                           CategoryBudgetRepository budgetRepository,
+                                           PlatformTransactionManager transactionManager) {
+        return new CategoryService(categoryRepository, categoryNormalizer, transactionRepository, budgetRepository,
+                transactionManager);
     }
 
     @Bean

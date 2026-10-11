@@ -75,6 +75,16 @@ class SettingsControllerTest {
     }
 
     @Test
+    void settingsLinkToTheCategoriesPage() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
+                        org.hamcrest.Matchers.containsString("href=\"/categories\"")));
+    }
+
+    @Test
     void thePasswordFormLetsPasswordManagersSaveWhileTheAiKeyFormStaysOptedOut() throws Exception {
         when(aiSettings.find(1L)).thenReturn(Optional.empty());
 

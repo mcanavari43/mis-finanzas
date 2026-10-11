@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{categories.heading}">Categories</h1>
+    <p class="muted" th:text="#{categories.intro}">Rename, merge or delete your categories.</p>
+
+    <!-- Flashed messages always carry one argument (possibly empty), so they go through MessageFormat. -->
+    <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}(${noticeArg})}">Saved.</p>
+    <p class="notice notice-error" role="alert" th:if="${error != null}" th:text="#{${error}(${errorArg})}">
+        Refused.</p>
+
+    <form class="card form" th:action="@{/categories}" method="post">
+        <h2 class="card-title" th:text="#{categories.add}">Add a category</h2>
+        <div class="field">
+            <label class="field-label" for="new-category-name" th:text="#{categories.name}">Name</label>
+            <div class="inline-field">
+                <input id="new-category-name" class="input" type="text" name="name" maxlength="255" required
+                       autocomplete="off"/>
+                <button class="button button-primary" type="submit" th:text="#{categories.create}">Add</button>
+            </div>
+        </div>
+    </form>
+
+    <section class="card empty-state" th:if="${rows.isEmpty()}">
+        <p th:text="#{categories.empty}">You have no categories yet.</p>
+    </section>
+
+    <ul class="category-list" th:unless="${rows.isEmpty()}">
+        <li class="card category-item" th:each="row : ${rows}" th:with="c=${row.category()}">
+            <div class="category-main">
+                <span class="category-name" th:text="${c.displayName}">Ocio</span>
+                <span class="category-meta muted"
+                      th:text="#{categories.transactionCount(${row.transactionCount()})}">4 transactions</span>
+                <span class="pill" th:if="${row.hasBudget()}" th:text="#{categories.hasBudget}">Has a budget</span>
+            </div>
+            <details class="category-actions">
+                <summary th:text="#{categories.edit}">Edit</summary>
+                <form class="category-action" th:action="@{/categories/{id}/rename(id=${c.id})}" method="post">
+                    <label class="field-label" th:for="'rename-' + ${c.id}" th:text="#{categories.rename}">Rename</label>
+                    <div class="inline-field">
+                        <input class="input" type="text" name="name" maxlength="255" required autocomplete="off"
+                               th:id="'rename-' + ${c.id}" th:value="${c.displayName}"/>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{categories.rename.submit}">Rename</button>
+                    </div>
+                </form>
+                <form class="category-action" th:if="${rows.size() > 1}"
+                      th:action="@{/categories/{id}/merge(id=${c.id})}" method="post"
+                      th:attr="data-confirm=#{categories.merge.confirm(${c.displayName})}">
+                    <label class="field-label" th:for="'merge-' + ${c.id}" th:text="#{categories.merge}">
+                        Merge into</label>
+                    <div class="inline-field">
+                        <select class="input" name="targetId" required th:id="'merge-' + ${c.id}">
+                            <option th:each="other : ${rows}" th:unless="${other.category().id == c.id}"
+                                    th:value="${other.category().id}"
+                                    th:text="${other.category().displayName}">Restaurantes</option>
+                        </select>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{categories.merge.submit}">Merge</button>
+                    </div>
+                    <span class="muted" th:text="#{categories.merge.hint}">Its transactions move over.</span>
+                </form>
+                <form class="category-action" th:if="${row.transactionCount() == 0}"
+                      th:action="@{/categories/{id}/delete(id=${c.id})}" method="post"
+                      th:attr="data-confirm=#{categories.delete.confirm(${c.displayName})}">
+                    <button class="button button-danger-ghost button-small" type="submit"
+                            th:text="#{categories.delete}">Delete</button>
+                </form>
+                <p class="muted category-action" th:unless="${row.transactionCount() == 0}"
+                   th:text="#{categories.delete.mergeFirst}">To delete it, merge it into another category first.</p>
+            </details>
+        </li>
+    </ul>
+
+    <p class="page-links">
+        <a th:href="@{/budgets}" th:text="#{budgets.heading}">Budgets</a>
+        <a th:href="@{/settings}" th:text="#{settings.heading}">Settings</a>
+    </p>
+</main>
+</body>
+</html>
