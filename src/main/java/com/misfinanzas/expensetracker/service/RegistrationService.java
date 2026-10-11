@@ -36,24 +36,33 @@ public class RegistrationService {
     private final PasswordPolicy policy;
     private final TransactionTemplate transaction;
     private final Clock clock;
+    private final CategoryNormalizer categories;
 
     public RegistrationService(AccountTokenService tokens, UserRepository users, PasswordEncoder encoder,
-                               PasswordPolicy policy, PlatformTransactionManager transactionManager, Clock clock) {
+                               PasswordPolicy policy, PlatformTransactionManager transactionManager, Clock clock,
+                               CategoryNormalizer categories) {
         this.tokens = tokens;
         this.users = users;
         this.encoder = encoder;
         this.policy = policy;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
+        this.categories = categories;
+    }
+
+    /** Registers a USER account for the invitation, with the default categories of the default language. */
+    public void register(String rawToken, String email, String password) {
+        register(rawToken, email, password, DefaultCategories.DEFAULT_LOCALE);
     }
 
     /**
-     * Registers a USER account for the invitation.
+     * Registers a USER account for the invitation. In the same transaction the account gets the default
+     * categories of {@code locale} (the language the visitor is using), so a failed registration seeds nothing.
      *
      * @throws RegistrationRejectedException when the email or password is unacceptable, the email is taken, or the
      *                                       invitation is unknown, used, revoked or expired
      */
-    public void register(String rawToken, String email, String password) {
+    public void register(String rawToken, String email, String password, Locale locale) {
         String normalized = normalize(email);
         if (!validEmail(normalized)) {
             throw new RegistrationRejectedException("email", "register.email.invalid");
@@ -73,7 +82,8 @@ public class RegistrationService {
                 if (!tokens.redeem(rawToken, TokenPurpose.INVITATION)) {
                     throw new RegistrationRejectedException("token", "register.token.invalid");
                 }
-                users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
+                User user = users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
+                categories.seedDefaults(user.getId(), locale);
             });
         } catch (DataIntegrityViolationException e) {
             // uk_users_email: the transaction has rolled back, so the invitation was not consumed.

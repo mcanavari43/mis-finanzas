@@ -78,7 +78,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -227,6 +227,62 @@ class PortableSchemaPostgresIT {
                 + " user_id) VALUES (?, 'EUR', 20, ?)", category, userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("uk_category_budgets_user_category_currency");
+    }
+
+    // ---------- V9 category colour slots on a real PostgreSQL ----------
+
+    @Test
+    void categoryColorSlotIsASmallintThatDefaultsToOne() {
+        long category = categoryOf(userId, "colour-default");
+
+        assertThat(jdbc.queryForObject("""
+                SELECT data_type FROM information_schema.columns
+                WHERE table_name = 'categories' AND column_name = 'color_slot'
+                """, String.class)).isEqualTo("smallint");
+        assertThat(jdbc.queryForObject("SELECT color_slot FROM categories WHERE id = ?", Integer.class, category))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void categoryColorSlotAboveTwelveIsRejected() {
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO categories (display_name, normalized_key, user_id,"
+                + " color_slot) VALUES ('High', 'high', ?, 13)", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_categories_color_slot");
+    }
+
+    @Test
+    void categoryColorSlotBelowOneIsRejected() {
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO categories (display_name, normalized_key, user_id,"
+                + " color_slot) VALUES ('Low', 'low', ?, 0)", userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_categories_color_slot");
+    }
+
+    /** The V9 backfill statement itself, run again on PostgreSQL: per user, id order, cycling 1..12. */
+    @Test
+    void theV9BackfillCyclesPerUserInIdOrder() throws Exception {
+        long other = Owners.create(userRepository, "colour-other@example.com");
+        for (int i = 1; i <= 13; i++) {
+            categoryOf(userId, "colour-a" + i);
+            if (i == 2) {
+                categoryOf(other, "colour-b" + i);
+            }
+        }
+        String migration = new String(getClass().getResourceAsStream(
+                "/db/migration/V9__category_color_slot.sql").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        String backfill = java.util.Arrays.stream(migration.split(";"))
+                .map(String::strip)
+                .map(statement -> statement.replaceAll("(?m)^--.*$", "").strip())
+                .filter(statement -> statement.startsWith("UPDATE categories"))
+                .findFirst().orElseThrow();
+
+        jdbc.update(backfill);
+
+        assertThat(jdbc.queryForList("SELECT color_slot FROM categories WHERE user_id = ? ORDER BY id", Integer.class,
+                userId)).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1);
+        assertThat(jdbc.queryForList("SELECT color_slot FROM categories WHERE user_id = ? ORDER BY id", Integer.class,
+                other)).containsExactly(1);
     }
 
     @Test

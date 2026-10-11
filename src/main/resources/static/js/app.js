@@ -110,18 +110,60 @@
         }
     });
 
-    // Doughnut chart for the dashboard category breakdown. Colors come from
-    // the CSS custom properties so the chart follows light/dark mode.
+    // Category choice on the expense form: the "new category" name field only
+    // shows (and is only submitted) while "+ New category" is selected. Without
+    // this script both controls stay visible and a typed name wins.
+    function isNewCategoryChosen(select) {
+        var option = select.options[select.selectedIndex];
+        return !!option && option.hasAttribute('data-new-category');
+    }
+
+    function syncNewCategoryField(select, focus) {
+        var field = select.form && select.form.querySelector('[data-new-category-field]');
+        var input = field && field.querySelector('input');
+        if (!field || !input) {
+            return;
+        }
+        var chosen = isNewCategoryChosen(select);
+        field.hidden = !chosen;
+        input.disabled = !chosen;
+        if (chosen && focus) {
+            input.focus();
+        }
+    }
+
+    function initCategorySelects() {
+        var selects = document.querySelectorAll('[data-category-select]');
+        for (var i = 0; i < selects.length; i++) {
+            syncNewCategoryField(selects[i], false);
+        }
+    }
+
+    document.addEventListener('change', function (event) {
+        var select = event.target;
+        if (select.matches && select.matches('[data-category-select]')) {
+            syncNewCategoryField(select, true);
+        }
+    });
+
+    // Doughnut chart for the dashboard category breakdown. Each slice uses its
+    // category's own colour slot (--cat-1 .. --cat-12 in app.css), read from the
+    // CSS custom properties so the chart follows light/dark mode.
+    var CATEGORY_SLOTS = 12;
+
     function cssVar(name) {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     }
 
-    function chartPalette() {
-        var colors = [];
-        for (var i = 1; i <= 8; i++) {
-            colors.push(cssVar('--chart-' + i));
-        }
-        return colors;
+    function sliceColors(data) {
+        return data.map(function (entry) {
+            var slot = parseInt(entry.colorSlot, 10);
+            // The "Others" slice (and anything without a valid slot) is neutral.
+            if (entry.other || !(slot >= 1 && slot <= CATEGORY_SLOTS)) {
+                return cssVar('--cat-other');
+            }
+            return cssVar('--cat-' + slot);
+        });
     }
 
     function initCategoryChart() {
@@ -136,14 +178,13 @@
         if (!canvas || !window.Chart || !Array.isArray(data) || data.length === 0) {
             return;
         }
-        var palette = chartPalette();
         var chart = new window.Chart(canvas, {
             type: 'doughnut',
             data: {
                 labels: data.map(function (entry) { return entry.categoryName; }),
                 datasets: [{
                     data: data.map(function (entry) { return entry.percentage; }),
-                    backgroundColor: data.map(function (_, i) { return palette[i % palette.length]; }),
+                    backgroundColor: sliceColors(data),
                     borderColor: cssVar('--surface'),
                     borderWidth: 3,
                     hoverOffset: 6
@@ -168,9 +209,8 @@
 
         var scheme = window.matchMedia('(prefers-color-scheme: dark)');
         var onSchemeChange = function () {
-            var colors = chartPalette();
             var dataset = chart.data.datasets[0];
-            dataset.backgroundColor = data.map(function (_, i) { return colors[i % colors.length]; });
+            dataset.backgroundColor = sliceColors(data);
             dataset.borderColor = cssVar('--surface');
             chart.update();
         };
@@ -253,4 +293,5 @@
 
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
+    document.addEventListener('DOMContentLoaded', initCategorySelects);
 })();

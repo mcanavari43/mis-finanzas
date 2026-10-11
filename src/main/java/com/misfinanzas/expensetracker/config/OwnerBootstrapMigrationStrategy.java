@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * migrate to V4, create the owner, check the data can be owned, then migrate
  * fully. A database already at V5 or later (or a fresh one, which has no rows
  * to adopt) just migrates and then bootstraps into an empty users table.
+ * Either way, a newly created admin gets the default categories once the schema is complete.
  */
 public class OwnerBootstrapMigrationStrategy implements FlywayMigrationStrategy {
 
@@ -40,6 +41,7 @@ public class OwnerBootstrapMigrationStrategy implements FlywayMigrationStrategy 
             flyway.migrate();
             bootstrap.createInitialUsersIfEmpty(jdbc);
         }
+        bootstrap.seedDefaultCategoriesForNewAdmin(jdbc);
     }
 
     /** No history yet (fresh or legacy database) or still at V4 or below. */

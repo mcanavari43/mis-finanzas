@@ -82,6 +82,7 @@ class RegistrationFlowIntegrationTest {
     @AfterEach
     void cleanUp() {
         jdbc.update("DELETE FROM account_token");
+        jdbc.update("DELETE FROM categories"); // new accounts get default categories
         jdbc.update("DELETE FROM users");
     }
 

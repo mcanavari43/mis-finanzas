@@ -81,7 +81,7 @@ public class ReceiptController {
             bytes = photo.getBytes();
         } catch (IOException e) {
             log.warn("Could not read uploaded photo, falling back to manual entry", e);
-            return renderUnreadableFallback(model);
+            return renderUnreadableFallback(userId, model);
         }
         // The declared type is client-controlled: only a body whose magic bytes
         // agree with it reaches the provider, and the sniffed type is what is sent.
@@ -92,9 +92,10 @@ public class ReceiptController {
 
         ExtractionResult result = receiptExtractor.extract(userId, bytes, mediaType.get());
 
-        model.addAttribute("form", toForm(result));
+        model.addAttribute("form", toForm(userId, result));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", !result.readable());
+        addCategories(model, userId);
         return "confirm";
     }
 
@@ -112,11 +113,17 @@ public class ReceiptController {
         model.addAttribute("aiKeyMissing", !receiptExtractor.hasKey(userId));
     }
 
-    private String renderUnreadableFallback(Model model) {
-        model.addAttribute("form", toForm(ExtractionResult.unreadable()));
+    private String renderUnreadableFallback(long userId, Model model) {
+        model.addAttribute("form", toForm(userId, ExtractionResult.unreadable()));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", true);
+        addCategories(model, userId);
         return "confirm";
+    }
+
+    /** The user's categories, for the category select of {@code confirm.html}. */
+    private void addCategories(Model model, long userId) {
+        model.addAttribute("categories", transactionService.categories(userId));
     }
 
     @PostMapping("/confirm")
@@ -126,6 +133,7 @@ public class ReceiptController {
         if (bindingResult.hasErrors()) {
             log.warn("Rejected receipt confirmation due to validation errors: {}", bindingResult.getFieldErrors());
             model.addAttribute("formAction", "/confirm");
+            addCategories(model, userId);
             return "confirm";
         }
         transactionService.save(userId, TransactionType.EXPENSE, toCommand(form));
@@ -135,10 +143,14 @@ public class ReceiptController {
 
     private TransactionCommand toCommand(TransactionForm form) {
         return new TransactionCommand(form.getAmount(), form.getCurrency(), form.getDate(), form.getConcept(),
-                form.getCategory());
+                form.getCategoryId(), form.getNewCategory());
     }
 
-    private TransactionForm toForm(ExtractionResult result) {
+    /**
+     * The confirm form for an extraction. The suggested category preselects the user's matching category
+     * (by normalized name); a suggestion the user has no category for prefills the new-category field.
+     */
+    private TransactionForm toForm(long userId, ExtractionResult result) {
         TransactionForm form = new TransactionForm();
         form.setType(TransactionType.EXPENSE);
         if (result.readable()) {
@@ -146,7 +158,9 @@ public class ReceiptController {
             form.setCurrency(result.currency());
             form.setDate(result.date());
             form.setConcept(result.merchant());
-            form.setCategory(result.category());
+            transactionService.existingCategory(userId, result.category()).ifPresentOrElse(
+                    category -> form.setCategoryId(category.getId()),
+                    () -> form.setNewCategory(result.category()));
         }
         return form;
     }

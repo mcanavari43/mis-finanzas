@@ -63,7 +63,10 @@ class IdorIT {
     private static final String B_AMOUNT = "987654.32";
     private static final LocalDate DATE = LocalDate.of(2026, 6, 10);
 
-    /** One attempt by A against one of B's resources. {@code path} may use {@code {tx}}, {@code {budget}}, {@code {cat}}. */
+    /**
+     * One attempt by A against one of B's resources. {@code path} and params may use {@code {tx}}, {@code {budget}},
+     * {@code {cat}}, {@code {cat2}} (B's second category) and {@code {own}} (A's own category).
+     */
     record Probe(String name, HttpMethod method, String routePattern, String path, Map<String, String> params) {
 
         @Override
@@ -86,7 +89,7 @@ class IdorIT {
     }
 
     private static final String[] TX_FORM = {"type", "EXPENSE", "amount", "1.00", "currency", "EUR",
-            "date", "2026-06-10", "concept", "hijacked", "category", "Hijack"};
+            "date", "2026-06-10", "concept", "hijacked", "newCategory", "Hijack"};
 
     /** Every {id} route, attacked by id. The guard test keeps this table complete. */
     static final List<Probe> PROBES = List.of(
@@ -99,12 +102,28 @@ class IdorIT {
             probe("change the limit of B's budget", HttpMethod.POST,
                     "/budgets/{id}", "/budgets/{budget}", "monthlyLimit", "1.00"),
             probe("unlink (delete) B's budget", HttpMethod.POST,
-                    "/budgets/{id}/delete", "/budgets/{budget}/delete"));
+                    "/budgets/{id}/delete", "/budgets/{budget}/delete"),
+            probe("rename B's category", HttpMethod.POST,
+                    "/categories/{id}/rename", "/categories/{cat}/rename", "name", "Renamed by A"),
+            probe("merge B's category into another of B's", HttpMethod.POST,
+                    "/categories/{id}/merge", "/categories/{cat}/merge", "targetId", "{cat2}"),
+            probe("delete B's category", HttpMethod.POST,
+                    "/categories/{id}/delete", "/categories/{cat}/delete"),
+            probe("recolour B's category", HttpMethod.POST,
+                    "/categories/{id}/color", "/categories/{cat}/color", "slot", "7"));
 
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(
             probe("link a budget to B's category by id", HttpMethod.POST,
-                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"));
+                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"),
+            probe("file a new expense under B's category by id", HttpMethod.POST,
+                    "/transactions", "/transactions", "type", "EXPENSE", "amount", "1.00", "currency", "EUR",
+                    "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),
+            probe("confirm a receipt under B's category by id", HttpMethod.POST,
+                    "/confirm", "/confirm", "amount", "1.00", "currency", "EUR",
+                    "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),
+            probe("merge A's own category into B's category", HttpMethod.POST,
+                    "/categories/{own}/merge", "/categories/{own}/merge", "targetId", "{cat}"));
 
     /** Routes with a path variable that is not a resource id (a language code), so nothing to attack by id. */
     static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}");
@@ -150,6 +169,8 @@ class IdorIT {
     private long bTransaction;
     private long bBudget;
     private long bCategory;
+    private long bSecondCategory;
+    private long aCategoryId;
 
     @BeforeEach
     void createTwoUsersWithData() {
@@ -157,6 +178,7 @@ class IdorIT {
         userB = Owners.create(userRepository, "victim-b@example.com");
 
         Category aCategory = categoryRepository.save(new Category(userA, "Transporte", "transporte"));
+        aCategoryId = aCategory.getId();
         transactionRepository.save(new Transaction(userA, TransactionType.EXPENSE, new BigDecimal("12.00"), "EUR",
                 DATE, "A-own-concept", aCategory));
 
@@ -165,7 +187,9 @@ class IdorIT {
                 new BigDecimal(B_AMOUNT), "EUR", DATE, B_CONCEPT, category));
         CategoryBudget budget = budgetRepository.save(new CategoryBudget(userB, category, "EUR",
                 new BigDecimal("500.00")));
+        Category second = categoryRepository.save(new Category(userB, "B-second-category", "b-second-category"));
         entityManager.flush();
+        bSecondCategory = second.getId();
         bCategory = category.getId();
         bTransaction = transaction.getId();
         bBudget = budget.getId();
@@ -189,7 +213,7 @@ class IdorIT {
     void aForeignIdLooksLikeAnIdThatDoesNotExist(Probe probe) throws Exception {
         String foreign = mockMvc.perform(request(probe).with(csrf()).with(user(TestUsers.principal(userA))))
                 .andReturn().getResponse().getContentAsString();
-        String missing = mockMvc.perform(request(probe, 999_999L, 999_999L, 999_999L).with(csrf())
+        String missing = mockMvc.perform(request(probe, 999_999L, 999_999L, 999_999L, 999_999L).with(csrf())
                         .with(user(TestUsers.principal(userA))))
                 .andExpect(status().isNotFound())
                 .andReturn().getResponse().getContentAsString();
@@ -225,7 +249,7 @@ class IdorIT {
 
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(userA)))
                         .param("type", "EXPENSE").param("amount", "3.00").param("currency", "EUR")
-                        .param("date", "2026-06-11").param("concept", "A-purchase").param("category", B_CATEGORY))
+                        .param("date", "2026-06-11").param("concept", "A-purchase").param("newCategory", B_CATEGORY))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(rowsOf(userB)).as("B's rows").isEqualTo(bBefore);
@@ -244,7 +268,7 @@ class IdorIT {
 
         mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(userA)))
                         .param("type", "EXPENSE").param("amount", "4.00").param("currency", "EUR")
-                        .param("date", "2026-06-12").param("concept", "A-receipt").param("category", B_CATEGORY))
+                        .param("date", "2026-06-12").param("concept", "A-receipt").param("newCategory", B_CATEGORY))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(rowsOf(userB)).as("B's rows").isEqualTo(bBefore);
@@ -268,7 +292,7 @@ class IdorIT {
     }
 
     static Stream<String> readPages() {
-        return Stream.of("/transactions", "/dashboard", "/insights", "/budgets", "/transactions/new");
+        return Stream.of("/transactions", "/dashboard", "/insights", "/budgets", "/transactions/new", "/categories");
     }
 
     @Test
@@ -335,14 +359,21 @@ class IdorIT {
     }
 
     private MockHttpServletRequestBuilder request(Probe probe) {
-        return request(probe, bTransaction, bBudget, bCategory);
+        return request(probe, bTransaction, bBudget, bCategory, bSecondCategory);
     }
 
-    private MockHttpServletRequestBuilder request(Probe probe, long tx, long budget, long cat) {
-        String path = probe.path().replace("{tx}", String.valueOf(tx)).replace("{budget}", String.valueOf(budget));
+    private MockHttpServletRequestBuilder request(Probe probe, long tx, long budget, long cat, long cat2) {
+        String path = fill(probe.path(), tx, budget, cat, cat2);
         MockHttpServletRequestBuilder builder = probe.method() == HttpMethod.GET ? get(path) : post(path);
-        probe.params().forEach((key, value) -> builder.param(key, value.replace("{cat}", String.valueOf(cat))));
+        probe.params().forEach((key, value) -> builder.param(key, fill(value, tx, budget, cat, cat2)));
         return builder;
+    }
+
+    /** {@code {own}} is always A's own category: only B's side is replaced by a missing id. */
+    private String fill(String template, long tx, long budget, long cat, long cat2) {
+        return template.replace("{tx}", String.valueOf(tx)).replace("{budget}", String.valueOf(budget))
+                .replace("{cat2}", String.valueOf(cat2)).replace("{cat}", String.valueOf(cat))
+                .replace("{own}", String.valueOf(aCategoryId));
     }
 
     /** All rows of the three financial tables, whoever owns them. */

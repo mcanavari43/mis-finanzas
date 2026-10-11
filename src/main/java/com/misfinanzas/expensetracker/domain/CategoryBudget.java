@@ -64,6 +64,11 @@ public class CategoryBudget {
         return category;
     }
 
+    /** Moves the budget to another category of the same user (used when merging categories). */
+    public void setCategory(Category category) {
+        this.category = category;
+    }
+
     public String getCurrency() {
         return currency;
     }

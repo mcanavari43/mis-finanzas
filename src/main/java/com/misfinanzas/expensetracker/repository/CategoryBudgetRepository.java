@@ -41,6 +41,9 @@ public interface CategoryBudgetRepository extends Repository<CategoryBudget, Lon
 
     Optional<CategoryBudget> findByUserIdAndCategoryIdAndCurrency(Long userId, Long categoryId, String currency);
 
+    /** The user's budgets of one category, one per currency. */
+    List<CategoryBudget> findByUserIdAndCategoryId(Long userId, Long categoryId);
+
     @Transactional
     @Modifying
     @Query("DELETE FROM CategoryBudget b WHERE b.userId = :userId")

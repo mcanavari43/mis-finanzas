@@ -76,6 +76,7 @@ class AdminAccountLifecycleIT {
         jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM persistent_logins");
+        jdbc.update("DELETE FROM categories"); // accounts registered here get default categories
         jdbc.update("DELETE FROM users");
         users.save(new User(ADMIN, passwordEncoder.encode(PASSWORD), UserRole.ADMIN, Instant.now()));
         users.save(new User(ANA, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));

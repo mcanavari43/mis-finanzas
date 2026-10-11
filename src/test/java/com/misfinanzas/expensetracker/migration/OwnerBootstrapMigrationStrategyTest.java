@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.migration;
 
 import com.misfinanzas.expensetracker.config.OwnerBootstrapMigrationStrategy;
 import com.misfinanzas.expensetracker.config.UserBootstrap;
+import com.misfinanzas.expensetracker.service.DefaultCategories;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -85,6 +87,54 @@ class OwnerBootstrapMigrationStrategyTest {
                 .containsEntry("enabled", true);
         assertThat(encoder.matches(PASSWORD, (String) users.get(0).get("password_hash"))).isTrue();
         assertThat(db.jdbc().queryForObject("SELECT COUNT(*) FROM transactions", Integer.class)).isZero(); // migrated too
+    }
+
+    private static List<String> categoryNames(Db db, String email) {
+        return db.jdbc().queryForList("SELECT c.display_name FROM categories c JOIN users u ON u.id = c.user_id"
+                + " WHERE u.email = ? ORDER BY c.id", String.class, email);
+    }
+
+    @Test
+    void theFirstAdminGetsTheSpanishDefaultCategories() {
+        Db db = freshDatabase();
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(categoryNames(db, "owner@example.com"))
+                .isEqualTo(DefaultCategories.namesFor(Locale.forLanguageTag("es")));
+        assertThat(db.jdbc().queryForList("SELECT normalized_key FROM categories ORDER BY id", String.class))
+                .contains("vivienda", "educacion", "otros");
+        assertThat(db.jdbc().queryForList("SELECT color_slot FROM categories ORDER BY id", Integer.class))
+                .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+    }
+
+    @Test
+    void aRestartDoesNotSeedTheAdminAgain() {
+        Db db = freshDatabase();
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        db.jdbc().update("DELETE FROM categories WHERE normalized_key = 'ocio'");
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(categoryNames(db, "owner@example.com")).hasSize(11).doesNotContain("Ocio");
+    }
+
+    @Test
+    void anAdminAdoptingLegacyDataKeepsOnlyThoseCategories() {
+        Db db = databaseAtV4WithData();
+
+        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+
+        assertThat(categoryNames(db, "owner@example.com")).containsExactly("Food", "Fun");
+    }
+
+    @Test
+    void theDemoUserGetsNoDefaultCategories() {
+        Db db = freshDatabase();
+
+        strategy("", "", true).migrate(db.flyway());
+
+        assertThat(count(db, "categories")).isZero();
     }
 
     @Test
@@ -295,11 +345,12 @@ class OwnerBootstrapMigrationStrategyTest {
         Db db = freshDatabase();
         strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
         db.jdbc().update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES ('Food', 'food', 1)");
+        int categories = count(db, "categories"); // the admin's defaults plus Food
 
         strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1);
-        assertThat(count(db, "categories")).isEqualTo(1);
+        assertThat(count(db, "categories")).isEqualTo(categories);
     }
 
     @Test

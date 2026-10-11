@@ -57,6 +57,31 @@ class CategoryNormalizerTest {
     }
 
     @Test
+    void resolve_givesANewCategoryTheUsersLeastUsedColourSlot() {
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
+        when(categoryRepository.countColorSlots(USER)).thenReturn(java.util.List.of(
+                slotUsage(1, 2), slotUsage(2, 1), slotUsage(3, 1)));
+        when(categoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        assertThat(normalizer.resolve(USER, "Farmacia").getColorSlot()).isEqualTo(4);
+    }
+
+    private static CategoryRepository.SlotUsage slotUsage(int slot, long count) {
+        return new CategoryRepository.SlotUsage() {
+            @Override
+            public Integer getSlot() {
+                return slot;
+            }
+
+            @Override
+            public Long getCount() {
+                return count;
+            }
+        };
+    }
+
+    @Test
     void normalize_preservesNTildeAsDistinctLetter_doesNotCollapseIntoPlainN() {
         assertThat(CategoryNormalizer.normalize("Baño")).isNotEqualTo(CategoryNormalizer.normalize("Bano"));
     }
@@ -118,5 +143,31 @@ class CategoryNormalizerTest {
         CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
 
         assertThat(normalizer.names(OTHER)).containsExactly("Ocio", "Zapatos");
+    }
+
+    @Test
+    void find_returnsTheUsersCategory_andTreatsAForeignOrUnknownIdAsNotFound() {
+        Category mine = new Category(USER, "Ocio", "ocio");
+        when(categoryRepository.findByIdAndUserId(3L, USER)).thenReturn(Optional.of(mine));
+        when(categoryRepository.findByIdAndUserId(4L, USER)).thenReturn(Optional.empty()); // OTHER's, or missing
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        assertThat(normalizer.find(USER, 3L)).isSameAs(mine);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> normalizer.find(USER, 4L))
+                .isInstanceOf(java.util.NoSuchElementException.class);
+    }
+
+    @Test
+    void existing_findsACategoryByNormalizedName_withoutCreatingOne() {
+        Category mine = new Category(USER, "Supermercado", "supermercado");
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "supermercado")).thenReturn(Optional.of(mine));
+        when(categoryRepository.findByUserIdAndNormalizedKey(USER, "farmacia")).thenReturn(Optional.empty());
+        CategoryNormalizer normalizer = new CategoryNormalizer(categoryRepository);
+
+        assertThat(normalizer.existing(USER, " SÚPERMERCADO")).contains(mine);
+        assertThat(normalizer.existing(USER, "Farmacia")).isEmpty();
+        assertThat(normalizer.existing(USER, "  ")).isEmpty();
+        assertThat(normalizer.existing(USER, null)).isEmpty();
+        verify(categoryRepository, never()).save(any());
     }
 }

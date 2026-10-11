@@ -7,6 +7,8 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * A free-form expense category, suggested by the receipt extraction
@@ -20,6 +22,9 @@ import jakarta.persistence.UniqueConstraint;
  *
  * <p>Categories belong to one user and are unique per user: two users may
  * both have "Supermercado".
+ *
+ * <p>{@code colorSlot} (1-12) is the category's own colour, an index into the
+ * palette of app.css; it survives renames and merges into this category.
  */
 @Entity
 @Table(name = "categories", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "normalized_key"}))
@@ -38,14 +43,24 @@ public class Category {
     @Column(name = "normalized_key", nullable = false)
     private String normalizedKey;
 
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    @Column(name = "color_slot", nullable = false)
+    private int colorSlot = 1;
+
     protected Category() {
         // JPA
     }
 
+    /** A category with the first colour slot; the application picks a slot with the four-argument form. */
     public Category(Long userId, String displayName, String normalizedKey) {
+        this(userId, displayName, normalizedKey, 1);
+    }
+
+    public Category(Long userId, String displayName, String normalizedKey, int colorSlot) {
         this.userId = userId;
         this.displayName = displayName;
         this.normalizedKey = normalizedKey;
+        this.colorSlot = colorSlot;
     }
 
     public Long getId() {
@@ -70,5 +85,13 @@ public class Category {
 
     public void setNormalizedKey(String normalizedKey) {
         this.normalizedKey = normalizedKey;
+    }
+
+    public int getColorSlot() {
+        return colorSlot;
+    }
+
+    public void setColorSlot(int colorSlot) {
+        this.colorSlot = colorSlot;
     }
 }

@@ -44,6 +44,28 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
 
     long countByUserId(Long userId);
 
+    long countByUserIdAndCategoryId(Long userId, Long categoryId);
+
+    /** Number of transactions per category of the user (categories without any are absent). */
+    @Query("""
+            SELECT t.category.id AS categoryId, COUNT(t) AS count
+            FROM Transaction t
+            WHERE t.userId = :userId AND t.category IS NOT NULL
+            GROUP BY t.category.id
+            """)
+    List<CategoryCount> countPerCategory(@Param("userId") Long userId);
+
+    /**
+     * Moves every transaction of the user from one category to another (both the user's, loaded through a
+     * userId-scoped lookup). Returns the number of rows moved.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Transaction t SET t.category = :target WHERE t.userId = :userId AND t.category = :source")
+    int moveToCategory(@Param("userId") Long userId,
+                       @Param("source") com.misfinanzas.expensetracker.domain.Category source,
+                       @Param("target") com.misfinanzas.expensetracker.domain.Category target);
+
     /**
      * Ledger rows within a date range (inclusive), newest first; same-day
      * rows ordered by id so the most recently entered one comes first.
@@ -94,13 +116,14 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
     @Query("""
             SELECT t.category.id AS categoryId,
                    t.category.displayName AS categoryName,
+                   t.category.colorSlot AS colorSlot,
                    COALESCE(SUM(t.amount), 0) AS total
             FROM Transaction t
             WHERE t.userId = :userId
               AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
-            GROUP BY t.category.id, t.category.displayName
+            GROUP BY t.category.id, t.category.displayName, t.category.colorSlot
             """)
     List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("userId") Long userId,
                                                       @Param("currency") String currency,
@@ -224,10 +247,18 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
         Long getCount();
     }
 
+    interface CategoryCount {
+        Long getCategoryId();
+
+        Long getCount();
+    }
+
     interface CategoryTotal {
         Long getCategoryId();
 
         String getCategoryName();
+
+        Integer getColorSlot();
 
         BigDecimal getTotal();
     }

@@ -67,6 +67,7 @@ class RegistrationServiceTest {
     @AfterEach
     void cleanUp() {
         jdbc.update("DELETE FROM account_token");
+        jdbc.update("DELETE FROM categories");
         jdbc.update("DELETE FROM users");
     }
 
@@ -111,6 +112,36 @@ class RegistrationServiceTest {
         assertThat(created.getPasswordHash()).doesNotContain(PASSWORD);
         assertThat(redeemable(raw)).isFalse();
         assertThat(tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getUsedAt()).isNotNull();
+    }
+
+    private List<String> categoryNamesOf(String email) {
+        return jdbc.queryForList("SELECT c.display_name FROM categories c JOIN users u ON u.id = c.user_id"
+                + " WHERE u.email = ? ORDER BY c.id", String.class, email);
+    }
+
+    @Test
+    void aNewAccountGetsTheDefaultCategoriesInTheLanguageOfTheRequest() {
+        registration.register(issue(), "ana@example.com", PASSWORD, java.util.Locale.forLanguageTag("es-ES"));
+        registration.register(issue(), "bea@example.com", PASSWORD, java.util.Locale.ITALIAN);
+
+        assertThat(categoryNamesOf("ana@example.com"))
+                .isEqualTo(DefaultCategories.namesFor(java.util.Locale.forLanguageTag("es")));
+        assertThat(categoryNamesOf("bea@example.com")).isEqualTo(DefaultCategories.namesFor(java.util.Locale.ITALIAN));
+        assertThat(categoryNamesOf("admin@example.com")).as("existing accounts are not touched").isEmpty();
+        assertThat(jdbc.queryForList("SELECT c.color_slot FROM categories c JOIN users u ON u.id = c.user_id"
+                + " WHERE u.email = 'bea@example.com' ORDER BY c.id", Integer.class))
+                .as("the twelve defaults get twelve distinct colours")
+                .containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+    }
+
+    @Test
+    void aRejectedRegistrationSeedsNothing() {
+        String raw = issue();
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        rejection(() -> registration.register(raw, "ben@example.com", PASSWORD, java.util.Locale.ITALIAN));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories", Integer.class)).isEqualTo(12);
     }
 
     @Test

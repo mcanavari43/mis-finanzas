@@ -61,12 +61,32 @@
             <span id="concept-error" class="fieldError" th:if="${#fields.hasErrors('concept')}"
                   th:errors="*{concept}">Concept error</span>
         </div>
-        <div class="field" th:classappend="${#fields.hasErrors('category')} ? 'has-error'">
-            <label class="field-label" for="category" th:text="#{confirm.category}">Category</label>
-            <input id="category" class="input" type="text" autocomplete="off" th:field="*{category}"
-                   aria-describedby="category-error"/>
-            <span id="category-error" class="fieldError" th:if="${#fields.hasErrors('category')}"
-                  th:errors="*{category}">Category error</span>
+        <!-- Pick one of the user's categories, or create one. Without JS both controls show (a typed new
+             name wins); app.js hides the new-name field until "+ New category" is chosen. -->
+        <div class="field" th:classappend="${#fields.hasErrors('categoryId')} ? 'has-error'">
+            <label class="field-label" for="categoryId" th:text="#{confirm.category}">Category</label>
+            <select id="categoryId" class="input" name="categoryId" data-category-select
+                    aria-describedby="categoryId-error">
+                <option value="" disabled
+                        th:selected="${form.categoryId == null and !form.hasNewCategory()}"
+                        th:text="#{confirm.category.choose}">Choose a category</option>
+                <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.displayName}"
+                        th:selected="${!form.hasNewCategory() and c.id == form.categoryId}">Ocio</option>
+                <option value="" data-new-category th:selected="${form.hasNewCategory()}"
+                        th:text="#{confirm.category.new}">+ New category</option>
+            </select>
+            <span id="categoryId-error" class="fieldError" th:if="${#fields.hasErrors('categoryId')}"
+                  th:errors="*{categoryId}">Category error</span>
+        </div>
+        <div class="field" data-new-category-field
+             th:classappend="${#fields.hasErrors('newCategory')} ? 'has-error'">
+            <label class="field-label" for="newCategory" th:text="#{confirm.newCategory}">Or a new category</label>
+            <input id="newCategory" class="input" type="text" autocomplete="off" maxlength="255"
+                   name="newCategory" th:value="${form.newCategory}" aria-describedby="newCategory-hint newCategory-error"/>
+            <span id="newCategory-hint" class="muted" th:text="#{confirm.newCategory.hint}">
+                If you type a name, it is used instead of the selected category.</span>
+            <span id="newCategory-error" class="fieldError" th:if="${#fields.hasErrors('newCategory')}"
+                  th:errors="*{newCategory}">Error</span>
         </div>
         <!-- Ledger range to return to after saving (re-validated server side). -->
         <th:block th:if="${returnRange != null}">

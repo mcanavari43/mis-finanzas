@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.time.Duration;
+import java.util.Locale;
 
 /**
  * Invitation-only sign-up. {@code GET /register?token=...} only checks the
@@ -67,7 +68,8 @@ public class RegistrationController {
 
     @PostMapping
     public String register(@ModelAttribute("form") RegistrationForm form, BindingResult bindingResult,
-                           HttpServletRequest request, HttpServletResponse response, Model model) {
+                           HttpServletRequest request, HttpServletResponse response, Locale locale,
+                           Model model) {
         if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
         }
@@ -81,7 +83,7 @@ public class RegistrationController {
             return page(Page.FORM, response, model);
         }
         try {
-            registration.register(form.getToken(), form.getEmail(), password);
+            registration.register(form.getToken(), form.getEmail(), password, locale);
             return "redirect:/login?registered";
         } catch (RegistrationRejectedException e) {
             if ("token".equals(e.getField())) {

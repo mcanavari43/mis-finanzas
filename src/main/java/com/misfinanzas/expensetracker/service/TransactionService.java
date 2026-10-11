@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
 /**
@@ -43,19 +44,20 @@ public class TransactionService {
     }
 
     public Transaction save(long userId, TransactionType type, TransactionCommand command) {
-        Category category = resolveCategory(userId, type, command.categoryName());
+        Category category = resolveCategory(userId, type, command);
         Transaction transaction = new Transaction(userId, type, command.amount(), command.currency(),
                 command.date(), command.concept(), category);
         return transactionRepository.save(transaction);
     }
 
     public Transaction edit(long userId, Long id, TransactionCommand command) {
+        // Looked up first: an id that is not the user's must not create a category on the way to its 404.
         Transaction transaction = find(userId, id);
         transaction.setAmount(command.amount());
         transaction.setCurrency(command.currency());
         transaction.setDate(command.date());
         transaction.setConcept(command.concept());
-        transaction.setCategory(resolveCategory(userId, transaction.getType(), command.categoryName()));
+        transaction.setCategory(resolveCategory(userId, transaction.getType(), command));
         return transactionRepository.save(transaction);
     }
 
@@ -69,6 +71,16 @@ public class TransactionService {
         if (transactionRepository.deleteByIdAndUserId(id, userId) == 0) {
             throw new NoSuchElementException("Transaction not found: " + id);
         }
+    }
+
+    /** The user's categories, alphabetical: the choices of the expense form. */
+    public List<Category> categories(long userId) {
+        return categoryNormalizer.categories(userId);
+    }
+
+    /** The user's category matching {@code name} by normalized key, if any (never creates one). */
+    public Optional<Category> existingCategory(long userId, String name) {
+        return categoryNormalizer.existing(userId, name);
     }
 
     /** The user's category names, for the receipt extraction prompt. */
@@ -183,26 +195,44 @@ public class TransactionService {
 
         List<CategoryBreakdown> breakdown = new ArrayList<>(rowCount);
         for (int i = 0; i < rowCount; i++) {
+            Integer slot = totals.get(i).getColorSlot();
             breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
-                    flooredPercentages[i]));
+                    flooredPercentages[i], slot != null ? slot : 1));
         }
         return breakdown;
     }
 
-    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage) {
+    /**
+     * One category's share; {@code colorSlot} is the category's own colour (see {@link CategoryColors}).
+     * {@code other} marks the "Others" slice of a {@link CategoryChart}, which has no category nor slot.
+     */
+    public record CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot,
+                                    boolean other) {
+
+        public CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot) {
+            this(categoryName, amount, percentage, colorSlot, false);
+        }
     }
 
     /** One currency's figures for the ledger summary strip. */
     public record CurrencySummary(String currency, BigDecimal income, BigDecimal expense, long count) {
     }
 
-    private Category resolveCategory(long userId, TransactionType type, String categoryName) {
+    /**
+     * An expense's category: a new name (resolved through the normalizer, so near-duplicates merge) wins over
+     * a selected id, which must be one of the user's categories (another user's id is a 404, like a missing one).
+     */
+    private Category resolveCategory(long userId, TransactionType type, TransactionCommand command) {
         if (type == TransactionType.INCOME) {
             return null;
         }
-        if (categoryName == null || categoryName.isBlank()) {
+        String newName = command.newCategoryName();
+        if (newName != null && !newName.isBlank()) {
+            return categoryNormalizer.resolve(userId, newName);
+        }
+        if (command.categoryId() == null) {
             throw new IllegalArgumentException("category is required for an expense");
         }
-        return categoryNormalizer.resolve(userId, categoryName);
+        return categoryNormalizer.find(userId, command.categoryId());
     }
 }

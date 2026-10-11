@@ -20,6 +20,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Duration;
 
+import java.util.Locale;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -126,13 +128,23 @@ class RegistrationControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?registered"));
 
-        verify(registration).register(TOKEN, "ana@example.com", PASSWORD);
+        verify(registration).register(TOKEN, "ana@example.com", PASSWORD, Locale.forLanguageTag("es"));
+    }
+
+    @Test
+    void theNewAccountIsCreatedInTheLanguageOfTheRequest() throws Exception {
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD)
+                        .cookie(new jakarta.servlet.http.Cookie("lang", "it")))
+                .andExpect(status().is3xxRedirection());
+
+        verify(registration).register(TOKEN, "ana@example.com", PASSWORD, Locale.forLanguageTag("it"));
     }
 
     @Test
     void aDuplicateEmailIsAFormErrorAndTheFormKeepsTheEmailButNotThePassword() throws Exception {
         doThrow(new RegistrationRejectedException("email", "register.email.taken"))
-                .when(registration).register(TOKEN, "ana@example.com", PASSWORD);
+                .when(registration).register(eq(TOKEN), eq("ana@example.com"), eq(PASSWORD), any(Locale.class));
 
         mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
@@ -148,7 +160,7 @@ class RegistrationControllerTest {
     @Test
     void aPolicyViolationIsAFieldErrorOnThePassword() throws Exception {
         doThrow(new RegistrationRejectedException("password", "register.password.tooShort"))
-                .when(registration).register(eq(TOKEN), anyString(), anyString());
+                .when(registration).register(eq(TOKEN), anyString(), anyString(), any(Locale.class));
 
         mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
                         .param("password", "short-pw-1").param("confirmPassword", "short-pw-1"))
@@ -171,7 +183,7 @@ class RegistrationControllerTest {
     @Test
     void anInvalidTokenOnPostShowsTheInvalidLinkPage() throws Exception {
         doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
-                .when(registration).register(anyString(), anyString(), anyString());
+                .when(registration).register(anyString(), anyString(), anyString(), any(Locale.class));
 
         mockMvc.perform(post("/register").param("token", "used-token").param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
@@ -236,7 +248,7 @@ class RegistrationControllerTest {
     @Test
     void aRejectedRegistrationCountsAsAFailedAttempt() throws Exception {
         doThrow(new RegistrationRejectedException("email", "register.email.taken"))
-                .when(registration).register(anyString(), anyString(), anyString());
+                .when(registration).register(anyString(), anyString(), anyString(), any(Locale.class));
 
         postWith(TOKEN, "ana@example.com", PASSWORD, PASSWORD);
 
@@ -247,7 +259,7 @@ class RegistrationControllerTest {
     @Test
     void aBadTokenOnPostCountsAsAFailedAttempt() throws Exception {
         doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
-                .when(registration).register(anyString(), anyString(), anyString());
+                .when(registration).register(anyString(), anyString(), anyString(), any(Locale.class));
 
         postWith("used", "ana@example.com", PASSWORD, PASSWORD);
 

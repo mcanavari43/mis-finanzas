@@ -4,8 +4,12 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 
 import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.Optional;
 
 /**
  * Resolves a free-form category name suggested at extraction/entry time to
@@ -33,13 +37,49 @@ public class CategoryNormalizer {
      * Resolves {@code suggestedName} to one of the user's categories sharing
      * the same normalized key, silently reusing it with no user prompt. When
      * the user has no such category, persists and returns a new one owned by
-     * them with {@code suggestedName} as its display name. Categories are
+     * them with {@code suggestedName} as its display name and the user's least-used
+     * colour slot (see {@link CategoryColors#leastUsed}). Categories are
      * unique per user: another user's "Supermercado" is never reused.
      */
     public Category resolve(long userId, String suggestedName) {
         String key = normalize(suggestedName);
         return categoryRepository.findByUserIdAndNormalizedKey(userId, key)
-                .orElseGet(() -> categoryRepository.save(new Category(userId, suggestedName.trim(), key)));
+                .orElseGet(() -> categoryRepository.save(
+                        new Category(userId, suggestedName.trim(), key, nextColorSlot(userId))));
+    }
+
+    private int nextColorSlot(long userId) {
+        Map<Integer, Long> usage = new HashMap<>();
+        categoryRepository.countColorSlots(userId)
+                .forEach(row -> usage.put(row.getSlot(), row.getCount()));
+        return CategoryColors.leastUsed(usage);
+    }
+
+    /**
+     * Gives a new account the default categories of its language (see {@link DefaultCategories}).
+     * Goes through {@link #resolve}, so a name the account already has is reused, not duplicated.
+     */
+    public void seedDefaults(long userId, Locale locale) {
+        DefaultCategories.namesFor(locale).forEach(name -> resolve(userId, name));
+    }
+
+    /** One of the user's categories; an unknown id and another user's id are both a {@link NoSuchElementException}. */
+    public Category find(long userId, Long id) {
+        return categoryRepository.findByIdAndUserId(id, userId)
+                .orElseThrow(() -> new NoSuchElementException("Category not found: " + id));
+    }
+
+    /** The user's category sharing {@code name}'s normalized key, if any. Never creates one. */
+    public Optional<Category> existing(long userId, String name) {
+        if (name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+        return categoryRepository.findByUserIdAndNormalizedKey(userId, normalize(name));
+    }
+
+    /** The user's categories, alphabetical. */
+    public List<Category> categories(long userId) {
+        return categoryRepository.findByUserIdOrderByDisplayNameAsc(userId);
     }
 
     /** The user's category display names, alphabetical. */

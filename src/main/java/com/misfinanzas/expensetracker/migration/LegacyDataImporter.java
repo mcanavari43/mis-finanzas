@@ -146,13 +146,16 @@ public final class LegacyDataImporter {
         try (Statement read = from.createStatement();
              ResultSet rows = read.executeQuery("SELECT id, display_name, normalized_key FROM categories ORDER BY id");
              PreparedStatement write = to.prepareStatement(
-                     "INSERT INTO categories (id, user_id, display_name, normalized_key) VALUES (?, ?, ?, ?)")) {
+                     "INSERT INTO categories (id, user_id, display_name, normalized_key, color_slot)"
+                             + " VALUES (?, ?, ?, ?, ?)")) {
             int pending = 0;
             while (rows.next()) {
                 write.setLong(1, rows.getLong("id"));
                 write.setLong(2, ownerId);
                 write.setString(3, rows.getString("display_name"));
                 write.setString(4, rows.getString("normalized_key"));
+                // Colours like the V9 backfill: id order, cycling through the twelve slots.
+                write.setInt(5, pending % 12 + 1);
                 write.addBatch();
                 if (++pending % BATCH == 0) {
                     write.executeBatch();

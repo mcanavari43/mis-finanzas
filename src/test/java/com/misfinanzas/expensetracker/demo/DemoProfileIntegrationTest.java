@@ -245,9 +245,21 @@ class DemoProfileIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/login", "/register", "/admin", "/admin/users", "/settings", "/settings/password",
-            "/reset"})
+            "/reset", "/categories"})
     void theAccountRoutesDoNotExistInTheDemo(String path) throws Exception {
         mockMvc.perform(get(path)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void categoryManagementIsHiddenInTheDemo() throws Exception {
+        for (String path : new String[] {"/categories", "/categories/1/rename", "/categories/1/merge",
+                "/categories/1/delete"}) {
+            mockMvc.perform(post(path).with(csrf()).param("name", "x").param("targetId", "2"))
+                    .andExpect(status().isNotFound());
+        }
+        mockMvc.perform(get("/budgets"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("href=\"/categories\""))));
     }
 
     @ParameterizedTest

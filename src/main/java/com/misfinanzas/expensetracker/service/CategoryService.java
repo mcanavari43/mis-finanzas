@@ -1,0 +1,152 @@
+package com.misfinanzas.expensetracker.service;
+
+import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryBudget;
+import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * The Categories page: the user's categories with their usage, and the changes the user can make to them.
+ * Every method takes the owner's {@code userId}; a category id that is not the user's is a
+ * {@link NoSuchElementException} (404), exactly like a missing one, and is checked before anything is written.
+ * Rule violations the user can fix are a {@link CategoryRejectedException}.
+ */
+public class CategoryService {
+
+    static final int MAX_NAME_LENGTH = 255;
+
+    private final CategoryRepository categories;
+    private final CategoryNormalizer normalizer;
+    private final TransactionRepository transactions;
+    private final CategoryBudgetRepository budgets;
+    private final TransactionTemplate transaction;
+
+    public CategoryService(CategoryRepository categories, CategoryNormalizer normalizer,
+                           TransactionRepository transactions, CategoryBudgetRepository budgets,
+                           PlatformTransactionManager transactionManager) {
+        this.categories = categories;
+        this.normalizer = normalizer;
+        this.transactions = transactions;
+        this.budgets = budgets;
+        this.transaction = new TransactionTemplate(transactionManager);
+    }
+
+    /** One row of the page: a category, how many transactions use it, and whether it has a budget. */
+    public record CategoryOverview(Category category, long transactionCount, boolean hasBudget) {
+    }
+
+    /** The user's categories, alphabetical, with their transaction counts and budget presence. */
+    public List<CategoryOverview> overview(long userId) {
+        Map<Long, Long> counts = transactions.countPerCategory(userId).stream()
+                .collect(Collectors.toMap(TransactionRepository.CategoryCount::getCategoryId,
+                        TransactionRepository.CategoryCount::getCount));
+        Set<Long> budgeted = new HashSet<>();
+        budgets.findAllOrdered(userId).forEach(budget -> budgeted.add(budget.getCategory().getId()));
+        return categories.findByUserIdOrderByDisplayNameAsc(userId).stream()
+                .map(category -> new CategoryOverview(category, counts.getOrDefault(category.getId(), 0L),
+                        budgeted.contains(category.getId())))
+                .toList();
+    }
+
+    /** Creates a category; a name that normalizes to an existing category is refused, naming that category. */
+    public Category create(long userId, String name) {
+        String trimmed = validName(name);
+        normalizer.existing(userId, trimmed).ifPresent(existing -> {
+            throw new CategoryRejectedException("categories.create.duplicate", existing.getDisplayName());
+        });
+        return normalizer.resolve(userId, trimmed);
+    }
+
+    /**
+     * Renames a category (case or accent-only changes included). A name that normalizes to another of the
+     * user's categories is refused: merging is the way to join two categories.
+     */
+    public Category rename(long userId, Long id, String name) {
+        Category category = normalizer.find(userId, id);
+        String trimmed = validName(name);
+        String key = CategoryNormalizer.normalize(trimmed);
+        normalizer.existing(userId, trimmed)
+                .filter(other -> !other.getId().equals(category.getId()))
+                .ifPresent(other -> {
+                    throw new CategoryRejectedException("categories.rename.conflict", other.getDisplayName());
+                });
+        category.setDisplayName(trimmed);
+        category.setNormalizedKey(key);
+        return categories.save(category);
+    }
+
+    /**
+     * Merges {@code sourceId} into {@code targetId}, in one transaction: every transaction moves to the target;
+     * per currency, a budget only the source has moves to the target, and when both have one the target's is
+     * kept and the source's dropped; then the source is deleted. The target keeps its colour. Returns the target.
+     */
+    public Category merge(long userId, Long sourceId, Long targetId) {
+        if (targetId == null) {
+            throw new CategoryRejectedException("categories.merge.targetRequired", null);
+        }
+        Category source = normalizer.find(userId, sourceId);
+        Category target = normalizer.find(userId, targetId);
+        if (source.getId().equals(target.getId())) {
+            throw new CategoryRejectedException("categories.merge.same", source.getDisplayName());
+        }
+        transaction.executeWithoutResult(status -> {
+            Set<String> targetCurrencies = budgets.findByUserIdAndCategoryId(userId, target.getId()).stream()
+                    .map(CategoryBudget::getCurrency)
+                    .collect(Collectors.toSet());
+            for (CategoryBudget budget : budgets.findByUserIdAndCategoryId(userId, source.getId())) {
+                if (targetCurrencies.contains(budget.getCurrency())) {
+                    budgets.delete(budget);
+                } else {
+                    budget.setCategory(target);
+                    budgets.save(budget);
+                }
+            }
+            transactions.moveToCategory(userId, source, target);
+            categories.deleteByIdAndUserId(source.getId(), userId);
+        });
+        return target;
+    }
+
+    /** Gives the category another of the twelve colour slots. */
+    public Category setColor(long userId, Long id, Integer slot) {
+        Category category = normalizer.find(userId, id);
+        if (!CategoryColors.isValid(slot)) {
+            throw new CategoryRejectedException("categories.color.invalid", category.getDisplayName());
+        }
+        category.setColorSlot(slot);
+        return categories.save(category);
+    }
+
+    /** Deletes a category without transactions, with its budgets; one in use is refused (merge it instead). */
+    public void delete(long userId, Long id) {
+        Category category = normalizer.find(userId, id);
+        if (transactions.countByUserIdAndCategoryId(userId, category.getId()) > 0) {
+            throw new CategoryRejectedException("categories.delete.inUse", category.getDisplayName());
+        }
+        transaction.executeWithoutResult(status -> {
+            budgets.findByUserIdAndCategoryId(userId, category.getId()).forEach(budgets::delete);
+            categories.deleteByIdAndUserId(category.getId(), userId);
+        });
+    }
+
+    private static String validName(String name) {
+        if (name == null || name.isBlank()) {
+            throw new CategoryRejectedException("categories.name.required", null);
+        }
+        String trimmed = name.trim();
+        if (trimmed.length() > MAX_NAME_LENGTH) {
+            throw new CategoryRejectedException("categories.name.tooLong", null);
+        }
+        return trimmed;
+    }
+}

@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.math.BigDecimal;
@@ -22,6 +23,10 @@ import java.util.Locale;
  * {@code type}. Category is only required for EXPENSE, which plain Bean
  * Validation cannot express conditionally on another field's value, so the
  * controllers check it manually after these annotations pass.
+ *
+ * <p>The category is either {@code categoryId}, picked from the user's
+ * categories, or {@code newCategory}, the name of a category to create (or to
+ * reuse, when it normalizes to an existing one). A non-blank new name wins.
  *
  * <p>{@code currency} is trimmed and upper-cased on binding, then must be
  * exactly three letters (ISO 4217 shape) so it fits the 3-char column
@@ -49,7 +54,10 @@ public class TransactionForm {
     @NotBlank
     private String concept;
 
-    private String category;
+    private Long categoryId;
+
+    @Size(max = 255)
+    private String newCategory;
 
     public static TransactionForm fromTransaction(Transaction transaction) {
         TransactionForm form = new TransactionForm();
@@ -58,7 +66,7 @@ public class TransactionForm {
         form.setCurrency(transaction.getCurrency());
         form.setDate(transaction.getDate());
         form.setConcept(transaction.getConcept());
-        form.setCategory(transaction.getCategory() != null ? transaction.getCategory().getDisplayName() : null);
+        form.setCategoryId(transaction.getCategory() != null ? transaction.getCategory().getId() : null);
         return form;
     }
 
@@ -102,11 +110,24 @@ public class TransactionForm {
         this.concept = concept;
     }
 
-    public String getCategory() {
-        return category;
+    public Long getCategoryId() {
+        return categoryId;
     }
 
-    public void setCategory(String category) {
-        this.category = category;
+    public void setCategoryId(Long categoryId) {
+        this.categoryId = categoryId;
+    }
+
+    public String getNewCategory() {
+        return newCategory;
+    }
+
+    public void setNewCategory(String newCategory) {
+        this.newCategory = newCategory;
+    }
+
+    /** True when the form names a category to create rather than an existing one. */
+    public boolean hasNewCategory() {
+        return newCategory != null && !newCategory.isBlank();
     }
 }

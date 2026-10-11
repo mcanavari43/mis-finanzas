@@ -69,7 +69,7 @@ class NoApiKeyStartupIntegrationTest {
                         .param("currency", "EUR")
                         .param("date", "2026-06-10")
                         .param("concept", "Bakery")
-                        .param("category", "Food"))
+                        .param("newCategory", "Food"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions?period=2026-06"));
 

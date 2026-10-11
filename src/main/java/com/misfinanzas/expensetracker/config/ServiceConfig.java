@@ -18,6 +18,7 @@ import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
+import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
@@ -59,6 +60,16 @@ public class ServiceConfig {
         return new CategoryNormalizer(categoryRepository);
     }
 
+    /** The Categories page: create, rename, merge and delete. */
+    @Bean
+    public CategoryService categoryService(CategoryRepository categoryRepository, CategoryNormalizer categoryNormalizer,
+                                           TransactionRepository transactionRepository,
+                                           CategoryBudgetRepository budgetRepository,
+                                           PlatformTransactionManager transactionManager) {
+        return new CategoryService(categoryRepository, categoryNormalizer, transactionRepository, budgetRepository,
+                transactionManager);
+    }
+
     @Bean
     public BudgetService budgetService(CategoryBudgetRepository budgetRepository,
                                        CategoryRepository categoryRepository) {
@@ -67,15 +78,16 @@ public class ServiceConfig {
 
     /**
      * {@code insights.discretionary-categories}: category names (matched by
-     * normalized key) that the insights may suggest cutting back on.
-     * Essentials such as Vivienda, Suministros, Supermercado or Salud are
-     * deliberately left out of the default.
+     * normalized key) that the insights may suggest cutting back on: the
+     * discretionary default categories of both languages. Essentials such as
+     * Vivienda, Suministros, Supermercado or Salud are deliberately left out of the default.
      */
     @Bean
     public InsightsService insightsService(TransactionRepository transactionRepository,
                                            CategoryBudgetRepository budgetRepository,
                                            @Value("${insights.discretionary-categories:"
-                                                   + "Restaurantes,Ocio,Ropa,Suscripciones}") String discretionary) {
+                                                   + "Restaurantes,Ocio,Ropa,Suscripciones,"
+                                                   + "Ristoranti,Svago,Abbigliamento,Abbonamenti}") String discretionary) {
         return new InsightsService(transactionRepository, budgetRepository, Arrays.asList(discretionary.split(",")));
     }
 
@@ -123,8 +135,9 @@ public class ServiceConfig {
     @Profile("!demo")
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
-                                                   PlatformTransactionManager transactionManager, Clock clock) {
-        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   CategoryNormalizer categoryNormalizer) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer);
     }
 
     /**

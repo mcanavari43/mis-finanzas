@@ -64,6 +64,38 @@ class MessageBundlesTest {
                 .isEqualTo("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.");
     }
 
+    /** The Categories page always passes one argument, so these go through MessageFormat (apostrophes doubled). */
+    @Test
+    void categoryPageMessagesFormatWithTheirArgumentInEveryLanguage() {
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+
+        for (String tag : new String[] {"es", "it"}) {
+            Locale locale = Locale.forLanguageTag(tag);
+            for (String key : new String[] {"categories.created", "categories.renamed", "categories.merged",
+                    "categories.create.duplicate", "categories.rename.conflict", "categories.merge.same",
+                    "categories.delete.inUse", "categories.merge.confirm", "categories.delete.confirm"}) {
+                assertThat(messages.getMessage(key, new Object[] {"Ocio"}, locale)).as(tag + " " + key)
+                        .contains("«Ocio»").doesNotContain("{0}");
+            }
+            for (String key : new String[] {"categories.deleted", "categories.merge.targetRequired",
+                    "categories.name.required", "categories.name.tooLong"}) {
+                assertThat(messages.getMessage(key, new Object[] {null}, locale)).as(tag + " " + key)
+                        .doesNotContain("{").doesNotContain("''");
+            }
+        }
+        assertThat(messages.getMessage("categories.delete.inUse", new Object[] {"Ocio"}, Locale.ITALIAN))
+                .contains("un'altra categoria");
+        assertThat(messages.getMessage("categories.transactionCount", new Object[] {0}, Locale.forLanguageTag("es")))
+                .isEqualTo("Sin movimientos");
+        assertThat(messages.getMessage("categories.transactionCount", new Object[] {1}, Locale.forLanguageTag("es")))
+                .isEqualTo("1 movimiento");
+        assertThat(messages.getMessage("categories.transactionCount", new Object[] {12}, Locale.ITALIAN))
+                .isEqualTo("12 movimenti");
+    }
+
     private static Properties load(String bundle) throws IOException {
         Properties properties = new Properties();
         try (InputStream in = MessageBundlesTest.class.getResourceAsStream("/" + bundle)) {

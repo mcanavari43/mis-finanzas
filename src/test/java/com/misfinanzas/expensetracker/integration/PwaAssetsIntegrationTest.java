@@ -52,7 +52,7 @@ class PwaAssetsIntegrationTest {
     @Test
     void everyPage_hasExactlyOneHeadAndOneMainNavigation() throws Exception {
         for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
-                "/transactions/new"}) {
+                "/transactions/new", "/categories"}) {
             String html = mockMvc.perform(get(path).with(user(TestUsers.principal(1)))).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             org.assertj.core.api.Assertions.assertThat(html.split("<head>", -1)).as(path).hasSize(2);
@@ -63,7 +63,7 @@ class PwaAssetsIntegrationTest {
     @Test
     void everyPage_worksUnderASelfOnlyCsp_withoutInlineScriptsOrStyles() throws Exception {
         for (String path : new String[] {"/dashboard", "/transactions", "/upload", "/insights", "/budgets",
-                "/transactions/new"}) {
+                "/transactions/new", "/categories"}) {
             String html = mockMvc.perform(get(path).with(user(TestUsers.principal(1)))).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             org.assertj.core.api.Assertions.assertThat(html).as(path)
