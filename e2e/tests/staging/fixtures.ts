@@ -60,13 +60,14 @@ export async function signIn(page: Page, { email, password }: Credentials): Prom
   await expect(page).toHaveURL(/\/dashboard/);
 }
 
-/** Adds an expense of 1.23 with a free-text category and waits for it in the ledger. */
+/** Adds an expense of 1.23 with a new category typed on demand and waits for it in the ledger. */
 export async function addExpense(page: Page, concept: string): Promise<Locator> {
   await page.goto('/transactions/new?type=EXPENSE');
   await page.getByLabel('Importe').fill('1.23');
   await page.getByLabel('Fecha').fill(todayInMadrid());
   await page.getByLabel('Concepto/comercio').fill(concept);
-  await page.getByLabel('Categoría').fill('E2E');
+  await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
+  await page.getByLabel('O crea una categoría nueva').fill('E2E');
   await page.getByRole('button', { name: 'Guardar' }).click();
 
   await expect(page).toHaveURL(/\/transactions(\?|$)/);

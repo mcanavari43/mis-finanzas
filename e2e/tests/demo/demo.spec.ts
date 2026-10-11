@@ -36,8 +36,9 @@ test.describe('demo', () => {
     await page.getByLabel('Importe').fill('1.23');
     await page.getByLabel('Fecha').fill(today);
     await page.getByLabel('Concepto/comercio').fill(concept);
-    // Category is required for an expense; a free-text category is created on demand.
-    await page.getByLabel('Categoría').fill('E2E');
+    // Category is required for an expense; picking "+ Nueva categoría…" creates one on demand.
+    await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
+    await page.getByLabel('O crea una categoría nueva').fill('E2E');
     await page.getByRole('button', { name: 'Guardar' }).click();
 
     await expect(page).toHaveURL(/\/transactions(\?|$)/);
