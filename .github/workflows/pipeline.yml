@@ -453,12 +453,13 @@ jobs:
           BROWSER: ${{ matrix.browser }}
         run: npx playwright install --with-deps "$BROWSER"
 
-      - name: Wait for staging (health UP and / -> /login)
+      # `/` is the public landing page, so readiness is checked on a protected page instead.
+      - name: Wait for staging (health UP and /dashboard -> /login)
         run: |
           set -uo pipefail
           deadline=$((SECONDS + 180))
           until curl -fsS --max-time 5 "$E2E_BASE_URL/actuator/health" | grep -q '"status":"UP"' &&
-                [ "$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url}' "$E2E_BASE_URL/")" = "$E2E_BASE_URL/login" ]; do
+                [ "$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url}' "$E2E_BASE_URL/dashboard")" = "$E2E_BASE_URL/login" ]; do
             if ((SECONDS >= deadline)); then
               echo "::error::$E2E_BASE_URL is not ready after 3 minutes"
               exit 1
