@@ -88,7 +88,7 @@ test.describe('staging: signed in as the E2E admin', () => {
 
     // 1. The admin creates an invitation; the link is shown once.
     await page.goto('/admin/invitations');
-    await page.getByLabel('Nota (opcional)').fill(`E2E ${tag}`);
+    await page.getByLabel('Nota privada (opcional)').fill(`E2E ${tag}`);
     await page.getByRole('button', { name: 'Crear invitación' }).click();
     const link = await page.getByLabel('Enlace', { exact: true }).inputValue();
     expect(link).toMatch(/\/register\?token=/);
