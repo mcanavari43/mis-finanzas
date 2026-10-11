@@ -67,15 +67,16 @@ public class ServiceConfig {
 
     /**
      * {@code insights.discretionary-categories}: category names (matched by
-     * normalized key) that the insights may suggest cutting back on.
-     * Essentials such as Vivienda, Suministros, Supermercado or Salud are
-     * deliberately left out of the default.
+     * normalized key) that the insights may suggest cutting back on: the
+     * discretionary default categories of both languages. Essentials such as
+     * Vivienda, Suministros, Supermercado or Salud are deliberately left out of the default.
      */
     @Bean
     public InsightsService insightsService(TransactionRepository transactionRepository,
                                            CategoryBudgetRepository budgetRepository,
                                            @Value("${insights.discretionary-categories:"
-                                                   + "Restaurantes,Ocio,Ropa,Suscripciones}") String discretionary) {
+                                                   + "Restaurantes,Ocio,Ropa,Suscripciones,"
+                                                   + "Ristoranti,Svago,Abbigliamento,Abbonamenti}") String discretionary) {
         return new InsightsService(transactionRepository, budgetRepository, Arrays.asList(discretionary.split(",")));
     }
 
@@ -123,8 +124,9 @@ public class ServiceConfig {
     @Profile("!demo")
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
-                                                   PlatformTransactionManager transactionManager, Clock clock) {
-        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock);
+                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   CategoryNormalizer categoryNormalizer) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer);
     }
 
     /**

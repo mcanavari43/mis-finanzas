@@ -42,6 +42,14 @@ public class CategoryNormalizer {
                 .orElseGet(() -> categoryRepository.save(new Category(userId, suggestedName.trim(), key)));
     }
 
+    /**
+     * Gives a new account the default categories of its language (see {@link DefaultCategories}).
+     * Goes through {@link #resolve}, so a name the account already has is reused, not duplicated.
+     */
+    public void seedDefaults(long userId, Locale locale) {
+        DefaultCategories.namesFor(locale).forEach(name -> resolve(userId, name));
+    }
+
     /** The user's category display names, alphabetical. */
     public List<String> names(long userId) {
         return categoryRepository.findByUserIdOrderByDisplayNameAsc(userId).stream()
