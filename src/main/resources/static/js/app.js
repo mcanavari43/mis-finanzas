@@ -291,6 +291,29 @@
         }
     });
 
+    // The "+" menu of the tab bar is a plain <details> and works without this. Escape and a tap
+    // elsewhere close it, and so does coming back to the page from the back-forward cache.
+    function closeAddMenus(except) {
+        document.querySelectorAll('details.tab-menu[open]').forEach(function (menu) {
+            if (menu !== except) {
+                menu.open = false;
+            }
+        });
+    }
+    document.addEventListener('click', function (event) {
+        closeAddMenus(event.target.closest ? event.target.closest('details.tab-menu') : null);
+    });
+    document.addEventListener('keydown', function (event) {
+        var menu = event.key === 'Escape' && document.querySelector('details.tab-menu[open]');
+        if (menu) {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        }
+    });
+    window.addEventListener('pageshow', function () {
+        closeAddMenus(null);
+    });
+
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
     document.addEventListener('DOMContentLoaded', initCategorySelects);
