@@ -67,7 +67,7 @@ public class TransactionController {
             return "confirm";
         }
         transactionService.save(userId, form.getType(), toCommand(form));
-        log.info("Transaction saved: type={} concept={}", form.getType(), LogSanitizer.clean(form.getConcept()));
+        log.info("Transaction saved: type={}", form.getType());
         return "redirect:" + LedgerRange.ofMonth(YearMonth.from(form.getDate())).toUri();
     }
 
