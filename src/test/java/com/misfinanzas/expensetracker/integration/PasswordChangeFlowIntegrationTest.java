@@ -88,6 +88,8 @@ class PasswordChangeFlowIntegrationTest {
     void cleanUp() {
         jdbc.update("DELETE FROM persistent_logins");
         jdbc.update("DELETE FROM account_token");
+        // Signing in gives an account without categories the default ones, so they go before their owners.
+        jdbc.update("DELETE FROM categories");
         jdbc.update("DELETE FROM users");
     }
 

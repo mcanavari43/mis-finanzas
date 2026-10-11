@@ -75,6 +75,10 @@ class SecurityIT {
         }
         rateLimiter.clear(LoginThrottleFilter.ipKey(LOOPBACK));
         jdbc.update("DELETE FROM persistent_logins");
+        // Signing in gives an account without categories the default ones, so they go before their owners.
+        jdbc.update("DELETE FROM category_budgets");
+        jdbc.update("DELETE FROM transactions");
+        jdbc.update("DELETE FROM categories");
         users.deleteAll();
         users.save(new User(EMAIL, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
         users.save(new User(DISABLED_EMAIL, passwordEncoder.encode(PASSWORD), UserRole.USER, Instant.now()));
@@ -140,8 +144,15 @@ class SecurityIT {
     /** Opens /login, then submits the form; returns the login reply and the cookie jar to reuse. */
     private LoginResult login(String email, String password, boolean rememberMe)
             throws IOException, InterruptedException {
-        Reply page = get("/login", Map.of());
-        Map<String, String> jar = new LinkedHashMap<>(page.cookies());
+        return login(email, password, rememberMe, Map.of());
+    }
+
+    /** As {@link #login(String, String, boolean)}, sending {@code extraCookies} (e.g. the language) too. */
+    private LoginResult login(String email, String password, boolean rememberMe, Map<String, String> extraCookies)
+            throws IOException, InterruptedException {
+        Reply page = get("/login", extraCookies);
+        Map<String, String> jar = new LinkedHashMap<>(extraCookies);
+        jar.putAll(page.cookies());
         Map<String, String> form = new LinkedHashMap<>();
         form.put("email", email);
         form.put("password", password);
@@ -531,5 +542,44 @@ class SecurityIT {
 
         assertThat(get("/dashboard", ana.jar()).status()).isEqualTo(302);
         assertThat(get("/dashboard", ben.jar()).status()).isEqualTo(200);
+    }
+
+    // ---- default categories on sign-in ------------------------------------------------------
+
+    private List<String> categoryNamesOf(String email) {
+        return jdbc.queryForList("SELECT c.display_name FROM categories c JOIN users u ON u.id = c.user_id"
+                + " WHERE u.email = ? ORDER BY c.display_name", String.class, email);
+    }
+
+    @Test
+    void signingInGivesAnAccountWithoutCategoriesTheDefaultsInTheBrowsersLanguage() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, false, Map.of("lang", "it"));
+
+        assertThat(login.reply().location()).endsWith("/dashboard");
+        assertThat(categoryNamesOf(EMAIL)).hasSize(12).contains("Spesa", "Altro").doesNotContain("Supermercado");
+    }
+
+    @Test
+    void signingInLeavesAnAccountThatHasCategoriesAlone() throws Exception {
+        long userId = users.findByEmail(EMAIL).orElseThrow().getId();
+        jdbc.update("INSERT INTO categories (user_id, display_name, normalized_key, color_slot) VALUES (?, ?, ?, ?)",
+                userId, "Mascotas", "mascotas", 3);
+
+        login(EMAIL, PASSWORD, false);
+
+        assertThat(categoryNamesOf(EMAIL)).containsExactly("Mascotas");
+    }
+
+    @Test
+    void comingBackWithTheRememberMeCookieAlsoSeedsAnAccountWithoutCategories() throws Exception {
+        LoginResult login = login(EMAIL, PASSWORD, true);
+        jdbc.update("DELETE FROM categories");
+        Map<String, String> cookies = new LinkedHashMap<>(rememberMeOnly(login));
+        cookies.put("lang", "it");
+
+        Reply reply = get("/dashboard", cookies);
+
+        assertThat(reply.status()).isEqualTo(200);
+        assertThat(categoryNamesOf(EMAIL)).hasSize(12).contains("Spesa");
     }
 }
