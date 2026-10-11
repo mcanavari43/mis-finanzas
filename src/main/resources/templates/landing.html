@@ -39,25 +39,57 @@
 </header>
 
 <main id="main" class="page landing-page">
-    <section class="landing-hero" aria-labelledby="landing-title">
-        <img class="landing-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="72" height="72"/>
-        <h1 id="landing-title" class="landing-title">
-            <span th:text="#{app.title}">Mis Finanzas</span>
-            <span class="badge-beta" th:text="#{landing.beta}">Beta</span>
-        </h1>
-        <p class="landing-tagline" th:text="#{landing.tagline}">Track expenses and income.</p>
-        <p class="notice notice-warning landing-beta-notice" role="note" th:text="#{landing.betaNotice}">
-            Free invite-only beta. It may change or close.</p>
-        <div class="landing-actions">
-            <a class="button button-primary" href="#tour" th:text="#{landing.tourLink}">See how it works</a>
-            <a class="button button-secondary" href="#contact" th:unless="${#strings.isEmpty(telegramUrl)}"
-               th:text="#{landing.wantToUse}">I want to use it</a>
-            <p class="landing-signin">
-                <span th:text="#{landing.haveAccount}">I already have an account</span>
-                <span aria-hidden="true">&rarr;</span>
-                <a th:href="@{/login}" th:text="#{landing.signIn}">Sign in</a>
-            </p>
+    <section class="landing-hero" aria-labelledby="landing-title"
+             th:with="hasContact=${not #strings.isEmpty(telegramUrl)}">
+        <div class="landing-hero-copy">
+            <h1 id="landing-title" class="landing-title">
+                <span th:text="#{app.title}">Mis Finanzas</span>
+                <span class="badge-beta" th:text="#{landing.beta}" th:title="#{landing.betaNotice}">Beta</span>
+            </h1>
+            <p class="landing-tagline" th:text="#{landing.tagline}">Track expenses and income.</p>
+            <div class="landing-actions">
+                <a class="button button-primary" href="#contact" th:if="${hasContact}"
+                   th:text="#{landing.wantToUse}">I want to use it</a>
+                <a class="button" href="#tour" th:classappend="${hasContact} ? 'button-outline' : 'button-primary'"
+                   th:text="#{landing.tourLink}">See how it works</a>
+            </div>
+            <p class="landing-beta-note" th:text="#{landing.betaNotice}">
+                Free invite-only beta. It may change or close.</p>
         </div>
+        <figure class="landing-hero-shot">
+            <picture>
+                <source th:srcset="@{/landing/dashboard-dark.webp}" media="(prefers-color-scheme: dark)"
+                        type="image/webp"/>
+                <img th:src="@{/landing/dashboard-light.webp}" th:alt="#{landing.step.dashboard.alt}"
+                     width="390" height="844" decoding="async" fetchpriority="high"/>
+            </picture>
+        </figure>
+    </section>
+
+    <section class="landing-benefits" aria-labelledby="benefits-title">
+        <h2 id="benefits-title" class="visually-hidden" th:text="#{landing.benefits.title}">What you can do</h2>
+        <ul class="benefit-grid">
+            <li class="benefit">
+                <svg class="benefit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M8 9h8M8 12h8M8 15h5"/></svg>
+                <h3 class="benefit-title" th:text="#{landing.benefit.scan.title}">Scan receipts</h3>
+                <p class="benefit-text" th:text="#{landing.benefit.scan.text}">With your own AI key.</p>
+            </li>
+            <li class="benefit">
+                <svg class="benefit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 3.05A9 9 0 1 0 20.95 13H11z"/><path d="M14 3.5A9 9 0 0 1 20.5 10H14z"/></svg>
+                <h3 class="benefit-title" th:text="#{landing.benefit.budgets.title}">Budgets</h3>
+                <p class="benefit-text" th:text="#{landing.benefit.budgets.text}">Per category.</p>
+            </li>
+            <li class="benefit">
+                <svg class="benefit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
+                <h3 class="benefit-title" th:text="#{landing.benefit.privacy.title}">Private data</h3>
+                <p class="benefit-text" th:text="#{landing.benefit.privacy.text}">Each account sees only its own.</p>
+            </li>
+            <li class="benefit">
+                <svg class="benefit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 7v7M9 11l3 3 3-3M10.5 18.5h3"/></svg>
+                <h3 class="benefit-title" th:text="#{landing.benefit.install.title}">On your phone</h3>
+                <p class="benefit-text" th:text="#{landing.benefit.install.text}">No app store.</p>
+            </li>
+        </ul>
     </section>
 
     <section id="tour" class="landing-tour" aria-labelledby="tour-title">
@@ -74,7 +106,8 @@
                     </picture>
                 </figure>
                 <figure class="tour-shot tour-shot-install" th:if="${step == 'install'}">
-                    <img th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="120" height="120"/>
+                    <img th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="96" height="96"
+                         loading="lazy" decoding="async"/>
                     <figcaption class="tour-shot-name" th:text="#{app.title}">Mis Finanzas</figcaption>
                 </figure>
                 <div class="tour-body">
@@ -84,12 +117,6 @@
                     </p>
                     <h3 class="tour-title" th:text="#{landing.step.__${step}__.title}">Step</h3>
                     <p class="tour-text" th:text="#{landing.step.__${step}__.text}">Text</p>
-                    <nav class="tour-nav" th:aria-label="#{landing.tour.nav}">
-                        <a class="button button-ghost button-small" th:unless="${it.first}"
-                           th:href="|#step-${it.count - 1}|" th:text="#{landing.tour.previous}">Previous</a>
-                        <a class="button button-secondary button-small" th:unless="${it.last}"
-                           th:href="|#step-${it.count + 1}|" th:text="#{landing.tour.next}">Next</a>
-                    </nav>
                 </div>
             </li>
         </ol>
@@ -98,8 +125,8 @@
     <section id="contact" class="card landing-contact" th:unless="${#strings.isEmpty(telegramUrl)}"
              aria-labelledby="contact-title">
         <h2 id="contact-title" class="landing-section-title" th:text="#{landing.contact.title}">Want to try it?</h2>
-        <p th:text="#{landing.contact.text}">Access is by invitation only.</p>
-        <a class="button button-primary" th:href="${telegramUrl}" rel="noopener noreferrer">
+        <p class="landing-contact-text" th:text="#{landing.contact.text}">Access is by invitation only.</p>
+        <a class="button button-primary landing-contact-button" th:href="${telegramUrl}" rel="noopener noreferrer">
             <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 3.6 2.9 10.7c-1.3.5-1.3 1.2-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5Zm-3.6 3.6-8.6 7.8-.3 3.6-1.5-4.8 10-6.3c.5-.3.8 0 .4.3Z"/></svg>
             <span th:text="#{landing.contact.telegram}">Message me on Telegram</span>
         </a>

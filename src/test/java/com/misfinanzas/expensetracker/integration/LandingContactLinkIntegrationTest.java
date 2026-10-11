@@ -39,6 +39,8 @@ class LandingContactLinkIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(html).containsPattern("<a[^>]*href=\"#contact\"[^>]*>Quiero usarla</a>")
+                .containsPattern("<a class=\"button button-primary\" href=\"#contact\"")
+                .containsPattern("<a[^>]*class=\"button button-outline\"[^>]*href=\"#tour\"")
                 .containsPattern("<section[^>]*id=\"contact\"");
     }
 
