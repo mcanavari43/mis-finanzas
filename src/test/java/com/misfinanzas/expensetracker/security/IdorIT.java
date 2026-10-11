@@ -64,7 +64,7 @@ class IdorIT {
     private static final LocalDate DATE = LocalDate.of(2026, 6, 10);
 
     /**
-     * One attempt by A against one of B's resources. {@code path} and params may use {@code {tx}}, {@code {budget}},
+     * One attempt by A against one of B's resources. {@code path} and params (names and values) may use {@code {tx}}, {@code {budget}},
      * {@code {cat}}, {@code {cat2}} (B's second category) and {@code {own}} (A's own category).
      */
     record Probe(String name, HttpMethod method, String routePattern, String path, Map<String, String> params) {
@@ -99,10 +99,6 @@ class IdorIT {
                     "/transactions/{id}", "/transactions/{tx}", TX_FORM),
             probe("delete B's transaction", HttpMethod.POST,
                     "/transactions/{id}/delete", "/transactions/{tx}/delete"),
-            probe("change the limit of B's budget", HttpMethod.POST,
-                    "/budgets/{id}", "/budgets/{budget}", "monthlyLimit", "1.00"),
-            probe("unlink (delete) B's budget", HttpMethod.POST,
-                    "/budgets/{id}/delete", "/budgets/{budget}/delete"),
             probe("rename B's category", HttpMethod.POST,
                     "/categories/{id}/rename", "/categories/{cat}/rename", "name", "Renamed by A"),
             probe("merge B's category into another of B's", HttpMethod.POST,
@@ -114,8 +110,6 @@ class IdorIT {
 
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(
-            probe("link a budget to B's category by id", HttpMethod.POST,
-                    "/budgets", "/budgets", "categoryId", "{cat}", "currency", "EUR", "monthlyLimit", "5.00"),
             probe("file a new expense under B's category by id", HttpMethod.POST,
                     "/transactions", "/transactions", "type", "EXPENSE", "amount", "1.00", "currency", "EUR",
                     "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),
@@ -123,7 +117,10 @@ class IdorIT {
                     "/confirm", "/confirm", "amount", "1.00", "currency", "EUR",
                     "date", "2026-06-10", "concept", "hijacked", "categoryId", "{cat}"),
             probe("merge A's own category into B's category", HttpMethod.POST,
-                    "/categories/{own}/merge", "/categories/{own}/merge", "targetId", "{cat}"));
+                    "/categories/{own}/merge", "/categories/{own}/merge", "targetId", "{cat}"),
+            probe("set a budget on B's category from the Customize form", HttpMethod.POST,
+                    "/customize/budgets", "/customize/budgets", "currency", "EUR", "limits[{own}]", "5.00",
+                    "limits[{cat}]", "5.00"));
 
     /** Routes with a path variable that is not a resource id (a language code), so nothing to attack by id. */
     static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}");
@@ -292,7 +289,7 @@ class IdorIT {
     }
 
     static Stream<String> readPages() {
-        return Stream.of("/transactions", "/dashboard", "/insights", "/budgets", "/transactions/new", "/categories");
+        return Stream.of("/transactions", "/dashboard", "/insights", "/customize", "/transactions/new");
     }
 
     @Test
@@ -365,7 +362,8 @@ class IdorIT {
     private MockHttpServletRequestBuilder request(Probe probe, long tx, long budget, long cat, long cat2) {
         String path = fill(probe.path(), tx, budget, cat, cat2);
         MockHttpServletRequestBuilder builder = probe.method() == HttpMethod.GET ? get(path) : post(path);
-        probe.params().forEach((key, value) -> builder.param(key, fill(value, tx, budget, cat, cat2)));
+        probe.params().forEach((key, value) -> builder.param(fill(key, tx, budget, cat, cat2),
+                fill(value, tx, budget, cat, cat2)));
         return builder;
     }
 

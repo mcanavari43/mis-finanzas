@@ -4,11 +4,15 @@ import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Monthly category budgets: one limit per (user, category, currency). Saving an
@@ -50,6 +54,30 @@ public class BudgetService {
                 })
                 .orElseGet(() -> new CategoryBudget(userId, category, currency, limit));
         return budgetRepository.save(budget);
+    }
+
+    /**
+     * Sets the monthly limit of each given category in one currency, as the Customize page submits them: a
+     * {@code null} limit means no budget (an existing one is removed), any other limit is saved like
+     * {@link #save}. Every id is checked to be the user's before anything is written, so a foreign or missing
+     * id changes nothing. Categories not in the map keep their budgets.
+     */
+    @Transactional
+    public void saveMonthlyLimits(long userId, String currency, Map<Long, BigDecimal> limits) {
+        Set<Long> owned = categoryRepository.findByUserIdOrderByDisplayNameAsc(userId).stream()
+                .map(Category::getId)
+                .collect(Collectors.toSet());
+        limits.keySet().stream().filter(id -> !owned.contains(id)).findFirst().ifPresent(id -> {
+            throw new NoSuchElementException("Category not found: " + id);
+        });
+        limits.forEach((categoryId, limit) -> {
+            if (limit == null) {
+                budgetRepository.findByUserIdAndCategoryIdAndCurrency(userId, categoryId, currency)
+                        .ifPresent(budgetRepository::delete);
+            } else {
+                save(userId, categoryId, currency, limit);
+            }
+        });
     }
 
     public CategoryBudget updateLimit(long userId, Long id, BigDecimal monthlyLimit) {

@@ -1,78 +1,19 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.security.CurrentUserId;
-import com.misfinanzas.expensetracker.service.BudgetService;
-import jakarta.validation.Valid;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-
-import java.math.BigDecimal;
 
 /**
- * Lists monthly category budgets and lets the user add one (or change the
- * limit of an existing category/currency pair), edit a limit, or remove a
- * budget. Plain POST forms; CSRF tokens are rendered by th:action.
+ * The old Budgets page. Budgets are edited on the Customize page now ({@link CustomizeController}); this keeps
+ * old links and bookmarks working.
  */
 @Controller
 @RequestMapping("/budgets")
 public class BudgetController {
 
-    private static final Logger log = LoggerFactory.getLogger(BudgetController.class);
-
-    private final BudgetService budgetService;
-
-    public BudgetController(BudgetService budgetService) {
-        this.budgetService = budgetService;
-    }
-
     @GetMapping
-    public String list(@CurrentUserId long userId, Model model) {
-        if (!model.containsAttribute("form")) {
-            model.addAttribute("form", new BudgetForm());
-        }
-        model.addAttribute("budgets", budgetService.findAll(userId));
-        model.addAttribute("categories", budgetService.categories(userId));
-        return "budgets";
-    }
-
-    @PostMapping
-    public String save(@CurrentUserId long userId, @Valid @ModelAttribute("form") BudgetForm form,
-                       BindingResult bindingResult, Model model) {
-        if (bindingResult.hasErrors()) {
-            log.warn("Rejected budget due to validation errors: {}", bindingResult.getFieldErrors());
-            return list(userId, model);
-        }
-        budgetService.save(userId, form.getCategoryId(), form.getCurrency(), form.getMonthlyLimit());
-        log.info("Budget saved: categoryId={} currency={}", form.getCategoryId(), form.getCurrency());
-        return "redirect:/budgets";
-    }
-
-    @PostMapping("/{id}")
-    public String updateLimit(@CurrentUserId long userId, @PathVariable Long id,
-                              @RequestParam(required = false) BigDecimal monthlyLimit, Model model) {
-        if (monthlyLimit == null || monthlyLimit.signum() <= 0 || monthlyLimit.scale() > 2) {
-            log.warn("Rejected budget limit update for id={}", id);
-            model.addAttribute("limitError", id);
-            return list(userId, model);
-        }
-        budgetService.updateLimit(userId, id, monthlyLimit);
-        log.info("Budget limit updated: id={}", id);
-        return "redirect:/budgets";
-    }
-
-    @PostMapping("/{id}/delete")
-    public String delete(@CurrentUserId long userId, @PathVariable Long id) {
-        budgetService.delete(userId, id);
-        log.info("Budget deleted: id={}", id);
-        return "redirect:/budgets";
+    public String list() {
+        return "redirect:/customize";
     }
 }

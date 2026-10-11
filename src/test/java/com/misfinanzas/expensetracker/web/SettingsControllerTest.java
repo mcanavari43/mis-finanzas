@@ -75,13 +75,16 @@ class SettingsControllerTest {
     }
 
     @Test
-    void settingsLinkToTheCategoriesPage() throws Exception {
+    void settingsHoldOnlyTheAccount_theCategoriesAndBudgetsLiveInCustomize() throws Exception {
         when(aiSettings.find(1L)).thenReturn(Optional.empty());
 
-        mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
-                        org.hamcrest.Matchers.containsString("href=\"/categories\"")));
+                .andReturn().getResponse().getContentAsString();
+
+        org.assertj.core.api.Assertions.assertThat(html)
+                .doesNotContain("href=\"/categories\"", "href=\"/budgets\"")
+                .contains("action=\"/settings/ai\"", "action=\"/settings/password\"");
     }
 
     @Test

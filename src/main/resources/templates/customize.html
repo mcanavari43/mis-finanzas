@@ -5,40 +5,26 @@
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<th:block th:replace="~{fragments/layout :: nav('customize')}"></th:block>
 <main id="main" class="page page-narrow">
-    <h1 class="page-title" th:text="#{categories.heading}">Categories</h1>
-    <p class="muted" th:text="#{categories.intro}">Rename, merge or delete your categories.</p>
+    <h1 class="page-title" th:text="#{customize.heading}">Customize</h1>
+    <p class="muted" th:text="#{customize.intro}">Your categories and their monthly budget, in one place.</p>
 
     <!-- Flashed messages always carry one argument (possibly empty), so they go through MessageFormat. -->
     <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}(${noticeArg})}">Saved.</p>
     <p class="notice notice-error" role="alert" th:if="${error != null}" th:text="#{${error}(${errorArg})}">
         Refused.</p>
 
-    <form class="card form" th:action="@{/categories}" method="post">
-        <h2 class="card-title" th:text="#{categories.add}">Add a category</h2>
-        <div class="field">
-            <label class="field-label" for="new-category-name" th:text="#{categories.name}">Name</label>
-            <div class="inline-field">
-                <input id="new-category-name" class="input" type="text" name="name" maxlength="255" required
-                       autocomplete="off"/>
-                <button class="button button-primary" type="submit" th:text="#{categories.create}">Add</button>
-            </div>
-        </div>
-    </form>
-
-    <form class="card form" th:action="@{/categories/defaults}" method="post">
-        <p class="muted" th:text="#{categories.defaults.hint}">Adds the default categories you are missing.</p>
-        <div>
-            <button class="button button-secondary" type="submit" th:text="#{categories.defaults.add}">
-                Add the defaults</button>
-        </div>
-    </form>
-
+    <!-- Category management does not exist in the demo (its routes answer 404): there the page edits budgets only. -->
     <section class="card empty-state" th:if="${rows.isEmpty()}">
         <p th:text="#{categories.empty}">You have no categories yet.</p>
     </section>
 
+    <p class="muted" th:unless="${rows.isEmpty()}" th:text="#{customize.budgets.saveFirst}">
+        Save the budgets before switching currency or editing a category.</p>
+
+    <!-- Each budget input belongs to #budgets-form through its form attribute, so the per-row action forms
+         are siblings of that form, never nested in it. -->
     <ul class="category-list" th:unless="${rows.isEmpty()}">
         <li class="card category-item" th:each="row : ${rows}" th:with="c=${row.category()}">
             <div class="category-main">
@@ -46,9 +32,17 @@
                 <span class="category-name" th:text="${c.displayName}">Ocio</span>
                 <span class="category-meta muted"
                       th:text="#{categories.transactionCount(${row.transactionCount()})}">4 transactions</span>
-                <span class="pill" th:if="${row.hasBudget()}" th:text="#{categories.hasBudget}">Has a budget</span>
             </div>
-            <details class="category-actions">
+            <div class="category-budget" th:classappend="${invalidLimits != null and invalidLimits.contains(c.id)} ? 'has-error'">
+                <label class="field-label" th:for="'limit-' + ${c.id}" th:text="#{customize.budget(${currency})}">
+                    Monthly budget (EUR)</label>
+                <input class="input input-amount" type="number" step="0.01" min="0.01" inputmode="decimal"
+                       form="budgets-form" th:id="'limit-' + ${c.id}" th:name="'limits[' + ${c.id} + ']'"
+                       th:value="${limits[c.id]}" th:placeholder="#{customize.noBudget}"/>
+                <span class="fieldError" th:if="${invalidLimits != null and invalidLimits.contains(c.id)}"
+                      th:text="#{budgets.limitInvalid}">Invalid limit</span>
+            </div>
+            <details class="category-actions" th:unless="${demoMode}">
                 <summary th:text="#{categories.edit}">Edit</summary>
                 <form class="category-action" th:action="@{/categories/{id}/rename(id=${c.id})}" method="post">
                     <label class="field-label" th:for="'rename-' + ${c.id}" th:text="#{categories.rename}">Rename</label>
@@ -102,10 +96,44 @@
         </li>
     </ul>
 
-    <p class="page-links">
-        <a th:href="@{/budgets}" th:text="#{budgets.heading}">Budgets</a>
-        <a th:href="@{/settings}" th:text="#{settings.heading}">Settings</a>
-    </p>
+    <form id="budgets-form" class="card form" th:unless="${rows.isEmpty()}" th:action="@{/customize/budgets}"
+          method="post" novalidate>
+        <input type="hidden" name="currency" th:value="${currency}"/>
+        <p class="muted" th:text="#{customize.budgets.hint}">Leave a budget empty to have none.</p>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{customize.budgets.save}">
+                Save budgets</button>
+        </div>
+    </form>
+
+    <!-- Budgets are per currency; a plain GET form switches the one being edited. -->
+    <form class="card form" th:unless="${rows.isEmpty()}" th:action="@{/customize}" method="get">
+        <div class="field">
+            <label class="field-label" for="budget-currency" th:text="#{customize.currency}">Budget currency</label>
+            <div class="inline-field">
+                <input id="budget-currency" class="input" type="text" name="currency" maxlength="3"
+                       autocapitalize="characters" autocomplete="off" spellcheck="false" th:value="${currency}"/>
+                <button class="button button-secondary" type="submit" th:text="#{customize.currency.submit}">
+                    Change</button>
+            </div>
+        </div>
+        <p class="page-links" th:unless="${otherCurrencies.isEmpty()}">
+            <span class="muted" th:text="#{customize.otherCurrencies}">You also have budgets in:</span>
+            <a th:each="other : ${otherCurrencies}" th:href="@{/customize(currency=${other})}" th:text="${other}">USD</a>
+        </p>
+    </form>
+
+    <form class="card form" th:unless="${demoMode}" th:action="@{/categories}" method="post">
+        <h2 class="card-title" th:text="#{customize.newCategory}">+ New category</h2>
+        <div class="field">
+            <label class="field-label" for="new-category-name" th:text="#{categories.name}">Name</label>
+            <div class="inline-field">
+                <input id="new-category-name" class="input" type="text" name="name" maxlength="255" required
+                       autocomplete="off"/>
+                <button class="button button-primary" type="submit" th:text="#{categories.create}">Add</button>
+            </div>
+        </div>
+    </form>
 </main>
 </body>
 </html>

@@ -49,6 +49,19 @@ test.describe('demo', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test('Customize shows the budgets without the category management', async ({ page, consoleErrors }) => {
+    await page.goto('/dashboard');
+    await page.getByRole('navigation', { name: 'Navegación principal' })
+      .getByRole('link', { name: 'Personalizar' }).click();
+    await expect(page.getByRole('heading', { name: 'Personalizar', level: 1 })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Supermercado' })
+      .getByLabel('Presupuesto mensual (EUR)')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Guardar presupuestos' })).toBeVisible();
+    // Category management does not exist in the demo.
+    await expect(page.getByRole('heading', { name: '+ Nueva categoría' })).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('the tone selector switches to angry and back to normal', async ({ page, consoleErrors }) => {
     await page.goto('/insights');
     const tones = page.getByRole('group', { name: 'Tono de los comentarios' });

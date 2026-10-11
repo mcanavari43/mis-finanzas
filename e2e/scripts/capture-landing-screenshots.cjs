@@ -39,7 +39,7 @@ const PAGES = [
   { name: 'dashboard', path: `/dashboard?period=${PERIOD}`, ready: '#categoryChart', scroll: '#categoryChart' },
   { name: 'ledger', path: `/transactions?period=${PERIOD}` },
   { name: 'scan', path: '/transactions/new?type=EXPENSE', prepare: fillReceipt },
-  { name: 'budgets', path: '/budgets' },
+  { name: 'customize', path: '/customize' },
   { name: 'insights', path: `/insights?period=${PERIOD}` },
 ];
 const SCHEMES = ['light', 'dark'];

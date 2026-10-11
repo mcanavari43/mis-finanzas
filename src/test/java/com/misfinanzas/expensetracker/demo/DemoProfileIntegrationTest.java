@@ -172,10 +172,11 @@ class DemoProfileIntegrationTest {
 
     @Test
     void writesStillRequireACsrfToken() throws Exception {
-        mockMvc.perform(post("/budgets/999999/delete").with(csrf()))
-                .andExpect(status().isNotFound()); // past CSRF: the budget simply does not exist
+        mockMvc.perform(post("/customize/budgets").with(csrf()).param("currency", "EUR")
+                        .param("limits[999999]", "5.00"))
+                .andExpect(status().isNotFound()); // past CSRF: the category simply does not exist
 
-        mockMvc.perform(post("/budgets/999999/delete"))
+        mockMvc.perform(post("/customize/budgets").param("currency", "EUR").param("limits[999999]", "5.00"))
                 .andExpect(status().isForbidden());
     }
 
@@ -219,7 +220,7 @@ class DemoProfileIntegrationTest {
         mockMvc.perform(get("/transactions").param("period", PinnedClockConfig.CURRENT_MONTH.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("Alquiler piso"), containsString("Endesa luz"))));
-        mockMvc.perform(get("/budgets"))
+        mockMvc.perform(get("/customize"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(allOf(containsString("Restaurantes"), containsString("Supermercado"))));
         mockMvc.perform(get("/dashboard"))
@@ -257,9 +258,14 @@ class DemoProfileIntegrationTest {
             mockMvc.perform(post(path).with(csrf()).param("name", "x").param("targetId", "2"))
                     .andExpect(status().isNotFound());
         }
-        mockMvc.perform(get("/budgets"))
+        // Customize still edits the budgets in the demo, without the category forms that would 404.
+        mockMvc.perform(get("/customize"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("href=\"/categories\""))));
+                .andExpect(content().string(containsString("action=\"/customize/budgets\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("action=\"/categories"))));
+        mockMvc.perform(get("/budgets"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "/customize"));
     }
 
     @ParameterizedTest
