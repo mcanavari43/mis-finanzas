@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
@@ -382,5 +383,89 @@ class CategoryServiceTest {
         assertThatThrownBy(() -> service.delete(user, theirs.getId())).isInstanceOf(NoSuchElementException.class);
         flush();
         assertThat(categories.findByIdAndUserId(theirs.getId(), other)).isPresent();
+    }
+
+    // ---- default categories -----------------------------------------------------------------
+
+    private List<String> namesOf(long owner) {
+        flush();
+        return categories.findByUserIdOrderByDisplayNameAsc(owner).stream().map(Category::getDisplayName).toList();
+    }
+
+    @Test
+    void addMissingDefaultsGivesAnAccountWithoutCategoriesTheWholeSetWithTwelveDistinctColours() {
+        int added = service.addMissingDefaults(user, Locale.forLanguageTag("es"));
+        flush();
+
+        assertThat(added).isEqualTo(12);
+        List<Category> seeded = categories.findByUserIdOrderByDisplayNameAsc(user);
+        assertThat(seeded).extracting(Category::getDisplayName)
+                .containsExactlyInAnyOrderElementsOf(DefaultCategories.namesFor(Locale.forLanguageTag("es")));
+        assertThat(seeded).extracting(Category::getColorSlot).doesNotHaveDuplicates()
+                .allSatisfy(slot -> assertThat(slot).isBetween(1, 12));
+        assertThat(namesOf(other)).isEmpty();
+    }
+
+    @Test
+    void addMissingDefaultsUsesTheItalianSetForAnItalianLocale() {
+        int added = service.addMissingDefaults(user, Locale.ITALIAN);
+
+        assertThat(added).isEqualTo(12);
+        assertThat(namesOf(user)).containsExactlyInAnyOrderElementsOf(DefaultCategories.namesFor(Locale.ITALIAN));
+    }
+
+    @Test
+    void addMissingDefaultsOnlyAddsTheNamesTheAccountDoesNotHaveYet_ignoringCaseAccentsAndSpaces() {
+        category(user, "supermercado ");
+        category(user, "EDUCACION");
+        category(user, "Mascotas");
+        flush();
+
+        int added = service.addMissingDefaults(user, Locale.forLanguageTag("es"));
+
+        assertThat(added).isEqualTo(10);
+        List<String> names = namesOf(user);
+        assertThat(names).hasSize(13).contains("supermercado ", "EDUCACION", "Mascotas", "Vivienda", "Otros")
+                .doesNotContain("Supermercado", "Educación");
+    }
+
+    @Test
+    void addMissingDefaultsAddsNothingWhenEveryDefaultIsAlreadyThere() {
+        service.addMissingDefaults(user, Locale.forLanguageTag("es"));
+        flush();
+
+        assertThat(service.addMissingDefaults(user, Locale.forLanguageTag("es"))).isZero();
+        assertThat(namesOf(user)).hasSize(12);
+    }
+
+    @Test
+    void addMissingDefaultsGivesTheNewCategoriesTheLeastUsedColours() {
+        category(user, "Mascotas", 1);
+        category(user, "Viajes", 2);
+        flush();
+
+        service.addMissingDefaults(user, Locale.forLanguageTag("es"));
+        flush();
+
+        List<Integer> slots = categories.findByUserIdOrderByDisplayNameAsc(user).stream()
+                .map(Category::getColorSlot).toList();
+        assertThat(slots).hasSize(14);
+        assertThat(java.util.Set.copyOf(slots)).as("the ten free colours are used before any repeats").hasSize(12);
+        assertThat(slots).allSatisfy(slot -> assertThat(java.util.Collections.frequency(slots, slot)).isLessThanOrEqualTo(2));
+    }
+
+    @Test
+    void seedDefaultsIfEmptySeedsAnAccountWithoutCategories() {
+        assertThat(service.seedDefaultsIfEmpty(user, Locale.ITALIAN)).isEqualTo(12);
+        assertThat(namesOf(user)).contains("Spesa", "Altro");
+    }
+
+    @Test
+    void seedDefaultsIfEmptyNeverTouchesAnAccountThatHasACategory() {
+        category(user, "Mascotas");
+        flush();
+
+        assertThat(service.seedDefaultsIfEmpty(user, Locale.forLanguageTag("es"))).isZero();
+        assertThat(namesOf(user)).containsExactly("Mascotas");
     }
 }
