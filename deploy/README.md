@@ -1461,6 +1461,18 @@ signs people in itself now, so the interim-instance warning no longer applies,
 but the 12.11 reason (required reviewers need a public repo or a paid plan)
 still does.
 
+### 14.9 Privacy requests (GDPR)
+
+The privacy page promises access, portability, rectification and erasure, and the
+GDPR requires an answer within one month. The app has no self-service export or delete, so the owner does
+it by hand with the scripts in [`ops/gdpr`](../ops/gdpr): `export-user.sh <email>
+<outfile>` (one JSON document, mode 600, read-only) and `delete-user.sh <email>`
+(one transaction, asks for the email again, refuses the last enabled admin). They
+run psql inside `mis-finanzas-prod-db` (`FINANZAS_DB_CONTAINER` overrides it, e.g.
+for staging). The step-by-step procedure, the email rectification SQL and the
+request log template are in
+[docs/machete-operaciones.md, "Pedidos de privacidad (RGPD)"](../docs/machete-operaciones.md#pedidos-de-privacidad-rgpd).
+
 ## 15. Staging
 
 A pre-production copy of the multi-user stack on

@@ -172,3 +172,110 @@ deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
 
 En el VPS también sirve contra el contenedor directo (`prod http://127.0.0.1:9201`; se saltan
 las comprobaciones de nginx). [README 14.5](../deploy/README.md#145-smoke-check)
+
+## Pedidos de privacidad (RGPD)
+
+La página `/privacidad` promete acceso, portabilidad, rectificación y supresión a través del
+contacto (Telegram o el administrador que invitó). La app no tiene exportación ni borrado
+propios: se hacen a mano con [`ops/gdpr`](../ops/gdpr), desde el checkout del VPS.
+
+- **Plazo: un mes** desde que llega el pedido (art. 12.3 RGPD). Responde aunque no puedas hacer
+  lo pedido, explicando por qué.
+- Confirma que quien lo pide es el titular: que escriba desde el contacto habitual o que lo
+  confirme desde la propia cuenta. Nunca mandes datos a un canal nuevo sin verificarlo.
+- Los scripts usan el usuario y la base del propio contenedor: no leen ni muestran contraseñas.
+  Por defecto apuntan a `mis-finanzas-prod-db`; para ensayar en staging:
+  `FINANZAS_DB_CONTAINER=mis-finanzas-staging-db`.
+- Si tu usuario no puede usar `docker`, antepón `sudo`; el archivo exportado vuelve a ser tuyo.
+
+### Registro de pedidos (privado, fuera del repo)
+
+Lleva una línea por pedido en un sitio privado (una nota segura de Bitwarden o una hoja de
+cálculo personal), nunca en el repo ni en issues. Guarda lo justo para demostrar que se atendió.
+Plantilla (separada por `;`):
+
+```text
+fecha_recibido;quién (correo de la cuenta);qué pidió;fecha_respuesta;qué se hizo
+2026-10-11;persona@example.org;supresión;2026-10-12;exportado y enviado por Telegram, cuenta borrada, backups limpios el 2026-10-26
+```
+
+### Acceso o portabilidad: exportar
+
+```bash
+cd /opt/mis-finanzas
+git pull --ff-only                                   # los scripts al día
+ops/gdpr/export-user.sh persona@example.org ~/rgpd-persona.json
+```
+
+1. Sale un único JSON (cuenta, categorías, movimientos, presupuestos, metadatos de la clave de IA
+   con sus últimos 4 caracteres, inicios recordados, enlaces de restablecimiento y acciones del
+   administrador sobre la cuenta). Nunca incluye el hash de la contraseña, la clave cifrada ni
+   hashes de tokens. Modo 600; nunca sobrescribe un archivo existente.
+2. Tráelo a tu PC (`scp <vps>:rgpd-persona.json .`) y mándaselo a la persona por un canal
+   privado (el mismo chat de Telegram verificado). No por correo sin cifrar ni enlaces públicos.
+3. Borra todas las copias locales: `shred -u ~/rgpd-persona.json` en el VPS y el archivo de tu PC.
+4. Anota la fecha de respuesta en el registro.
+
+Si el correo no existe, el script falla (código distinto de 0) y no deja archivo.
+
+### Rectificación
+
+Los datos financieros, el tono y la clave de IA los corrige la propia persona en la app. Lo
+único que no puede cambiar es su **correo**, que vive en dos sitios: `users.email` y
+`persistent_logins.username` (los inicios recordados; no tiene clave foránea). Ninguna otra tabla
+guarda el correo; las demás apuntan a `users.id`.
+
+```bash
+docker exec -it mis-finanzas-prod-db sh -c 'psql --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" --no-psqlrc'
+```
+
+```sql
+BEGIN;
+UPDATE users SET email = lower(trim('nuevo@example.org')) WHERE email = 'viejo@example.org';
+-- debe decir UPDATE 1; si dice UPDATE 0 (correo mal escrito), ROLLBACK;
+UPDATE persistent_logins SET username = lower(trim('nuevo@example.org')) WHERE username = 'viejo@example.org';
+COMMIT;
+```
+
+Si el correo nuevo ya es de otra cuenta, `uk_users_email` rechaza el cambio y no se guarda nada.
+Pídele que cierre sesión y vuelva a entrar con el correo nuevo.
+
+### Supresión
+
+1. Opcional pero recomendado: desactiva la cuenta desde `/admin` (corta sus sesiones abiertas).
+2. **Exporta primero** (sección anterior) si la persona quiere una copia; si no, guárdala tú solo
+   hasta confirmar el borrado y bórrala después.
+3. Borra:
+
+   ```bash
+   ops/gdpr/delete-user.sh persona@example.org      # pide escribir el correo otra vez
+   ```
+
+   Todo va en una transacción: si algo falla, no se borra nada. Imprime cuántas filas borró de
+   cada tabla. Se niega (sin tocar nada) si la confirmación no coincide, si el correo no existe,
+   si es el **último admin activo**, o si es un admin con enlaces de invitación o restablecimiento
+   aún válidos (revócalos antes en `/admin`).
+4. Qué pasa con el registro de actividad (`account_audit`): las acciones del administrador
+   **sobre** esa cuenta se conservan, pero anonimizadas (`target_user_id = NULL`, como las
+   invitaciones); las acciones hechas **por** esa cuenta (solo si era admin) se borran, porque
+   `actor_user_id` no admite NULL y apuntarlas a otra cuenta falsearía el registro. Detalle en la
+   cabecera de [`ops/gdpr/delete-user.sql`](../ops/gdpr/delete-user.sql).
+5. Revisa a mano las notas de invitación, que puede haber escrito el admin con el nombre de la
+   persona, y vacía las que la mencionen:
+
+   ```sql
+   SELECT id, label, created_at FROM account_token WHERE purpose = 'INVITATION' AND label IS NOT NULL;
+   UPDATE account_token SET label = NULL WHERE id = <id>;
+   ```
+
+6. Responde a la persona: cuenta y datos borrados, y que las copias de seguridad los conservan
+   **hasta 14 días**, hasta que rotan (como dice la página de privacidad). Los logs del servidor
+   (IP, navegador, páginas; los de la app, con el id de usuario) se rotan solos. Anota en el
+   registro la fecha en que rotará el último backup que la contiene.
+
+**Copias fuera del VPS**: si guardas archivos `finanzas-backups-*.tar.age` en tu PC
+([README 14.6](../deploy/README.md#146-backups)), también tienen que desaparecer a los 14 días, o la
+promesa de la página deja de ser cierta.
+
+Los scripts están probados contra PostgreSQL real en CI (`GdprScriptsPostgresIT`) y los wrappers
+con `bash ops/gdpr/test-gdpr.sh`.
