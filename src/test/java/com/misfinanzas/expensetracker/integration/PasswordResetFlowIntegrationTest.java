@@ -253,7 +253,7 @@ class PasswordResetFlowIntegrationTest {
     void switchingLanguageFromTheResetLinkNeverCarriesTheTokenBack(CapturedOutput output) throws Exception {
         String raw = resetLink();
 
-        mockMvc.perform(get("/locale/it").header("Referer", "http://localhost/reset?token=" + raw))
+        mockMvc.perform(post("/locale/it").with(csrf()).header("Referer", "http://localhost/reset?token=" + raw))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/reset"))
                 .andExpect(header().string("Location", not(containsString(raw))));

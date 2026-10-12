@@ -322,7 +322,12 @@ svg {
     border-radius: var(--radius-pill);
 }
 
-.locale-switch a {
+.locale-switch form {
+    display: inline-flex;
+    margin: 0;
+}
+
+.locale-switch button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -332,11 +337,14 @@ svg {
     border-radius: var(--radius-pill);
     color: var(--text-muted);
     font-size: 0.85rem;
+    font-family: inherit;
     font-weight: 600;
-    text-decoration: none;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
 }
 
-.locale-switch a.is-active {
+.locale-switch button.is-active {
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--shadow);

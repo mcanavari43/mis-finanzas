@@ -202,6 +202,24 @@ class DemoProfileIntegrationTest {
     }
 
     @Test
+    void theLanguageSwitchWorksButLeavesTheSharedDemoCategoriesAlone() throws Exception {
+        long demoId = userRepository.findByEmail(UserBootstrap.DEMO_EMAIL).orElseThrow().getId();
+        assertThat(applicationContext.getBeansOfType(
+                com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch.class)).isEmpty();
+        assertThat(categoryRepository.findByUserIdAndNormalizedKey(demoId, "supermercado")).isPresent();
+
+        mockMvc.perform(get("/dashboard"))
+                .andExpect(content().string(containsString("action=\"/locale/it\"")));
+        mockMvc.perform(post("/locale/it").with(csrf()).header("Referer", "http://localhost/dashboard"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/dashboard"))
+                .andExpect(header().string("Set-Cookie", containsString("lang=it")));
+
+        assertThat(categoryRepository.findByUserIdAndNormalizedKey(demoId, "supermercado")).isPresent();
+        assertThat(categoryRepository.findByUserIdAndNormalizedKey(demoId, "spesa")).isEmpty();
+    }
+
+    @Test
     void theToneStaysInTheVisitorsCookie_becauseEveryVisitorSharesTheDemoUser() throws Exception {
         mockMvc.perform(post("/tone").with(csrf()).param("tone", "angry").param("returnTo", "/insights"))
                 .andExpect(status().is3xxRedirection())

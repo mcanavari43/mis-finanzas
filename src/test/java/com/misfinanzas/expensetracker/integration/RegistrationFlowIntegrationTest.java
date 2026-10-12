@@ -256,7 +256,7 @@ class RegistrationFlowIntegrationTest {
     void switchingLanguageFromTheInvitationLinkNeverCarriesTheTokenBack(CapturedOutput output) throws Exception {
         String raw = invitation();
 
-        mockMvc.perform(get("/locale/it").header("Referer", "http://localhost/register?token=" + raw))
+        mockMvc.perform(post("/locale/it").with(csrf()).header("Referer", "http://localhost/register?token=" + raw))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/register"))
                 .andExpect(header().string("Location", not(containsString(raw))));

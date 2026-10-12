@@ -14,7 +14,7 @@ import java.util.Locale;
  * Picks the UI language (spec: "Multi-Locale UI"). The app speaks exactly
  * Spanish and Italian:
  * <ol>
- *   <li>a choice made with the ES/IT switch ({@code /locale/{lang}} or
+ *   <li>a choice made with the ES/IT switch ({@code POST /locale/{lang}} or
  *       {@code ?lang=}) is kept in the {@code lang} cookie and wins;</li>
  *   <li>otherwise the browser's {@code Accept-Language}: the first supported
  *       language in the client's preference order (q-values included), so

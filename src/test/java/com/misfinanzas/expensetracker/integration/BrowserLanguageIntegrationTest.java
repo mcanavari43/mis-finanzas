@@ -23,8 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -86,7 +88,7 @@ class BrowserLanguageIntegrationTest {
 
     @Test
     void theSwitchRemembersTheChoiceInACookieThatWinsOverTheBrowser() throws Exception {
-        MockHttpServletResponse switched = mockMvc.perform(get("/locale/it").header("Referer", "http://localhost/login"))
+        MockHttpServletResponse switched = mockMvc.perform(post("/locale/it").with(csrf()).header("Referer", "http://localhost/login"))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse();
 
         Cookie cookie = switched.getCookie("lang");
@@ -130,7 +132,7 @@ class BrowserLanguageIntegrationTest {
         categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
         categoryService.create(owner, "Animali");
 
-        mockMvc.perform(get("/locale/es").with(user(TestUsers.principal(owner))))
+        mockMvc.perform(post("/locale/es").with(csrf()).with(user(TestUsers.principal(owner))))
                 .andExpect(status().is3xxRedirection());
 
         assertThat(categoryNames(owner)).contains("Supermercado", "Otros", "Animali").doesNotContain("Spesa", "Altro");
@@ -142,8 +144,61 @@ class BrowserLanguageIntegrationTest {
         long owner = Owners.create(users, "switch-language-anonymous@example.com");
         categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
 
-        mockMvc.perform(get("/locale/es")).andExpect(status().is3xxRedirection());
+        mockMvc.perform(post("/locale/es").with(csrf())).andExpect(status().is3xxRedirection());
 
         assertThat(categoryNames(owner)).contains("Spesa", "Altro").doesNotContain("Supermercado");
+    }
+
+    @Test
+    @Transactional
+    void aSwitchWithoutTheCsrfTokenIsRefusedAndChangesNothing() throws Exception {
+        long owner = Owners.create(users, "switch-language-csrf@example.com");
+        categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
+
+        MockHttpServletResponse refused = mockMvc.perform(post("/locale/es").with(user(TestUsers.principal(owner))))
+                .andExpect(status().isForbidden()).andReturn().getResponse();
+
+        assertThat(refused.getCookie("lang")).isNull();
+        assertThat(categoryNames(owner)).contains("Spesa").doesNotContain("Supermercado");
+    }
+
+    @Test
+    @Transactional
+    void theSwitchCannotBeTriggeredByAGetLink() throws Exception {
+        long owner = Owners.create(users, "switch-language-get@example.com");
+        categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
+
+        MockHttpServletResponse response = mockMvc.perform(get("/locale/es").with(user(TestUsers.principal(owner))))
+                .andExpect(status().isMethodNotAllowed()).andReturn().getResponse();
+
+        assertThat(response.getCookie("lang")).isNull();
+        assertThat(categoryNames(owner)).contains("Spesa").doesNotContain("Supermercado");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @ValueSource(strings = {"/", "/login", "/privacidad"})
+    void anAnonymousVisitorGetsASelectorThatPostsWithTheCsrfTokenAndCanSwitch(String path) throws Exception {
+        org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
+        String html = page(get(path).session(session));
+
+        for (String lang : new String[] {"es", "it"}) {
+            int form = html.indexOf("action=\"/locale/" + lang + "\"");
+            assertThat(form).as("the %s form", lang).isPositive();
+            String body = html.substring(html.lastIndexOf("<form", form), html.indexOf("</form>", form));
+            assertThat(body).contains("method=\"post\"").containsPattern("name=\"_csrf\"\s+value=\"[^\"]+\"")
+                    .containsPattern("<button\s+type=\"submit\"");
+        }
+        assertThat(html).doesNotContain("href=\"/locale/");
+        java.util.regex.Matcher token = java.util.regex.Pattern
+                .compile("action=\"/locale/it\"[^>]*>\s*<input type=\"hidden\" name=\"_csrf\"\s+value=\"([^\"]+)\"")
+                .matcher(html);
+        assertThat(token.find()).as("the CSRF token of the IT form").isTrue();
+
+        MockHttpServletResponse switched = mockMvc.perform(post("/locale/it").session(session)
+                        .param("_csrf", token.group(1)).header("Referer", "http://localhost" + path))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse();
+
+        assertThat(switched.getRedirectedUrl()).isEqualTo(path);
+        assertThat(switched.getCookie("lang").getValue()).isEqualTo("it");
     }
 }
