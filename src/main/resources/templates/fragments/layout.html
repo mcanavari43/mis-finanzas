@@ -136,6 +136,18 @@
     </form>
 </nav>
 
+<!-- The same switch as plain links to this page with ?lang= (LocaleChangeInterceptor, same lang cookie), for the
+     public pages that promise "no forms on this page" (landing, privacy notice): no form, no CSRF token, so no
+     session for anonymous visitors and bots. These links only change the UI language. -->
+<nav class="locale-switch" th:fragment="localeLinks(path)" th:aria-label="#{nav.language}">
+    <a th:href="@{${path}(lang='es')}" th:text="#{locale.es}" hreflang="es" lang="es"
+       th:classappend="${#locale.language == 'es'} ? 'is-active'"
+       th:attr="aria-current=${#locale.language == 'es'} ? 'true' : null">ES</a>
+    <a th:href="@{${path}(lang='it')}" th:text="#{locale.it}" hreflang="it" lang="it"
+       th:classappend="${#locale.language == 'it'} ? 'is-active'"
+       th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
+</nav>
+
 <!-- Insights tone selector: one same-origin POST form (works without JS) that
      stores the tone and returns to this same page, query string included. -->
 <!-- Shown on the dashboard and the settings page to a user whose password was reset with an admin-issued link. -->

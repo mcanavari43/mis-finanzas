@@ -327,6 +327,7 @@ svg {
     margin: 0;
 }
 
+.locale-switch a,
 .locale-switch button {
     display: inline-flex;
     align-items: center;
@@ -341,9 +342,11 @@ svg {
     font-weight: 600;
     background: transparent;
     border: 0;
+    text-decoration: none;
     cursor: pointer;
 }
 
+.locale-switch a.is-active,
 .locale-switch button.is-active {
     background: var(--surface);
     color: var(--text);

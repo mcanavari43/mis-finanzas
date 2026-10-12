@@ -176,10 +176,10 @@ class BrowserLanguageIntegrationTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/privacidad"})
+    @ValueSource(strings = {"/login", "/register", "/reset"})
     void anAnonymousVisitorGetsASelectorThatPostsWithTheCsrfTokenAndCanSwitch(String path) throws Exception {
         org.springframework.mock.web.MockHttpSession session = new org.springframework.mock.web.MockHttpSession();
-        String html = page(get(path).session(session));
+        String html = mockMvc.perform(get(path).session(session)).andReturn().getResponse().getContentAsString();
 
         for (String lang : new String[] {"es", "it"}) {
             int form = html.indexOf("action=\"/locale/" + lang + "\"");
@@ -200,5 +200,31 @@ class BrowserLanguageIntegrationTest {
 
         assertThat(switched.getRedirectedUrl()).isEqualTo(path);
         assertThat(switched.getCookie("lang").getValue()).isEqualTo("it");
+    }
+
+    /**
+     * The landing and the privacy notice promise "no forms on this page" and must not open a session for every
+     * anonymous visitor (bots included): their selector is two plain {@code ?lang=} links, remembered in the
+     * same cookie as the POST switch.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @ValueSource(strings = {"/", "/privacidad"})
+    void pagesWithoutAFormSwitchWithPlainLinksAndOpenNoSession(String path) throws Exception {
+        org.springframework.test.web.servlet.MvcResult result = mockMvc.perform(get(path))
+                .andExpect(status().isOk()).andReturn();
+        String html = result.getResponse().getContentAsString();
+
+        assertThat(html).doesNotContain("<form").doesNotContain("_csrf")
+                .contains("href=\"" + path + "?lang=es\"").contains("href=\"" + path + "?lang=it\"");
+        assertThat(result.getRequest().getSession(false)).isNull();
+        assertThat(result.getResponse().getCookie("JSESSIONID")).isNull();
+
+        org.springframework.test.web.servlet.MvcResult switched = mockMvc.perform(get(path).param("lang", "it"))
+                .andExpect(status().isOk()).andReturn();
+
+        assertThat(switched.getResponse().getCookie("lang").getValue()).isEqualTo("it");
+        assertThat(switched.getResponse().getCookie("lang").getMaxAge()).isEqualTo(365 * 24 * 60 * 60);
+        assertThat(switched.getResponse().getContentAsString()).contains("lang=\"it\"").doesNotContain("<form");
+        assertThat(switched.getRequest().getSession(false)).isNull();
     }
 }

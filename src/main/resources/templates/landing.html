@@ -27,7 +27,7 @@
         <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
         <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
     </span>
-    <nav class="locale-switch" th:replace="~{fragments/layout :: localeSwitch}"></nav>
+    <nav class="locale-switch" th:replace="~{fragments/layout :: localeLinks('/')}"></nav>
     <a class="button button-ghost button-small landing-topbar-signin" th:href="@{/login}" th:text="#{landing.signIn}">Sign in</a>
 </header>
 
