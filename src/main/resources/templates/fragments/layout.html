@@ -39,14 +39,7 @@
             <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
             <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
         </a>
-        <nav class="locale-switch" th:aria-label="#{nav.language}">
-            <a th:href="@{/locale/es}" th:text="#{locale.es}" hreflang="es" lang="es"
-               th:classappend="${#locale.language == 'es'} ? 'is-active'"
-               th:attr="aria-current=${#locale.language == 'es'} ? 'true' : null">ES</a>
-            <a th:href="@{/locale/it}" th:text="#{locale.it}" hreflang="it" lang="it"
-               th:classappend="${#locale.language == 'it'} ? 'is-active'"
-               th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
-        </nav>
+        <nav class="locale-switch" th:replace="~{fragments/layout :: localeSwitch}"></nav>
         <!-- Account controls. Below 720px they collapse to icon buttons (the text is hidden by CSS),
              so each one carries an aria-label with the same text as its accessible name. -->
         <div class="topbar-actions" th:unless="${demoMode}" sec:authorize="isAuthenticated()">
@@ -126,6 +119,34 @@
         </a>
     </nav>
 </th:block>
+
+<!-- ES/IT language switch: one same-origin POST form per language, with the CSRF token (a GET would let any
+     link change data: the switch also translates a signed-in account's default categories). It returns to the
+     page it was used on through the Referer, validated like every other redirect target. -->
+<nav class="locale-switch" th:fragment="localeSwitch" th:aria-label="#{nav.language}">
+    <form th:action="@{/locale/es}" method="post">
+        <button type="submit" th:text="#{locale.es}" lang="es"
+                th:classappend="${#locale.language == 'es'} ? 'is-active'"
+                th:attr="aria-pressed=${#locale.language == 'es'}">ES</button>
+    </form>
+    <form th:action="@{/locale/it}" method="post">
+        <button type="submit" th:text="#{locale.it}" lang="it"
+                th:classappend="${#locale.language == 'it'} ? 'is-active'"
+                th:attr="aria-pressed=${#locale.language == 'it'}">IT</button>
+    </form>
+</nav>
+
+<!-- The same switch as plain links to this page with ?lang= (LocaleChangeInterceptor, same lang cookie), for the
+     public pages that promise "no forms on this page" (landing, privacy notice): no form, no CSRF token, so no
+     session for anonymous visitors and bots. These links only change the UI language. -->
+<nav class="locale-switch" th:fragment="localeLinks(path)" th:aria-label="#{nav.language}">
+    <a th:href="@{${path}(lang='es')}" th:text="#{locale.es}" hreflang="es" lang="es"
+       th:classappend="${#locale.language == 'es'} ? 'is-active'"
+       th:attr="aria-current=${#locale.language == 'es'} ? 'true' : null">ES</a>
+    <a th:href="@{${path}(lang='it')}" th:text="#{locale.it}" hreflang="it" lang="it"
+       th:classappend="${#locale.language == 'it'} ? 'is-active'"
+       th:attr="aria-current=${#locale.language == 'it'} ? 'true' : null">IT</a>
+</nav>
 
 <!-- Insights tone selector: one same-origin POST form (works without JS) that
      stores the tone and returns to this same page, query string included. -->

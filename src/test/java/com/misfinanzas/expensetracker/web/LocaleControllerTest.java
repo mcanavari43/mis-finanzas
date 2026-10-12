@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.LocaleResolver;
@@ -11,6 +14,7 @@ import org.springframework.web.servlet.LocaleResolver;
 import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -19,9 +23,31 @@ class LocaleControllerTest {
     @Mock
     private LocaleResolver localeResolver;
 
+    /** Without the language-switch hook, as in the demo profile. */
+    private LocaleController controller() {
+        return new LocaleController(localeResolver, new StaticListableBeanFactory()
+                .getBeanProvider(DefaultCategoriesOnLanguageSwitch.class));
+    }
+
+    private static ObjectProvider<DefaultCategoriesOnLanguageSwitch> provider(DefaultCategoriesOnLanguageSwitch hook) {
+        return new StaticListableBeanFactory(java.util.Map.of("hook", hook))
+                .getBeanProvider(DefaultCategoriesOnLanguageSwitch.class);
+    }
+
+    @Test
+    void switchLocale_translatesTheDefaultCategoriesIntoTheChosenLanguage() {
+        DefaultCategoriesOnLanguageSwitch hook = mock(DefaultCategoriesOnLanguageSwitch.class);
+        LocaleController controller = new LocaleController(localeResolver, provider(hook));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+
+        controller.switchLocale("es", request, new MockHttpServletResponse());
+
+        verify(hook).accept(Locale.forLanguageTag("es"));
+    }
+
     @Test
     void switchLocale_setsResolvedLocaleAndRedirectsBackToReferer() {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Referer", "/dashboard?period=2026-06");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -34,7 +60,7 @@ class LocaleControllerTest {
 
     @Test
     void switchLocale_fallsBackToDashboard_whenRefererIsAbsoluteExternalUrl() {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Referer", "https://evil.example.com/steal");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -46,7 +72,7 @@ class LocaleControllerTest {
 
     @Test
     void switchLocale_fallsBackToDashboard_whenRefererIsProtocolRelativeUrl() {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Referer", "//evil.example.com/steal");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -58,7 +84,7 @@ class LocaleControllerTest {
 
     @Test
     void switchLocale_redirectsToDashboard_whenNoRefererHeader() {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -69,7 +95,7 @@ class LocaleControllerTest {
     }
 
     private String switchWithReferer(String referer) {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setScheme("http");
         request.setServerName("finanzas.tailnet.ts.net");
@@ -127,7 +153,7 @@ class LocaleControllerTest {
 
     @Test
     void switchLocale_redirectsVerbatim_whenRefererQueryContainsBraces() throws Exception {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Referer", "/transactions?a={y}");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -148,7 +174,7 @@ class LocaleControllerTest {
             "/registered?token=keep|/registered?token=keep",
             "/dashboard?token=keep|/dashboard?token=keep"})
     void switchLocale_dropsTheQueryOfTokenBearingPages(String referer, String expected) {
-        LocaleController controller = new LocaleController(localeResolver);
+        LocaleController controller = controller();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("Referer", referer);
         MockHttpServletResponse response = new MockHttpServletResponse();

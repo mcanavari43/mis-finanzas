@@ -31,6 +31,14 @@ public final class DefaultCategories {
     }
 
     /**
+     * The default category names of the other language than {@code locale}'s, in the same order as
+     * {@link #namesFor}: the name at an index translates the name at the same index of the other list.
+     */
+    static List<String> otherNamesFor(Locale locale) {
+        return namesFor(locale) == ITALIAN ? SPANISH : ITALIAN;
+    }
+
+    /**
      * A default category with its normalized key and colour slot, for writers that bypass JPA (the bootstrap).
      * The slots are 1..12 in order, which is what least-used assignment gives an account without categories.
      */

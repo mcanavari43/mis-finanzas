@@ -468,4 +468,81 @@ class CategoryServiceTest {
         assertThat(service.seedDefaultsIfEmpty(user, Locale.forLanguageTag("es"))).isZero();
         assertThat(namesOf(user)).containsExactly("Mascotas");
     }
+
+    // ---- language switch ------------------------------------------------------------------
+
+    @Test
+    void translateDefaultsRenamesTheSpanishDefaultsToItalianKeepingIdColourAndTransactions() {
+        service.addMissingDefaults(user, Locale.forLanguageTag("es"));
+        flush();
+        Category supermercado = categories.findByUserIdAndNormalizedKey(user, "supermercado").orElseThrow();
+        expense(user, supermercado, "42.00");
+        flush();
+
+        int renamed = service.translateDefaults(user, Locale.ITALIAN);
+        flush();
+
+        assertThat(renamed).isEqualTo(12);
+        assertThat(namesOf(user)).containsExactlyInAnyOrderElementsOf(DefaultCategories.namesFor(Locale.ITALIAN));
+        Category spesa = categories.findByIdAndUserId(supermercado.getId(), user).orElseThrow();
+        assertThat(spesa.getDisplayName()).isEqualTo("Spesa");
+        assertThat(spesa.getNormalizedKey()).isEqualTo("spesa");
+        assertThat(spesa.getColorSlot()).isEqualTo(supermercado.getColorSlot());
+        assertThat(Owners.transactionsOf(transactions, user))
+                .singleElement().satisfies(tx -> assertThat(tx.getCategory().getId()).isEqualTo(spesa.getId()));
+    }
+
+    @Test
+    void translateDefaultsRenamesTheItalianDefaultsToSpanish() {
+        service.addMissingDefaults(user, Locale.ITALIAN);
+        flush();
+
+        assertThat(service.translateDefaults(user, Locale.forLanguageTag("es"))).isEqualTo(12);
+        assertThat(namesOf(user))
+                .containsExactlyInAnyOrderElementsOf(DefaultCategories.namesFor(Locale.forLanguageTag("es")));
+    }
+
+    @Test
+    void translateDefaultsLeavesRenamedAndCustomCategoriesAlone() {
+        category(user, "Spesa");
+        Category ocio = category(user, "Svago");
+        service.rename(user, ocio.getId(), "Tempo libero");
+        category(user, "Animali");
+        flush();
+
+        assertThat(service.translateDefaults(user, Locale.forLanguageTag("es"))).isEqualTo(1);
+        assertThat(namesOf(user)).containsExactly("Animali", "Supermercado", "Tempo libero");
+    }
+
+    @Test
+    void translateDefaultsSkipsADefaultWhoseTranslationTheUserAlreadyHas() {
+        category(user, "Spesa");
+        category(user, "supermercado");
+        category(user, "Altro");
+        flush();
+
+        assertThat(service.translateDefaults(user, Locale.forLanguageTag("es"))).isEqualTo(1);
+        assertThat(namesOf(user)).containsExactlyInAnyOrder("Spesa", "supermercado", "Otros");
+    }
+
+    @Test
+    void translateDefaultsOnlyTouchesTheGivenUsersCategories() {
+        category(user, "Spesa");
+        category(other, "Spesa");
+        flush();
+
+        service.translateDefaults(user, Locale.forLanguageTag("es"));
+
+        assertThat(namesOf(user)).containsExactly("Supermercado");
+        assertThat(namesOf(other)).containsExactly("Spesa");
+    }
+
+    @Test
+    void translateDefaultsChangesNothingWhenTheNamesAreAlreadyInTheNewLanguage() {
+        service.addMissingDefaults(user, Locale.ITALIAN);
+        flush();
+
+        assertThat(service.translateDefaults(user, Locale.ITALIAN)).isZero();
+        assertThat(namesOf(user)).containsExactlyInAnyOrderElementsOf(DefaultCategories.namesFor(Locale.ITALIAN));
+    }
 }

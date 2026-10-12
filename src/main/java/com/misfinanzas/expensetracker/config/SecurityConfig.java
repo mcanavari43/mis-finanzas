@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.config;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
 import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
@@ -146,6 +147,16 @@ public class SecurityConfig {
     public DefaultCategoriesOnSignIn defaultCategoriesOnSignIn(CategoryService categoryService,
                                                                LocaleResolver localeResolver) {
         return new DefaultCategoriesOnSignIn(categoryService, localeResolver);
+    }
+
+    /**
+     * Runs when the ES/IT switch changes the language: the signed-in account's default categories follow it.
+     * Not in the demo, whose one account is shared by every visitor.
+     */
+    @Bean
+    @Profile("!demo")
+    public DefaultCategoriesOnLanguageSwitch defaultCategoriesOnLanguageSwitch(CategoryService categoryService) {
+        return new DefaultCategoriesOnLanguageSwitch(categoryService);
     }
 
     @Bean

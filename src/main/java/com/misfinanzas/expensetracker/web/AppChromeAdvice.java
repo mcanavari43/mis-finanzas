@@ -9,6 +9,10 @@ import org.springframework.core.env.Profiles;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerMapping;
+
+import java.util.Set;
 
 /**
  * Model attributes every page's chrome needs: whether this is the public
@@ -19,6 +23,12 @@ import org.springframework.web.bind.annotation.ModelAttribute;
  */
 @ControllerAdvice
 public class AppChromeAdvice {
+
+    /**
+     * Pages that render no form and promise so (the landing and the privacy notice): they get no CSRF token, so an
+     * anonymous visitor, or a bot, is not given a session just for looking at them.
+     */
+    private static final Set<Class<?>> FORM_FREE_PAGES = Set.of(LandingController.class, PrivacyController.class);
 
     private final Environment environment;
     private final ObjectProvider<ReceiptExtractionService> receiptExtractor;
@@ -41,6 +51,10 @@ public class AppChromeAdvice {
      */
     @ModelAttribute
     public void loadCsrfToken(HttpServletRequest request) {
+        if (request.getAttribute(HandlerMapping.BEST_MATCHING_HANDLER_ATTRIBUTE) instanceof HandlerMethod handler
+                && FORM_FREE_PAGES.contains(handler.getBeanType())) {
+            return;
+        }
         if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token) {
             token.getToken();
         }

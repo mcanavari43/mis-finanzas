@@ -151,6 +151,34 @@ public class CategoryService {
         return addMissingDefaults(userId, locale);
     }
 
+    /**
+     * Translates the user's default categories into the language of {@code locale}, in one transaction: a
+     * category whose name normalizes to a default of the other language gets the default at the same position
+     * of {@code locale}'s set (see {@link DefaultCategories}). Only the name changes; the id, colour, transactions
+     * and budgets stay. Renamed and custom categories never match, and a default whose translation the user
+     * already has is left as it is. Returns how many categories were renamed. Used when the user switches the
+     * UI language.
+     */
+    public int translateDefaults(long userId, Locale locale) {
+        List<String> from = DefaultCategories.otherNamesFor(locale);
+        List<String> to = DefaultCategories.namesFor(locale);
+        Integer renamed = transaction.execute(status -> {
+            int count = 0;
+            for (int i = 0; i < from.size(); i++) {
+                String target = to.get(i);
+                Category category = normalizer.existing(userId, from.get(i)).orElse(null);
+                if (category != null && normalizer.existing(userId, target).isEmpty()) {
+                    category.setDisplayName(target);
+                    category.setNormalizedKey(CategoryNormalizer.normalize(target));
+                    categories.save(category);
+                    count++;
+                }
+            }
+            return count;
+        });
+        return renamed == null ? 0 : renamed;
+    }
+
     /** Gives the category another of the twelve colour slots. */
     public Category setColor(long userId, Long id, Integer slot) {
         Category category = normalizer.find(userId, id);
