@@ -6,6 +6,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
@@ -30,6 +31,19 @@ public class AppChromeAdvice {
         this.receiptExtractor = receiptExtractor;
         this.toneResolver = toneResolver;
         this.repoUrl = repoUrl == null ? "" : repoUrl.trim();
+    }
+
+    /**
+     * Loads the CSRF token before the view renders. Spring Security defers it until the first form asks for it,
+     * and a new token is stored in the session. When that form comes after the first buffer of HTML was already
+     * sent, the session can no longer be created and the page is cut off mid-body. The demo signs visitors in
+     * without a session, so its pages always need a new one.
+     */
+    @ModelAttribute
+    public void loadCsrfToken(HttpServletRequest request) {
+        if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token) {
+            token.getToken();
+        }
     }
 
     @ModelAttribute("demoMode")
