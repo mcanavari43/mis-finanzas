@@ -1,9 +1,11 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,7 +20,9 @@ import java.util.Locale;
  * <p>Stores the choice via the shared {@link LocaleResolver} (the {@code lang}
  * cookie, see {@link LanguageCookieLocaleResolver}) and
  * redirects back to whichever page the switch was requested from, so the
- * UI language changes without a restart or data loss.
+ * UI language changes without a restart or data loss. A signed-in account's
+ * default categories follow the new language (see
+ * {@link DefaultCategoriesOnLanguageSwitch}; absent in the demo profile).
  */
 @Controller
 public class LocaleController {
@@ -28,9 +32,12 @@ public class LocaleController {
     private static final String DEFAULT_REDIRECT = "/dashboard";
 
     private final LocaleResolver localeResolver;
+    private final ObjectProvider<DefaultCategoriesOnLanguageSwitch> onLanguageSwitch;
 
-    public LocaleController(LocaleResolver localeResolver) {
+    public LocaleController(LocaleResolver localeResolver,
+                            ObjectProvider<DefaultCategoriesOnLanguageSwitch> onLanguageSwitch) {
         this.localeResolver = localeResolver;
+        this.onLanguageSwitch = onLanguageSwitch;
     }
 
     /**
@@ -42,7 +49,9 @@ public class LocaleController {
     @GetMapping("/locale/{lang}")
     public RedirectView switchLocale(@PathVariable String lang, HttpServletRequest request,
                                      HttpServletResponse response) {
-        localeResolver.setLocale(request, response, Locale.forLanguageTag(lang));
+        Locale locale = Locale.forLanguageTag(lang);
+        localeResolver.setLocale(request, response, locale);
+        onLanguageSwitch.ifAvailable(hook -> hook.accept(locale));
         String referer = request.getHeader("Referer");
         return verbatimRedirect(resolveSafeRedirect(referer, request));
     }

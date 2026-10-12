@@ -1,6 +1,12 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
+import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.service.CategoryService;
+import com.misfinanzas.expensetracker.support.Owners;
+import com.misfinanzas.expensetracker.support.TestUsers;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,8 +18,12 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,6 +46,15 @@ class BrowserLanguageIntegrationTest {
 
     @MockBean
     private ReceiptExtractionService receiptExtractor;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private CategoryRepository categories;
+
+    @Autowired
+    private CategoryService categoryService;
 
     private String page(MockHttpServletRequestBuilder request) throws Exception {
         return mockMvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -98,5 +117,33 @@ class BrowserLanguageIntegrationTest {
                 .contains(ITALIAN_LOGIN);
         assertThat(page(get("/login").header("Accept-Language", "es-AR").cookie(new Cookie("lang", "xx"))))
                 .contains(SPANISH_LOGIN);
+    }
+
+    private java.util.List<String> categoryNames(long userId) {
+        return categories.findByUserIdOrderByDisplayNameAsc(userId).stream().map(Category::getDisplayName).toList();
+    }
+
+    @Test
+    @Transactional
+    void theSwitchTranslatesTheSignedInAccountsDefaultCategories() throws Exception {
+        long owner = Owners.create(users, "switch-language@example.com");
+        categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
+        categoryService.create(owner, "Animali");
+
+        mockMvc.perform(get("/locale/es").with(user(TestUsers.principal(owner))))
+                .andExpect(status().is3xxRedirection());
+
+        assertThat(categoryNames(owner)).contains("Supermercado", "Otros", "Animali").doesNotContain("Spesa", "Altro");
+    }
+
+    @Test
+    @Transactional
+    void anAnonymousSwitchChangesNoCategories() throws Exception {
+        long owner = Owners.create(users, "switch-language-anonymous@example.com");
+        categoryService.seedDefaultsIfEmpty(owner, Locale.ITALIAN);
+
+        mockMvc.perform(get("/locale/es")).andExpect(status().is3xxRedirection());
+
+        assertThat(categoryNames(owner)).contains("Spesa", "Altro").doesNotContain("Supermercado");
     }
 }
