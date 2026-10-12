@@ -5,7 +5,7 @@
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<th:block th:replace="~{fragments/layout :: nav('ledger')}"></th:block>
+<th:block th:replace="~{fragments/layout :: appChrome('ledger')}"></th:block>
 <main id="main" class="page">
     <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
 

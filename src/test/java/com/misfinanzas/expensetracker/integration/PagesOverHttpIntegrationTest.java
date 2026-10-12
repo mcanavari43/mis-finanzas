@@ -102,6 +102,14 @@ class PagesOverHttpIntegrationTest {
         assertThat(response.body().stripTrailing()).as(path).endsWith("</html>");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/dashboard", "/transactions", "/insights", "/customize", "/settings"})
+    void aSignedInPageHasExactlyOneLanguageSwitch(String path) throws Exception {
+        String body = get(path).body();
+
+        assertThat(body.split("class=\"locale-switch\"", -1)).as(path).hasSize(2);
+    }
+
     @Test
     void theDashboardShowsTheInsightsSummaryWithItsToneSelector() throws Exception {
         assertThat(get("/dashboard").body()).contains("class=\"insight-summary-line\"", "class=\"tone-switch\"");

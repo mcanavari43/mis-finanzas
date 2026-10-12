@@ -5,7 +5,7 @@
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<th:block th:replace="~{fragments/layout :: nav('insights')}"></th:block>
+<th:block th:replace="~{fragments/layout :: appChrome('insights')}"></th:block>
 <main id="main" class="page" th:with="cur=${selectedCurrency}">
     <div class="page-header">
         <h1 class="page-title" th:text="#{insights.heading}">Monthly insights</h1>
