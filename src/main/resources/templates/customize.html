@@ -5,7 +5,7 @@
     <title th:text="#{app.title}">Mis Finanzas</title>
 </head>
 <body>
-<th:block th:replace="~{fragments/layout :: nav('customize')}"></th:block>
+<th:block th:replace="~{fragments/layout :: appChrome('customize')}"></th:block>
 <main id="main" class="page page-narrow">
     <h1 class="page-title" th:text="#{customize.heading}">Customize</h1>
     <p class="muted" th:text="#{customize.intro}">Your categories and their monthly budget, in one place.</p>

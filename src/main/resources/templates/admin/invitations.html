@@ -6,7 +6,7 @@
     <title th:text="#{admin.title}">Administration</title>
 </head>
 <body>
-<th:block th:replace="~{fragments/layout :: nav('none')}"></th:block>
+<th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
 <main id="main" class="page">
     <h1 class="page-title" th:text="#{admin.title}">Administration</h1>
     <th:block th:replace="~{admin/fragments :: tabs(${section})}"></th:block>

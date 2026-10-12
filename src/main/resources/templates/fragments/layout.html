@@ -27,7 +27,7 @@
 <body>
 <!-- App chrome: top bar plus primary navigation. "active" is one of
      dashboard | ledger | upload | expense | income | insights | customize | none. -->
-<th:block th:fragment="nav(active)">
+<th:block th:fragment="appChrome(active)">
     <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
     <div class="demo-banner" role="note" th:if="${demoMode}">
         <span th:text="#{demo.banner}">Demo with fictitious data. Everything resets every night.</span>

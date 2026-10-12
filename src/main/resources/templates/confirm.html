@@ -8,7 +8,7 @@
 <th:block th:with="navActive=${editing != null and editing ? 'ledger'
         : (formAction == '/confirm' ? 'upload'
         : (form.type != null and form.type.name() == 'INCOME' ? 'income' : 'expense'))}">
-    <th:block th:replace="~{fragments/layout :: nav(${navActive})}"></th:block>
+    <th:block th:replace="~{fragments/layout :: appChrome(${navActive})}"></th:block>
 </th:block>
 <main id="main" class="page page-narrow">
     <h1 class="page-title" th:text="${editing != null and editing} ? #{confirm.headingEdit} : #{confirm.headingNew}">Confirm</h1>
