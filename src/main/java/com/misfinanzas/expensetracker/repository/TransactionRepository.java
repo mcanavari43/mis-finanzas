@@ -174,7 +174,8 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
      * Expense totals and row counts per (case-insensitive) concept and
      * calendar month for one currency within a date range. Backs
      * recurring-charge detection; the result is bounded by distinct concepts
-     * times months.
+     * times months. Expenses without a description are left out: they have
+     * nothing in common, so grouping them would invent a recurring charge.
      */
     @Query("""
             SELECT LOWER(TRIM(t.concept)) AS conceptKey,
@@ -188,6 +189,7 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
               AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
+              AND TRIM(t.concept) <> ''
             GROUP BY LOWER(TRIM(t.concept)), YEAR(t.date), MONTH(t.date)
             """)
     List<ConceptMonthTotal> sumExpensesByConceptAndMonth(@Param("userId") Long userId,

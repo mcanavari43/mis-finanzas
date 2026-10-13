@@ -235,6 +235,22 @@ class InsightsServiceTest {
     }
 
     @Test
+    void recurringDetection_neverGroupsExpensesWithoutDescription() {
+        for (int back = 0; back < 4; back++) {
+            YearMonth month = JUNE.minusMonths(back);
+            // One undescribed expense a month, in unrelated categories, at a near-constant amount.
+            expense(month, 10, "50.00", "", back % 2 == 0 ? "Ocio" : "Farmacia");
+            expense(month, 15, "12.99", "Netflix", "Suscripciones");
+        }
+
+        MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
+
+        assertThat(insights.recurringCharges()).extracting(InsightsService.RecurringCharge::concept)
+                .containsExactly("Netflix");
+        assertThat(insights.largestExpenses()).extracting(Transaction::getConcept).contains("");
+    }
+
+    @Test
     void history_startsAtTheFirstExpenseEver_evenBeforeTheTrailingWindow() {
         expense(JUNE.minusMonths(9), 2, "60.00", "Cines", "Ocio");
         expense(JUNE, 2, "30.00", "Cines", "Ocio");

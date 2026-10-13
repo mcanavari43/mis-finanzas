@@ -64,6 +64,23 @@ class MessageBundlesTest {
                 .isEqualTo("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.");
     }
 
+    @Test
+    void transactionDescription_isCalledDescriptionEverywhere_notConceptOrMerchant() throws IOException {
+        Properties es = load("messages_es.properties");
+        Properties it = load("messages_it.properties");
+        assertThat(load("messages.properties").getProperty("confirm.concept")).isEqualTo("Descripción");
+        assertThat(es.getProperty("confirm.concept")).isEqualTo("Descripción");
+        assertThat(es.getProperty("confirm.concept.placeholder"))
+                .isEqualTo("Ej.: Supermercado Coop, alquiler, cena con amigos");
+        assertThat(it.getProperty("confirm.concept")).isEqualTo("Descrizione");
+        assertThat(it.getProperty("confirm.concept.placeholder"))
+                .isEqualTo("Es.: Supermercato Coop, affitto, cena con amici");
+        for (String key : new String[] {"landing.step.scan.text", "landing.step.scan.alt"}) {
+            assertThat(es.getProperty(key)).as(key).contains("descripción").doesNotContain("comercio");
+            assertThat(it.getProperty(key)).as(key).contains("descrizione").doesNotContain("esercente");
+        }
+    }
+
     /** The Categories page always passes one argument, so these go through MessageFormat (apostrophes doubled). */
     @Test
     void categoryPageMessagesFormatWithTheirArgumentInEveryLanguage() {

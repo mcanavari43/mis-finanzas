@@ -2,7 +2,6 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -51,7 +50,8 @@ public class TransactionForm {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate date;
 
-    @NotBlank
+    // Optional: a missing description is stored as an empty string (see TransactionCommand).
+    @Size(max = 255)
     private String concept;
 
     private Long categoryId;

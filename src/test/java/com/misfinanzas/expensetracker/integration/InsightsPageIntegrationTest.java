@@ -157,6 +157,17 @@ class InsightsPageIntegrationTest {
     }
 
     @Test
+    void largestExpenses_showTheCategoryName_whenTheDescriptionIsBlank() throws Exception {
+        Category food = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
+        expense(LocalDate.of(2026, 6, 12), "450.00", "", food);
+
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<span class=\"insight-name\">\\s*<span class=\"muted\">Supermercado</span>.*")));
+    }
+
+    @Test
     void insightsPage_rendersEmptyMonthWithoutErrors() throws Exception {
         mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "1999-01"))
                 .andExpect(status().isOk())

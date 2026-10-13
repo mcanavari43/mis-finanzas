@@ -71,6 +71,21 @@ class TransactionFormTest {
         }
     }
 
+    @Test
+    void description_isOptional_butCappedAtTheColumnLength() {
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            for (String optional : new String[] {null, "", "   "}) {
+                TransactionForm form = validForm();
+                form.setConcept(optional);
+                assertThat(validator.validate(form)).as("description '%s' must be accepted", optional).isEmpty();
+            }
+            TransactionForm form = validForm();
+            form.setConcept("x".repeat(256));
+            assertThat(validator.validateProperty(form, "concept")).isNotEmpty();
+        }
+    }
+
     private static TransactionForm validForm() {
         TransactionForm form = new TransactionForm();
         form.setAmount(new BigDecimal("1.00"));

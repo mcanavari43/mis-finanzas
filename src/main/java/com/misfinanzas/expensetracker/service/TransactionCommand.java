@@ -13,9 +13,16 @@ import java.time.LocalDate;
  * of the user's existing categories, or {@code newCategoryName}, a name that is
  * resolved through {@link CategoryNormalizer} (reusing a near-duplicate or
  * creating it). A non-blank new name wins over the id.
+ *
+ * <p>The description ({@code concept}) is optional: it is trimmed, and a
+ * missing one becomes an empty string, never null (the column is NOT NULL).
  */
 public record TransactionCommand(BigDecimal amount, String currency, LocalDate date,
                                   String concept, Long categoryId, String newCategoryName) {
+
+    public TransactionCommand {
+        concept = concept == null ? "" : concept.trim();
+    }
 
     /** A command that names its category only by name (e.g. the demo seeder). */
     public TransactionCommand(BigDecimal amount, String currency, LocalDate date, String concept,

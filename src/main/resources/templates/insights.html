@@ -108,7 +108,9 @@
         <ol class="insight-rows">
             <li class="insight-row-head" th:each="tx : ${insights.largestExpenses()}">
                 <span class="insight-name">
-                    <span th:text="${tx.concept}">Alquiler</span>
+                    <span th:unless="${#strings.isEmpty(tx.concept)}" th:text="${tx.concept}">Alquiler</span>
+                    <span class="muted" th:if="${#strings.isEmpty(tx.concept)}"
+                          th:text="${tx.category != null} ? ${tx.category.displayName} : #{confirm.type.expense}">Vivienda</span>
                     <span class="muted" th:text="${#temporals.format(tx.date, 'd MMM')}">1 jun</span>
                 </span>
                 <span class="amount amount-expense"

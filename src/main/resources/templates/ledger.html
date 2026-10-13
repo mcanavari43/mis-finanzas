@@ -87,7 +87,11 @@
             <li class="ledger-item card"
                 th:classappend="${tx.type.name() == 'INCOME'} ? 'is-income' : 'is-expense'">
                 <div class="ledger-main">
-                    <p class="ledger-concept" th:text="${tx.concept}">Mercadona</p>
+                    <!-- A blank description falls back to the category, or the type for an income. -->
+                    <p class="ledger-concept" th:unless="${#strings.isEmpty(tx.concept)}" th:text="${tx.concept}">Mercadona</p>
+                    <p class="ledger-concept muted" th:if="${#strings.isEmpty(tx.concept)}"
+                       th:text="${tx.category != null} ? ${tx.category.displayName}
+                            : (${tx.type.name() == 'INCOME'} ? #{confirm.type.income} : #{confirm.type.expense})">Supermercado</p>
                     <p class="ledger-meta">
                         <span class="pill" th:if="${tx.category != null}"
                               th:text="${tx.category.displayName}">Supermercado</span>

@@ -55,9 +55,9 @@
                   th:errors="*{date}">Date error</span>
         </div>
         <div class="field" th:classappend="${#fields.hasErrors('concept')} ? 'has-error'">
-            <label class="field-label" for="concept" th:text="#{confirm.concept}">Concept / merchant</label>
-            <input id="concept" class="input" type="text" autocomplete="off" th:field="*{concept}"
-                   aria-describedby="concept-error"/>
+            <label class="field-label" for="concept" th:text="#{confirm.concept}">Description</label>
+            <input id="concept" class="input" type="text" autocomplete="off" maxlength="255" th:field="*{concept}"
+                   th:placeholder="#{confirm.concept.placeholder}" aria-describedby="concept-error"/>
             <span id="concept-error" class="fieldError" th:if="${#fields.hasErrors('concept')}"
                   th:errors="*{concept}">Concept error</span>
         </div>
