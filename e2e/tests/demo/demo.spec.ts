@@ -36,16 +36,23 @@ test.describe('demo', () => {
     await page.getByLabel('Importe').fill('1.23');
     await page.getByLabel('Fecha').fill(today);
     await page.getByLabel('Descripción').fill(concept);
-    // Category is required for an expense; picking "+ Nueva categoría…" creates one on demand.
-    await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
-    await page.getByLabel('O crea una categoría nueva').fill('E2E');
+    // The demo account is shared by every visitor: use one of its seeded categories (index 0 is the
+    // disabled "choose" placeholder) instead of creating one, and delete the expense afterwards.
+    await page.getByLabel('Categoría', { exact: true }).selectOption({ index: 1 });
     await page.getByRole('button', { name: 'Guardar' }).click();
 
     await expect(page).toHaveURL(/\/transactions(\?|$)/);
     await expect(page.getByRole('heading', { name: 'Movimientos', level: 1 })).toBeVisible();
     const item = page.getByRole('listitem').filter({ hasText: concept });
-    await expect(item).toBeVisible();
-    await expect(item).toContainText(/1[.,]23/);
+    try {
+      await expect(item).toBeVisible();
+      await expect(item).toContainText(/1[.,]23/);
+    } finally {
+      // The delete form asks window.confirm() first; Playwright dismisses dialogs by default.
+      page.once('dialog', (dialog) => dialog.accept());
+      await item.getByRole('button', { name: 'Eliminar' }).click();
+      await expect(page.getByRole('listitem').filter({ hasText: concept })).toHaveCount(0);
+    }
     expect(consoleErrors).toEqual([]);
   });
 
