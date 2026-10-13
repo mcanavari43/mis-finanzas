@@ -3,6 +3,8 @@ package com.misfinanzas.expensetracker.security;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -114,6 +116,58 @@ class LoginThrottleFilterTest {
 
             assertThat(response.getRedirectedUrl()).as(email).isEqualTo("/login?locked");
         }
+    }
+
+    /**
+     * Only a POST to exactly /login is throttled: with the email blocked, these requests still pass through
+     * untouched. The request is built as a container would build it, with the same path as request URI and as
+     * servlet path (the dispatcher servlet is mapped to "/" and there is no context path).
+     */
+    @ParameterizedTest(name = "{0} {1} is not throttled")
+    @CsvSource({
+            "GET, /login",
+            "PUT, /login",
+            "HEAD, /login",
+            "post, /login",
+            "POST, /login/",
+            "POST, /LOGIN",
+            "POST, /Login",
+            "POST, /login/x",
+            "POST, /x/login",
+            "POST, /loginx",
+            "POST, /logout",
+            "POST, /"
+    })
+    void onlyAPostToExactlyTheLoginPathIsThrottled(String method, String path) throws Exception {
+        FilterChain chain = mock(FilterChain.class);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new LoginThrottleFilter(limiterBlocking("ana@example.com"))
+                .doFilter(request(method, path, "ana@example.com"), response, chain);
+
+        verify(chain).doFilter(any(), any());
+        assertThat(response.getRedirectedUrl()).isNull();
+    }
+
+    @Test
+    void aBlockedPostWithAQueryStringIsStillThrottled() throws Exception {
+        MockHttpServletRequest request = request("POST", "/login", "ana@example.com");
+        request.setQueryString("continue");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        new LoginThrottleFilter(limiterBlocking("ana@example.com")).doFilter(request, response, chain);
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?locked");
+        verify(chain, never()).doFilter(any(), any());
+    }
+
+    private static MockHttpServletRequest request(String method, String path, String email) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setServletPath(path);
+        request.setRemoteAddr("10.0.0.1");
+        request.setParameter("email", email);
+        return request;
     }
 
     @Test
