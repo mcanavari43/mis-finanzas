@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
-<!-- The two admin sections. "active" is users | invitations | activity. -->
+<!-- The admin sections. "active" is users | invitations | activity | requests. -->
 <nav class="chips admin-tabs" th:fragment="tabs(active)" th:aria-label="#{admin.sections}">
     <a class="chip" th:href="@{/admin/users}" th:classappend="${active == 'users'} ? 'is-active'"
        th:attr="aria-current=${active == 'users'} ? 'page' : null" th:text="#{admin.tab.users}">Users</a>
@@ -9,6 +9,15 @@
        th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
     <a class="chip" th:href="@{/admin/activity}" th:classappend="${active == 'activity'} ? 'is-active'"
        th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
+    <!-- The number of contact requests not answered yet comes from AdminNavAdvice. -->
+    <a class="chip" th:href="@{/admin/requests}" th:classappend="${active == 'requests'} ? 'is-active'"
+       th:attr="aria-current=${active == 'requests'} ? 'page' : null">
+        <span th:text="#{admin.tab.requests}">Requests</span>
+        <th:block th:if="${openRequests != null and openRequests > 0}">
+            <span class="pill admin-count" th:text="${openRequests}">2</span>
+            <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
+        </th:block>
+    </a>
 </nav>
 
 <!-- One-shot results: message KEYS only (flash attributes or the model), never a link or a token. -->
