@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -29,6 +30,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.regex.Matcher;
@@ -401,6 +404,38 @@ class AdminControllerIT {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("for Ana")))
                 .andExpect(content().string(not(containsString(raw))));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "es | /admin/invitations | label | for Ana | ¡Hola! Te invito a Mis Finanzas, mi app para organizar gastos. Creá tu cuenta con este enlace:",
+            "it | /admin/invitations | label | for Ana | Ciao! Ti invito su Mis Finanzas, la mia app per organizzare le spese. Crea il tuo account con questo link:",
+            "es | /admin/users/reset | id    | ANA     | Para elegir una nueva contraseña, usá este enlace:",
+            "it | /admin/users/reset | id    | ANA     | Per scegliere una nuova password, usa questo link:"})
+    void theIssuedLinkCanBeSharedThroughWhatsAppOrTheNativeShareSheet(String language, String path, String param,
+                                                                      String value, String messagePrefix) throws Exception {
+        String body = mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf()).header("Accept-Language", language)
+                        .param(param, "ANA".equals(value) ? String.valueOf(ana) : value))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Matcher link = LINK.matcher(body);
+        assertThat(link.find()).isTrue();
+        String expected = messagePrefix + " " + link.group();
+
+        Matcher whatsApp = Pattern.compile("<a\\s+[^>]*href=\"https://wa\\.me/\\?text=([^\"]*)\"[^>]*>").matcher(body);
+        assertThat(whatsApp.find()).as("a WhatsApp link with no phone number").isTrue();
+        String encoded = whatsApp.group(1);
+        assertThat(encoded).as("fully percent-encoded, the link's own query included")
+                .doesNotContain(" ", "&", "=", "+", "#")
+                .contains("%3D" + link.group(2));
+        assertThat(URLDecoder.decode(encoded, StandardCharsets.UTF_8)).isEqualTo(expected);
+        assertThat(whatsApp.group()).containsPattern("\\starget=\"_blank\"")
+                .containsPattern("\\srel=\"noopener noreferrer\"")
+                .doesNotContain("onclick", "style=");
+
+        assertThat(body).as("the native share button stays hidden until app.js finds navigator.share")
+                .containsPattern("<button\\s+[^>]*type=\"button\"[^>]*\\shidden[\\s>][^>]*data-share-text=\""
+                        + Pattern.quote(expected) + "\"");
     }
 
     @Test

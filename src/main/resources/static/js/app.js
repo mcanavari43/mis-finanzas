@@ -291,6 +291,21 @@
         }
     });
 
+    // "Share..." buttons (admin issued links): the phone's own share sheet, only where the browser has
+    // one. They ship hidden, so without JS or without navigator.share they never show.
+    function initShareButtons() {
+        if (typeof navigator.share !== 'function') {
+            return;
+        }
+        document.querySelectorAll('[data-share-text]').forEach(function (button) {
+            button.hidden = false;
+            button.addEventListener('click', function () {
+                // A cancelled or refused share rejects; there is nothing to report.
+                navigator.share({ text: button.getAttribute('data-share-text') }).catch(function () {});
+            });
+        });
+    }
+
     // The "+" menu of the tab bar is a plain <details> and works without this. Escape and a tap
     // elsewhere close it, and so does coming back to the page from the back-forward cache.
     function closeAddMenus(except) {
@@ -317,4 +332,5 @@
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
     document.addEventListener('DOMContentLoaded', initCategorySelects);
+    document.addEventListener('DOMContentLoaded', initShareButtons);
 })();

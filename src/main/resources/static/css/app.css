@@ -1890,6 +1890,11 @@ input[type="month"]:focus {
     margin: var(--space-2) 0;
 }
 
+/* "Share..." stays hidden until app.js finds navigator.share (.button would otherwise show it). */
+.issued-actions .button[hidden] {
+    display: none;
+}
+
 /* Copying needs app.js: without it the field can still be selected by hand. */
 html:not(.js) [data-copy-target] {
     display: none;
