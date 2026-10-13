@@ -4,7 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -34,7 +35,8 @@ public final class LoginThrottleFilter extends OncePerRequestFilter {
     static final String LOGIN_ERROR_URL = "/login?error";
     static final String LOGIN_LOCKED_URL = "/login?locked";
 
-    private static final RequestMatcher LOGIN_POST = new AntPathRequestMatcher("/login", "POST");
+    private static final RequestMatcher LOGIN_POST = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/login");
 
     private final RateLimiter limiter;
 
