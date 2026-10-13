@@ -64,6 +64,32 @@ class TransactionServiceTest {
     }
 
     @Test
+    void save_and_edit_storeAMissingOrBlankDescriptionAsATrimmedEmptyString() {
+        when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
+
+        Transaction missing = service.save(USER, TransactionType.INCOME, new TransactionCommand(
+                new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), null, null));
+        Transaction blank = service.save(USER, TransactionType.INCOME, new TransactionCommand(
+                new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), "   ", null));
+        Transaction existing = new Transaction(USER, TransactionType.INCOME, new BigDecimal("1500.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Salary", null);
+        when(transactionRepository.findByIdAndUserId(1L, USER)).thenReturn(Optional.of(existing));
+        Transaction edited = service.edit(USER, 1L, new TransactionCommand(
+                new BigDecimal("1500.00"), "EUR", LocalDate.of(2026, 6, 1), null, null));
+
+        assertThat(missing.getConcept()).isNotNull().isEmpty();
+        assertThat(blank.getConcept()).isEmpty();
+        assertThat(edited.getConcept()).isNotNull().isEmpty();
+    }
+
+    @Test
+    void transactionCommand_trimsTheDescription() {
+        assertThat(new TransactionCommand(BigDecimal.ONE, "EUR", LocalDate.of(2026, 6, 1), "  Salary ", null)
+                .concept()).isEqualTo("Salary");
+    }
+
+    @Test
     void save_expense_withNullCategoryName_throwsIllegalArgumentException() {
         TransactionService service = new TransactionService(transactionRepository, categoryNormalizer);
 

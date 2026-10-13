@@ -35,7 +35,7 @@ test.describe('demo', () => {
     await page.goto('/transactions/new?type=EXPENSE');
     await page.getByLabel('Importe').fill('1.23');
     await page.getByLabel('Fecha').fill(today);
-    await page.getByLabel('Concepto/comercio').fill(concept);
+    await page.getByLabel('Descripción').fill(concept);
     // Category is required for an expense; picking "+ Nueva categoría…" creates one on demand.
     await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
     await page.getByLabel('O crea una categoría nueva').fill('E2E');

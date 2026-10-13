@@ -134,6 +134,26 @@ class LedgerFilteringControllerTest {
     }
 
     @Test
+    void list_showsTheCategoryName_whenTheDescriptionIsBlank() throws Exception {
+        Transaction described = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("9.99"), "EUR",
+                LocalDate.of(2026, 7, 14), "Cines Yelmo", new Category(1L, "Ocio", "ocio"));
+        Transaction blank = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("40.00"), "EUR",
+                LocalDate.of(2026, 7, 12), "", new Category(1L, "Supermercado", "supermercado"));
+        Transaction blankIncome = new Transaction(1L, TransactionType.INCOME, new BigDecimal("1500.00"), "EUR",
+                LocalDate.of(2026, 7, 1), "", null);
+        when(transactionService.transactionsInPeriod(eq(1L), any(), any()))
+                .thenReturn(List.of(described, blank, blankIncome));
+
+        mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2026-07"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(
+                        containsString("<p class=\"ledger-concept\">Cines Yelmo</p>"),
+                        containsString("<p class=\"ledger-concept muted\">Supermercado</p>"),
+                        containsString("<p class=\"ledger-concept muted\">Ingreso</p>"),
+                        not(containsString("<p class=\"ledger-concept\"></p>")))));
+    }
+
+    @Test
     void list_showsEmptyStateAndNoSummary_whenRangeHasNoTransactions() throws Exception {
         mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2019-01"))
                 .andExpect(status().isOk())

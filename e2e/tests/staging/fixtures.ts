@@ -65,7 +65,7 @@ export async function addExpense(page: Page, concept: string): Promise<Locator> 
   await page.goto('/transactions/new?type=EXPENSE');
   await page.getByLabel('Importe').fill('1.23');
   await page.getByLabel('Fecha').fill(todayInMadrid());
-  await page.getByLabel('Concepto/comercio').fill(concept);
+  await page.getByLabel('Descripción').fill(concept);
   await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
   await page.getByLabel('O crea una categoría nueva').fill('E2E');
   await page.getByRole('button', { name: 'Guardar' }).click();

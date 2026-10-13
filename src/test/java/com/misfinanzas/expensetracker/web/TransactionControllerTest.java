@@ -263,17 +263,53 @@ class TransactionControllerTest {
     }
 
     @Test
-    void create_rejectsBlankConcept_andDoesNotPersist() throws Exception {
+    void create_acceptsABlankDescription_andSavesItAsAnEmptyString() throws Exception {
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("type", "INCOME")
                         .param("amount", "1500.00")
                         .param("currency", "EUR")
                         .param("date", "2026-06-01")
-                        .param("concept", ""))
+                        .param("concept", "   "))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.INCOME),
+                org.mockito.ArgumentMatchers.argThat(command -> "".equals(command.concept())));
+    }
+
+    @Test
+    void create_rejectsADescriptionLongerThanTheColumn_andDoesNotPersist() throws Exception {
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "INCOME")
+                        .param("amount", "1500.00")
+                        .param("currency", "EUR")
+                        .param("date", "2026-06-01")
+                        .param("concept", "x".repeat(256)))
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"));
 
         verify(transactionService, never()).save(anyLong(), any(), any());
+    }
+
+    @Test
+    void newForm_labelsTheDescriptionAsOptionalWithAnExamplePlaceholder_inSpanishAndItalian() throws Exception {
+        String es = mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "es"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String it = mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "it"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        org.assertj.core.api.Assertions.assertThat(es)
+                .contains("<label class=\"field-label\" for=\"concept\">Descripción</label>")
+                .containsPattern("<input id=\"concept\"[^>]*placeholder=\"Ej.: Supermercado Coop, alquiler, cena con amigos\"")
+                .doesNotContain("Concepto/comercio");
+        org.assertj.core.api.Assertions.assertThat(it)
+                .contains("<label class=\"field-label\" for=\"concept\">Descrizione</label>")
+                .containsPattern("<input id=\"concept\"[^>]*placeholder=\"Es.: Supermercato Coop, affitto, cena con amici\"")
+                .doesNotContain("Concetto/esercente");
+        org.assertj.core.api.Assertions.assertThat(es + it).doesNotContainPattern("<input id=\"concept\"[^>]*required");
     }
 
     @Test
