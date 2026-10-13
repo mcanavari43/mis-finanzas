@@ -9,6 +9,11 @@
 # Required reviewers -> add yourself, and Deployment branches -> "Selected
 # branches" -> main. See deploy/README.md, "CI/CD".
 #
+# Green-pipeline gate: the "Verify the Pipeline run" job resolves image_tag to
+# its commit and refuses to deploy unless the Pipeline run for that commit on
+# main finished with conclusion success (every job, E2E included, passed or was
+# skipped). allow_unverified bypasses it for emergency rollbacks only.
+#
 # Prod is the interim personal instance (deploy/prod/compose.yml, port 9201;
 # deploy/README.md section 13). The VPS refuses prod until its checkout has
 # that file.
@@ -21,6 +26,11 @@ on:
         description: "Image tag to deploy (sha-<7..40 hex>, as pushed by the Pipeline workflow)"
         required: true
         type: string
+      allow_unverified:
+        description: "EMERGENCY ONLY: deploy even if the tag's Pipeline run on main is missing or not green"
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -30,6 +40,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-pipeline:
+    name: Verify the Pipeline run
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # actions: read lists the Pipeline runs; contents: read resolves the commit.
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # The Pipeline run's conclusion is success only when no job failed or was
+      # cancelled: a failed E2E job (dev or staging) makes it failure, while
+      # skipped jobs (staging when disabled, the Pipeline's own "Deploy prod")
+      # do not affect it. So one conclusion check covers every E2E job.
+      - name: Require a green Pipeline run on main for this image's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          ALLOW_UNVERIFIED: ${{ inputs.allow_unverified }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7,40}$ ]]; then
+            echo "::error::image_tag must match ^sha-[0-9a-f]{7,40}\$"
+            exit 1
+          fi
+          if [ "$ALLOW_UNVERIFIED" = "true" ]; then
+            echo "::warning::allow_unverified is set: a missing or non-green Pipeline run will NOT block this prod deploy"
+          fi
+          refuse() {
+            if [ "$ALLOW_UNVERIFIED" = "true" ]; then
+              echo "::warning::GATE BYPASSED (allow_unverified): $1"
+              echo "### :warning: Prod deploy gate bypassed: $1" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::$1"
+            exit 1
+          }
+
+          prefix="${IMAGE_TAG#sha-}"
+          if ! sha="$(gh api "repos/$REPO/commits/$prefix" --jq .sha)" || [[ "$sha" != "$prefix"* ]]; then
+            refuse "no unique commit in $REPO matches $IMAGE_TAG"
+          fi
+
+          runs_url="$SERVER/$REPO/actions/workflows/pipeline.yml?query=branch%3Amain"
+          # Newest first; a re-run keeps its run id and reports its latest attempt.
+          if ! run="$(gh api "repos/$REPO/actions/workflows/pipeline.yml/runs?branch=main&event=push&head_sha=$sha&per_page=1" \
+            --jq '.workflow_runs[0] // empty | [.status, (.conclusion // "none"), .html_url] | @tsv')"; then
+            refuse "could not list the Pipeline runs for commit $sha; see $runs_url"
+          fi
+          if [ -z "$run" ]; then
+            refuse "no Pipeline run on main for commit $sha ($IMAGE_TAG); see $runs_url"
+          fi
+          IFS=$'\t' read -r status conclusion url <<<"$run"
+          if [ "$status" != "completed" ]; then
+            refuse "the Pipeline run for $IMAGE_TAG is still $status, wait for it to finish: $url"
+          fi
+          if [ "$conclusion" != "success" ]; then
+            refuse "the Pipeline run for $IMAGE_TAG concluded '$conclusion', not success: $url"
+          fi
+          echo "Pipeline run for $sha concluded success: $url"
+
   deploy-prod:
     name: Deploy to prod
     # Only from main, so the workflow file itself has been reviewed and merged.
@@ -38,6 +111,7 @@ jobs:
     # example by pushing a branch with a workflow that uses them). Once the repo
     # is public, move VPS_* into the `prod` environment, limit its deployment
     # branches to main and add required reviewers (deploy/README.md, 12.7).
+    needs: verify-pipeline
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

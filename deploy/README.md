@@ -377,7 +377,7 @@ manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ─�
 | CI | `.github/workflows/ci.yml` | Every pull request |
 | AI review | `.github/workflows/ai-review.yml` | PR opened / synchronize / ready for review (not drafts) |
 | Pipeline | `.github/workflows/pipeline.yml` | Push to `main` of `mcanavari43/mis-finanzas` |
-| Deploy prod | `.github/workflows/deploy-prod.yml` | Manual (`workflow_dispatch`) only |
+| Deploy prod | `.github/workflows/deploy-prod.yml` | Manual (`workflow_dispatch`) only; refuses a tag whose Pipeline run on `main` is not `success` (12.9) |
 
 Pipeline jobs:
 
@@ -634,6 +634,12 @@ on dev:
 ```bash
 gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234
 ```
+
+The workflow first resolves the tag to its commit and fails unless the
+Pipeline run for that commit on `main` has finished with conclusion `success`
+(so every E2E job passed or was skipped); the error names the run URL. For an
+emergency rollback to a tag whose run is missing or red, add
+`-f allow_unverified=true`: the gate then only logs a warning.
 
 ### 12.10 Branch protection (once the repo is public)
 
