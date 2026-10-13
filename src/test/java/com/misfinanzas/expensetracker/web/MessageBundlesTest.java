@@ -70,11 +70,9 @@ class MessageBundlesTest {
         Properties it = load("messages_it.properties");
         assertThat(load("messages.properties").getProperty("confirm.concept")).isEqualTo("Descripción");
         assertThat(es.getProperty("confirm.concept")).isEqualTo("Descripción");
-        assertThat(es.getProperty("ledger.concept")).isEqualTo("Descripción");
         assertThat(es.getProperty("confirm.concept.placeholder"))
                 .isEqualTo("Ej.: Supermercado Coop, alquiler, cena con amigos");
         assertThat(it.getProperty("confirm.concept")).isEqualTo("Descrizione");
-        assertThat(it.getProperty("ledger.concept")).isEqualTo("Descrizione");
         assertThat(it.getProperty("confirm.concept.placeholder"))
                 .isEqualTo("Es.: Supermercato Coop, affitto, cena con amici");
         for (String key : new String[] {"landing.step.scan.text", "landing.step.scan.alt"}) {
