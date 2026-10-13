@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
@@ -19,6 +20,7 @@ import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
+import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
@@ -167,6 +169,13 @@ public class ServiceConfig {
     public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
                                                      PasswordChangeService passwordChange) {
         return new PasswordResetService(tokens, users, passwordChange);
+    }
+
+    /** The "Quiero usarla" requests. Not in the demo, which has no landing page and no admin panel. */
+    @Bean
+    @Profile("!demo")
+    public ContactRequestService contactRequestService(ContactRequestRepository requests, Clock clock) {
+        return new ContactRequestService(requests, clock);
     }
 
     /**

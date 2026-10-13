@@ -301,6 +301,16 @@ class DemoProfileIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    /** The demo has no landing page, so the "Quiero usarla" form and its storage do not exist there. */
+    @Test
+    void theContactFormDoesNotExistInTheDemo() throws Exception {
+        mockMvc.perform(get("/contacto")).andExpect(status().isNotFound());
+        mockMvc.perform(post("/contacto").with(csrf()).param("name", "Ana").param("contact", "x")
+                .param("currentMethod", "NONE").param("wish", "y")).andExpect(status().isNotFound());
+        assertThat(applicationContext.getBeanNamesForType(
+                com.misfinanzas.expensetracker.service.ContactRequestService.class)).isEmpty();
+    }
+
     @Test
     void theDemoHasNoTokenOrRegistrationBeans() {
         assertThat(applicationContext.getBeanNamesForType(

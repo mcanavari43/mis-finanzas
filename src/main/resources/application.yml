@@ -126,6 +126,10 @@ insights:
 # Optional public repository link shown in the demo banner (https only).
 app:
   repo-url: ${APP_REPO_URL:}
+  # The public "Quiero usarla" form (/contacto): a submission that arrives sooner than this many
+  # seconds after the form was rendered is treated as a bot (thanked, but nothing is stored).
+  contact:
+    min-fill-seconds: ${APP_CONTACT_MIN_FILL_SECONDS:3}
   # Optional "Escribime por Telegram" button on the public landing page. Empty (the default) hides it;
   # otherwise it must be an https://t.me/<username> link, or startup aborts. See deploy/README.md,
   # section 13.12.

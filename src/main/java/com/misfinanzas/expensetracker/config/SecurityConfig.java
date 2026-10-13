@@ -14,6 +14,7 @@ import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
+import com.misfinanzas.expensetracker.web.ContactController;
 import com.misfinanzas.expensetracker.web.PrivacyController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
@@ -190,6 +191,8 @@ public class SecurityConfig {
                         .requestMatchers(LANDING_PATH).permitAll()
                         // The privacy notice (PrivacyController): exactly this path, readable before signing up.
                         .requestMatchers(PrivacyController.PATH).permitAll()
+                        // The "Quiero usarla" form (ContactController), GET and POST; CSRF still applies.
+                        .requestMatchers(ContactController.PATH).permitAll()
                         // The internal forward that renders the ordinary 404 page for the hidden admin area.
                         .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
                                 PathPatternRequestMatcher.withDefaults().matcher(HiddenAdminHandlers.UNMAPPED_PATH)))

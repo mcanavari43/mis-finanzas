@@ -51,7 +51,7 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-10-11")
+                .contains("2026-10-14")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")
@@ -60,11 +60,22 @@ class PrivacyPageIntegrationTest {
     }
 
     @Test
+    void theNoticeExplainsWhatTheContactFormStoresAndHowItIsDeleted() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("Formulario «Quiero usarla»")
+                .contains("no se guarda tu dirección IP")
+                .contains("No se comparte con terceros")
+                .contains("El responsable borra cada solicitud cuando ya no hace falta, o antes si lo pides")
+                .contains("protege los formularios, como el de contacto");
+    }
+
+    @Test
     void anItalianBrowserGetsTheNoticeInItalian() throws Exception {
         assertThat(page(get("/privacidad").header("Accept-Language", "it-IT,it;q=0.9")))
                 .contains("lang=\"it\"")
                 .contains("<h1 class=\"page-title\">Privacy</h1>")
                 .contains("Chi è il titolare")
+                .contains("Modulo «Voglio usarla»")
                 .contains("Foto degli scontrini")
                 .contains("I tuoi diritti");
     }
