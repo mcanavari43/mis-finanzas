@@ -408,9 +408,9 @@ class AdminControllerIT {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "es | /admin/invitations | label | for Ana | ¡Hola! Te invito a Mis Finanzas, mi app para organizar gastos. Creá tu cuenta con este link:",
+            "es | /admin/invitations | label | for Ana | ¡Hola! Te invito a Mis Finanzas, mi app para organizar gastos. Creá tu cuenta con este enlace:",
             "it | /admin/invitations | label | for Ana | Ciao! Ti invito su Mis Finanzas, la mia app per organizzare le spese. Crea il tuo account con questo link:",
-            "es | /admin/users/reset | id    | ANA     | Para elegir una nueva contraseña, usá este link:",
+            "es | /admin/users/reset | id    | ANA     | Para elegir una nueva contraseña, usá este enlace:",
             "it | /admin/users/reset | id    | ANA     | Per scegliere una nuova password, usa questo link:"})
     void theIssuedLinkCanBeSharedThroughWhatsAppOrTheNativeShareSheet(String language, String path, String param,
                                                                       String value, String messagePrefix) throws Exception {
