@@ -8,6 +8,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+    # Majors are reviewed and upgraded by hand (they usually need code changes).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: maven
     directory: /
@@ -15,6 +19,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: build
+    # Majors are reviewed and upgraded by hand (they usually need code changes).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # Keeps the pinned PostgreSQL image (tag and digest) of the production compose
   # file current. Majors are ignored on purpose: a new major needs a dump and restore.
