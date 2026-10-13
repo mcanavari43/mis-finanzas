@@ -38,6 +38,15 @@ on:
 
 permissions: {}
 
+# One run at a time on main: two quick merges used to run in parallel, and the
+# second run redeployed staging while the first one was still running its E2E
+# (502s, run 38473995439). Runs now queue instead. GitHub keeps only the newest
+# pending run, so an intermediate commit may get no run of its own; Deploy prod
+# then refuses that sha, and the newer one (which contains it) is deployed.
+concurrency:
+  group: pipeline-main
+  cancel-in-progress: false
+
 env:
   IMAGE: ghcr.io/mcanavari43/mis-finanzas
 
