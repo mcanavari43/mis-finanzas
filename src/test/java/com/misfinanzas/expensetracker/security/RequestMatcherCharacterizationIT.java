@@ -220,6 +220,16 @@ class RequestMatcherCharacterizationIT {
             "POST | /login/x        | 302 /login",
             "PUT  | /login          | 405",
             "GET  | /login          | 200",
+            "HEAD | /login          | 200",
+            "OPTIONS | /login       | 200",
+            // StrictHttpFirewall is what keeps path tricks away from the matcher: rejected before any filter.
+            "POST | /login;x=y      | 400",
+            "POST | //login         | 400",
+            "POST | /%2e/login      | 400",
+            "POST | /%2f/login      | 400",
+            "POST | /%2F/login      | 400",
+            // An encoded unreserved letter is decoded before matching: still the login path, still throttled.
+            "POST | /%6cogin        | 302 /login?locked",
     })
     void theThrottleCountsOnlyAPostToExactlyTheLoginPath(String method, String path, String expected)
             throws Exception {

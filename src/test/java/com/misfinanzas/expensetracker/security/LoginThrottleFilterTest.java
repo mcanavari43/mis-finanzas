@@ -128,6 +128,7 @@ class LoginThrottleFilterTest {
             "GET, /login",
             "PUT, /login",
             "HEAD, /login",
+            "OPTIONS, /login",
             "post, /login",
             "POST, /login/",
             "POST, /LOGIN",
