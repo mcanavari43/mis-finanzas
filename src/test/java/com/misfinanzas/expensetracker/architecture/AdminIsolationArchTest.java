@@ -43,7 +43,10 @@ class AdminIsolationArchTest {
             // The "Quiero usarla" requests: sent by visitors without an account, so nobody's financial data.
             ROOT + ".domain.ContactRequest",
             ROOT + ".domain.ContactMethod",
-            ROOT + ".service.ContactRequestService");
+            ROOT + ".domain.ContactChannel",
+            ROOT + ".service.ContactRequestService",
+            // Phone/email detection shared by the contact form and the invitation links: pure text, no data access.
+            ROOT + ".domain.ContactAddress");
 
     private static final Set<String> GUARDED_PACKAGES = Set.of(
             ROOT + ".domain", ROOT + ".repository", ROOT + ".service", ROOT + ".extraction", ROOT + ".demo");

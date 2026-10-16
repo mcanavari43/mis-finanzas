@@ -1,10 +1,17 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.domain.ContactAddress;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.springframework.validation.Errors;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -13,14 +20,20 @@ import java.util.regex.Pattern;
  * except tabs are dropped (PostgreSQL refuses NUL in text), then
  * {@link #validate} applies the same limits as the {@code contact_request} columns.
  *
+ * <p>The visitor picks one {@link ContactChannel} and fills the matching input ({@code contactWhatsapp} or
+ * {@code contactEmail}); only that one is validated and stored, normalized by {@link ContactAddress}. The
+ * other input is ignored, but both are kept when the form comes back with an error.
+ *
  * <p>{@code website} is the honeypot: hidden from people by CSS, but filled in by most bots.
  * {@link #toString()} prints no field values, which are personal data.
  */
 public class ContactForm {
 
     private String name;
-    private String contact;
-    private String currentMethod;
+    private String contactChannel;
+    private String contactWhatsapp;
+    private String contactEmail;
+    private List<String> currentMethods = new ArrayList<>();
     private String otherApp;
     private String otherAppsFeedback;
     private String wish;
@@ -31,24 +44,45 @@ public class ContactForm {
         return website != null && !website.isEmpty();
     }
 
-    /** The chosen option, or null when none (or an unknown value) was sent. */
-    public ContactMethod method() {
-        if (currentMethod == null) {
+    /** The chosen channel, or null when none (or an unknown value) was sent. */
+    public ContactChannel channel() {
+        if (contactChannel == null) {
             return null;
         }
         try {
-            return ContactMethod.valueOf(currentMethod);
+            return ContactChannel.valueOf(contactChannel);
         } catch (IllegalArgumentException e) {
             return null;
         }
     }
 
+    /** The ticked options; blank entries and unknown values are not options. */
+    public Set<ContactMethod> methods() {
+        Set<ContactMethod> methods = EnumSet.noneOf(ContactMethod.class);
+        for (String value : currentMethods) {
+            try {
+                methods.add(ContactMethod.valueOf(value));
+            } catch (IllegalArgumentException e) {
+                // Not an option of this form: ignored, so a tampered value counts as nothing chosen.
+            }
+        }
+        return methods;
+    }
+
+    /** Whether the option is ticked; the page uses it to keep the ticks when the form comes back. */
+    public boolean hasMethod(String name) {
+        return currentMethods.contains(name);
+    }
+
     public void validate(Errors errors) {
         required(errors, "name", name, ContactRequest.NAME_MAX);
-        required(errors, "contact", contact, ContactRequest.CONTACT_MAX);
-        if (method() == null) {
-            errors.rejectValue("currentMethod", "contact.error.chooseOne");
-        } else if (method() == ContactMethod.OTHER_APP) {
+        validateContact(errors);
+        Set<ContactMethod> methods = methods();
+        if (methods.isEmpty()) {
+            errors.rejectValue("currentMethods", "contact.error.chooseOne");
+        } else if (methods.contains(ContactMethod.NONE) && methods.size() > 1) {
+            errors.rejectValue("currentMethods", "contact.error.noneExclusive");
+        } else if (methods.contains(ContactMethod.OTHER_APP)) {
             maxLength(errors, "otherApp", otherApp, ContactRequest.OTHER_APP_MAX);
         }
         maxLength(errors, "otherAppsFeedback", otherAppsFeedback, ContactRequest.TEXT_MAX);
@@ -57,7 +91,30 @@ public class ContactForm {
 
     /** Only after {@link #validate} found nothing. */
     public Submission toSubmission() {
-        return new Submission(name, contact, method(), otherApp, otherAppsFeedback, wish);
+        return new Submission(name, normalizedContact().orElseThrow(), channel(), methods(), otherApp,
+                otherAppsFeedback, wish);
+    }
+
+    private void validateContact(Errors errors) {
+        ContactChannel channel = channel();
+        if (channel == null) {
+            errors.rejectValue("contactChannel", "contact.error.channel");
+        } else if (normalizedContact().isEmpty()) {
+            errors.rejectValue(channel == ContactChannel.WHATSAPP ? "contactWhatsapp" : "contactEmail",
+                    channel == ContactChannel.WHATSAPP ? "contact.error.whatsapp" : "contact.error.email");
+        }
+    }
+
+    /** The phone number or email address of the chosen channel as it is stored; empty when it is not valid. */
+    private Optional<String> normalizedContact() {
+        ContactChannel channel = channel();
+        if (channel == ContactChannel.WHATSAPP) {
+            return ContactAddress.normalizedPhone(contactWhatsapp);
+        }
+        if (channel == ContactChannel.EMAIL) {
+            return ContactAddress.wholeEmail(contactEmail).filter(address -> address.length() <= ContactRequest.CONTACT_MAX);
+        }
+        return Optional.empty();
     }
 
     private static void required(Errors errors, String field, String value, int max) {
@@ -89,20 +146,38 @@ public class ContactForm {
         this.name = clean(name);
     }
 
-    public String getContact() {
-        return contact;
+    public String getContactChannel() {
+        return contactChannel;
     }
 
-    public void setContact(String contact) {
-        this.contact = clean(contact);
+    public void setContactChannel(String contactChannel) {
+        this.contactChannel = clean(contactChannel);
     }
 
-    public String getCurrentMethod() {
-        return currentMethod;
+    public String getContactWhatsapp() {
+        return contactWhatsapp;
     }
 
-    public void setCurrentMethod(String currentMethod) {
-        this.currentMethod = clean(currentMethod);
+    public void setContactWhatsapp(String contactWhatsapp) {
+        this.contactWhatsapp = clean(contactWhatsapp);
+    }
+
+    public String getContactEmail() {
+        return contactEmail;
+    }
+
+    public void setContactEmail(String contactEmail) {
+        this.contactEmail = clean(contactEmail);
+    }
+
+    public List<String> getCurrentMethods() {
+        return currentMethods;
+    }
+
+    public void setCurrentMethods(List<String> currentMethods) {
+        this.currentMethods = currentMethods == null ? new ArrayList<>()
+                : currentMethods.stream().map(ContactForm::clean).filter(value -> value != null && !value.isEmpty())
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
 
     public String getOtherApp() {
@@ -139,6 +214,6 @@ public class ContactForm {
 
     @Override
     public String toString() {
-        return "ContactForm{currentMethod=" + currentMethod + "}";
+        return "ContactForm{contactChannel=" + contactChannel + ", currentMethods=" + currentMethods + "}";
     }
 }

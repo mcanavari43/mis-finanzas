@@ -1852,24 +1852,80 @@ input[type="month"]:focus {
 }
 
 /* ---------- Contact page ("Quiero usarla") ---------- */
-.contact-options {
+/* The spending methods: a tick and its label per row, then the "which one?" input, shown only when "Otra app"
+   is ticked (siblings, so :checked reveals it). */
+.contact-methods {
     display: grid;
-    gap: var(--space-2);
-}
-
-.contact-option {
-    display: flex;
+    grid-template-columns: 20px 1fr;
     align-items: center;
-    gap: var(--space-2);
-    min-height: 44px;
-    color: var(--text);
+    column-gap: var(--space-2);
 }
 
-.contact-option input {
+.contact-methods > legend,
+.contact-methods-error,
+.contact-other-app {
+    grid-column: 1 / -1;
+}
+
+.contact-method-input {
     width: 20px;
     height: 20px;
     margin: 0;
     accent-color: var(--accent);
+}
+
+.contact-method-label {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    color: var(--text);
+}
+
+.contact-other-app {
+    display: none;
+}
+
+#methodOTHER_APP:checked ~ .contact-other-app {
+    display: grid;
+}
+
+/* The channel choice: radio, label, radio, label, then both inputs. Siblings, so :checked reveals one. */
+.contact-channel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-2);
+}
+
+.contact-channel > legend,
+.contact-channel > p,
+.contact-channel-error {
+    flex: 0 0 100%;
+}
+
+.contact-channel-radio {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.contact-channel-label {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    margin-right: var(--space-4);
+    color: var(--text);
+}
+
+.contact-channel-input {
+    display: none;
+    flex: 0 0 100%;
+}
+
+#contactChannelWhatsapp:checked ~ .contact-channel-whatsapp,
+#contactChannelEmail:checked ~ .contact-channel-email {
+    display: grid;
 }
 
 .contact-optional {

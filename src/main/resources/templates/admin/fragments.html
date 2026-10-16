@@ -47,7 +47,8 @@
         <button class="button button-secondary" type="button" data-copy-target="issuedLink"
                 th:attr="data-copied-message=#{admin.issued.copied},data-copy-failed-message=#{admin.issued.copyFailed}"
                 th:text="#{admin.issued.copy}">Copy link</button>
-        <a class="button button-secondary" th:href="${issuedWhatsApp != null} ? ${issuedWhatsApp} : @{https://wa.me/(text=${shareText})}"
+        <a class="button button-secondary" th:unless="${issuedChannel == 'EMAIL'}"
+           th:href="${issuedWhatsApp != null} ? ${issuedWhatsApp} : @{https://wa.me/(text=${shareText})}"
            target="_blank" rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
         <span class="muted issued-recipient" th:if="${issuedWhatsAppTo != null}"><span
                 th:text="#{admin.issued.to}">to</span> <span th:text="${issuedWhatsAppTo}">+393331234567</span></span>

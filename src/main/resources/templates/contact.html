@@ -45,38 +45,69 @@
                 <span class="fieldError" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">Error</span>
             </div>
 
-            <div class="field" th:classappend="${#fields.hasErrors('contact')} ? 'has-error'">
-                <label class="field-label" for="contact" th:text="#{contact.contact}">How do I reach you?</label>
-                <input id="contact" class="input" type="text" name="contact" th:value="*{contact}" maxlength="200"
-                       autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="contactHint"
-                       required/>
-                <span id="contactHint" class="muted" th:text="#{contact.contactHint}">Email or WhatsApp.</span>
-                <span class="fieldError" th:if="${#fields.hasErrors('contact')}" th:errors="*{contact}">Error</span>
-            </div>
+            <!-- One channel, one input: the radios and the inputs are siblings, so CSS alone (:checked and ~)
+                 shows the input of the chosen channel. No script is needed. -->
+            <fieldset class="field contact-channel" th:classappend="${#fields.hasErrors('contactChannel')} ? 'has-error'">
+                <legend class="field-label" th:text="#{contact.channel}">How should I write to you?</legend>
+                <p class="muted" id="contactChannelHint" th:text="#{contact.channel.hint}">I will write only through it.</p>
+                <input id="contactChannelWhatsapp" class="contact-channel-radio" type="radio" name="contactChannel"
+                       value="WHATSAPP" th:checked="${form.contactChannel == 'WHATSAPP'}"
+                       aria-describedby="contactChannelHint" required/>
+                <label class="contact-channel-label" for="contactChannelWhatsapp"
+                       th:text="#{contact.channel.WHATSAPP}">WhatsApp</label>
+                <input id="contactChannelEmail" class="contact-channel-radio" type="radio" name="contactChannel"
+                       value="EMAIL" th:checked="${form.contactChannel == 'EMAIL'}"
+                       aria-describedby="contactChannelHint" required/>
+                <label class="contact-channel-label" for="contactChannelEmail"
+                       th:text="#{contact.channel.EMAIL}">Email</label>
+                <span class="fieldError contact-channel-error" th:if="${#fields.hasErrors('contactChannel')}"
+                      th:errors="*{contactChannel}">Error</span>
 
-            <fieldset class="field" th:classappend="${#fields.hasErrors('currentMethod')} ? 'has-error'">
-                <legend class="field-label" th:text="#{contact.method}">How do you track your spending today?</legend>
-                <div class="contact-options">
-                    <label class="contact-option" th:each="m : ${methods}">
-                        <input type="radio" name="currentMethod" th:value="${m.name()}"
-                               th:checked="${form.currentMethod == m.name()}" required/>
-                        <span th:text="#{'contact.method.' + ${m.name()}}">Option</span>
-                    </label>
+                <div class="field contact-channel-input contact-channel-whatsapp"
+                     th:classappend="${#fields.hasErrors('contactWhatsapp')} ? 'has-error'">
+                    <label class="field-label" for="contactWhatsapp" th:text="#{contact.whatsapp}">Your WhatsApp number</label>
+                    <input id="contactWhatsapp" class="input" type="tel" name="contactWhatsapp"
+                           th:value="*{contactWhatsapp}" th:placeholder="#{contact.whatsapp.placeholder}"
+                           maxlength="40" autocomplete="tel" inputmode="tel" spellcheck="false"/>
+                    <span class="fieldError" th:if="${#fields.hasErrors('contactWhatsapp')}"
+                          th:errors="*{contactWhatsapp}">Error</span>
                 </div>
-                <span class="fieldError" th:if="${#fields.hasErrors('currentMethod')}"
-                      th:errors="*{currentMethod}">Error</span>
+                <div class="field contact-channel-input contact-channel-email"
+                     th:classappend="${#fields.hasErrors('contactEmail')} ? 'has-error'">
+                    <label class="field-label" for="contactEmail" th:text="#{contact.email}">Your email</label>
+                    <input id="contactEmail" class="input" type="email" name="contactEmail"
+                           th:value="*{contactEmail}" th:placeholder="#{contact.email.placeholder}"
+                           maxlength="200" autocomplete="email" autocapitalize="none" spellcheck="false"/>
+                    <span class="fieldError" th:if="${#fields.hasErrors('contactEmail')}"
+                          th:errors="*{contactEmail}">Error</span>
+                </div>
             </fieldset>
 
-            <!-- Only kept when "Otra app" is chosen; always visible, so the page needs no script. -->
-            <div class="field" th:classappend="${#fields.hasErrors('otherApp')} ? 'has-error'">
-                <label class="field-label" for="otherApp">
-                    <span th:text="#{contact.otherApp}">Which one?</span>
-                    <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
-                </label>
-                <input id="otherApp" class="input" type="text" name="otherApp" th:value="*{otherApp}"
-                       maxlength="100" autocomplete="off"/>
-                <span class="fieldError" th:if="${#fields.hasErrors('otherApp')}" th:errors="*{otherApp}">Error</span>
-            </div>
+            <!-- Ticks and the "which one?" input are siblings, so CSS alone (:checked and ~) shows the input
+                 when "Otra app" is ticked. No script is needed. -->
+            <fieldset class="field contact-methods" th:classappend="${#fields.hasErrors('currentMethods')} ? 'has-error'">
+                <legend class="field-label" th:text="#{contact.method}">How do you track your spending today?</legend>
+                <th:block th:each="m : ${methods}">
+                    <input class="contact-method-input" type="checkbox" name="currentMethods"
+                           th:id="${'method' + m.name()}" th:value="${m.name()}"
+                           th:checked="${form.hasMethod(m.name())}"/>
+                    <label class="contact-method-label" th:for="${'method' + m.name()}"
+                           th:text="#{'contact.method.' + ${m.name()}}">Option</label>
+                </th:block>
+                <span class="fieldError contact-methods-error" th:if="${#fields.hasErrors('currentMethods')}"
+                      th:errors="*{currentMethods}">Error</span>
+
+                <div class="field contact-other-app" th:classappend="${#fields.hasErrors('otherApp')} ? 'has-error'">
+                    <label class="field-label" for="otherApp">
+                        <span th:text="#{contact.otherApp}">Which one?</span>
+                        <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
+                    </label>
+                    <input id="otherApp" class="input" type="text" name="otherApp" th:value="*{otherApp}"
+                           maxlength="100" autocomplete="off"/>
+                    <span class="fieldError" th:if="${#fields.hasErrors('otherApp')}"
+                          th:errors="*{otherApp}">Error</span>
+                </div>
+            </fieldset>
 
             <div class="field" th:classappend="${#fields.hasErrors('otherAppsFeedback')} ? 'has-error'">
                 <label class="field-label" for="otherAppsFeedback">

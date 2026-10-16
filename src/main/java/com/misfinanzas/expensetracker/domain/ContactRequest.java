@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -12,10 +13,14 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * A "Quiero usarla" request sent from the public contact form. It belongs to no account and holds
- * only what the visitor typed, the page language and the date: never an IP address.
+ * only what the visitor typed, the page language and the date: never an IP address. {@code contact} is the
+ * phone number or email address for the chosen {@link ContactChannel}; on requests from before the choice
+ * existed the channel is null and {@code contact} is free text.
  */
 @Entity
 @Table(name = "contact_request")
@@ -36,10 +41,16 @@ public class ContactRequest {
     @Column(nullable = false, updatable = false, length = CONTACT_MAX)
     private String contact;
 
+    /** How the visitor chose to be answered; null for requests sent before the form asked for it. */
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(nullable = false, updatable = false, length = 16)
-    private ContactMethod currentMethod;
+    @Column(updatable = false, length = 10)
+    private ContactChannel contactChannel;
+
+    /** How the visitor tracks spending today: one or more ticks, stored as comma-separated names. */
+    @Convert(converter = ContactMethodsConverter.class)
+    @Column(nullable = false, updatable = false, length = 100)
+    private Set<ContactMethod> currentMethods;
 
     @Column(updatable = false, length = OTHER_APP_MAX)
     private String otherApp;
@@ -65,11 +76,13 @@ public class ContactRequest {
         // JPA
     }
 
-    public ContactRequest(String name, String contact, ContactMethod currentMethod, String otherApp,
-                          String otherAppsFeedback, String wish, String locale, Instant createdAt) {
+    public ContactRequest(String name, String contact, ContactChannel contactChannel,
+                          Set<ContactMethod> currentMethods, String otherApp, String otherAppsFeedback, String wish, String locale,
+                          Instant createdAt) {
         this.name = name;
         this.contact = contact;
-        this.currentMethod = currentMethod;
+        this.contactChannel = contactChannel;
+        this.currentMethods = EnumSet.copyOf(currentMethods);
         this.otherApp = otherApp;
         this.otherAppsFeedback = otherAppsFeedback;
         this.wish = wish;
@@ -89,8 +102,12 @@ public class ContactRequest {
         return contact;
     }
 
-    public ContactMethod getCurrentMethod() {
-        return currentMethod;
+    public ContactChannel getContactChannel() {
+        return contactChannel;
+    }
+
+    public Set<ContactMethod> getCurrentMethods() {
+        return currentMethods;
     }
 
     public String getOtherApp() {

@@ -196,8 +196,9 @@ test.describe('staging: signed in as the E2E admin', () => {
       await expect(visitor.getByRole('heading', { name: '¡Gracias por el interés!', level: 1 })).toBeVisible();
 
       await visitor.getByLabel('¿Cómo te llamás?').fill(name);
-      await visitor.getByLabel('¿Cómo te contacto?').fill('e2e@example.test');
-      await visitor.getByLabel('Otra app').check();
+      await visitor.getByRole('radio', { name: 'Email' }).check();
+      await visitor.getByLabel('Tu email').fill('e2e@example.test');
+      await visitor.getByRole('checkbox', { name: 'Otra app' }).check();
       await visitor.getByLabel('¿Cuál?').fill('E2E app');
       await visitor.getByLabel('¿Qué te gustaría que esta app haga por vos?').fill('Que el E2E pase.');
       // Submissions faster than the minimum fill time (3 s) are treated as bots and silently dropped.
