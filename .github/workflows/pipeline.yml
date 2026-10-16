@@ -1,5 +1,6 @@
 # The delivery pipeline for main, one chained graph per push:
 #
+#                                           (skipped unless DEMO_ENABLED)
 #   Unit tests ─────────┐                ┌─► Deploy dev (demo) ─► E2E dev ─────┐
 #   PostgreSQL ITs ─────┼─► Build image ─┤                                     ├─► Deploy prod
 #   Deploy script tests ┘                └─► Deploy staging ─► E2E staging ────┘   (skipped unless enabled)
@@ -245,6 +246,11 @@ jobs:
   deploy-dev:
     name: Deploy dev (demo)
     needs: build
+    # SKIPPED unless the repository variable DEMO_ENABLED is 'true'. The public
+    # demo is off (2026-10-16): it cost pipeline minutes and fixes of its own.
+    # E2E dev is skipped with it. Turning it back on also needs the demo
+    # container running on the VPS (deploy/README.md, demo section).
+    if: vars.DEMO_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -499,7 +505,7 @@ jobs:
     name: Deploy prod
     needs: [build, e2e-dev, e2e-staging]
     # SKIPPED unless the repository variable PROD_PIPELINE_ENABLED is 'true'.
-    # E2E dev must pass; E2E staging must pass too once STAGING_ENABLED is 'true'
+    # E2E dev must pass while DEMO_ENABLED is 'true'; E2E staging must pass too once STAGING_ENABLED is 'true'
     # (while staging is off its jobs are skipped, which must not block prod).
     #
     # On a public repo, configure required reviewers on the `prod` environment
@@ -511,7 +517,7 @@ jobs:
       !cancelled() &&
       vars.PROD_PIPELINE_ENABLED == 'true' &&
       needs.build.result == 'success' &&
-      needs.e2e-dev.result == 'success' &&
+      (vars.DEMO_ENABLED != 'true' || needs.e2e-dev.result == 'success') &&
       (vars.STAGING_ENABLED != 'true' || needs.e2e-staging.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
