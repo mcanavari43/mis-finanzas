@@ -79,8 +79,27 @@ class ContactRequestMigrationTest {
                 + " WHERE table_name = 'contact_request'", String.class);
 
         assertThat(columns).containsExactlyInAnyOrder("id", "name", "contact", "current_method", "other_app",
-                "other_apps_feedback", "wish", "locale", "created_at", "handled_at");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.referential_constraints"
-                + " WHERE constraint_name LIKE '%contact_request%'", Integer.class)).isZero();
+                "other_apps_feedback", "wish", "locale", "created_at", "handled_at", "invitation_id");
+        assertThat(jdbc.queryForList("SELECT constraint_name FROM information_schema.referential_constraints"
+                + " WHERE constraint_name LIKE '%contact_request%'", String.class))
+                .containsExactly("fk_contact_request_invitation");
+    }
+
+    @Test
+    void theInvitationLinkMustExistAndIsDroppedWhenTheInvitationIsDeleted() {
+        jdbc.update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
+                + " VALUES ('a@example.com', 'x', 'ADMIN', TRUE, NOW())");
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at)"
+                + " VALUES ('INVITATION', 'h1', 1, NOW(), NOW())");
+        long invitation = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+        jdbc.update(INSERT, "Ana", "x", "NONE", null, null, "y", "es");
+        jdbc.update("UPDATE contact_request SET invitation_id = ?", invitation);
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE contact_request SET invitation_id = 999"))
+                .hasMessageContaining("fk_contact_request_invitation");
+
+        jdbc.update("DELETE FROM account_token");
+
+        assertThat(jdbc.queryForObject("SELECT invitation_id IS NULL FROM contact_request", Boolean.class)).isTrue();
     }
 }

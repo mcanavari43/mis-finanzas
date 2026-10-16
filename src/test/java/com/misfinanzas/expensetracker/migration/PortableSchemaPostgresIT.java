@@ -509,6 +509,20 @@ class PortableSchemaPostgresIT {
     }
 
     @Test
+    void deletingAnInvitationDropsItsLinkFromTheContactRequest() {
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at)"
+                + " VALUES ('INVITATION', 'contact-request-hash', ?, NOW(), NOW())", userId);
+        long invitation = jdbc.queryForObject("SELECT id FROM account_token WHERE token_hash = 'contact-request-hash'",
+                Long.class);
+        jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null, "y", "es");
+        jdbc.update("UPDATE contact_request SET invitation_id = ?", invitation);
+
+        jdbc.update("DELETE FROM account_token WHERE id = ?", invitation);
+
+        assertThat(jdbc.queryForObject("SELECT invitation_id IS NULL FROM contact_request", Boolean.class)).isTrue();
+    }
+
+    @Test
     void contactRequestsRoundTripThroughJpaNewestFirst(@Autowired ContactRequestRepository requests) {
         Instant earlier = Instant.parse("2026-10-13T08:00:00Z");
         requests.save(new ContactRequest("Ana", "ana@example.com", ContactMethod.OTHER_APP, "Fintonic", null, "y",
