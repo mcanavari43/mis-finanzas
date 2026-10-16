@@ -146,8 +146,10 @@ public class ServiceConfig {
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock,
-                                                   CategoryNormalizer categoryNormalizer) {
-        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer);
+                                                   CategoryNormalizer categoryNormalizer,
+                                                   AccountAuditRecorder audit) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer,
+                audit);
     }
 
     /**
@@ -175,16 +177,18 @@ public class ServiceConfig {
     @Bean
     @Profile("!demo")
     public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
-                                                     PasswordChangeService passwordChange) {
-        return new PasswordResetService(tokens, users, passwordChange);
+                                                     PasswordChangeService passwordChange,
+                                                     AccountAuditRecorder audit) {
+        return new PasswordResetService(tokens, users, passwordChange, audit);
     }
 
     /** The "Quiero usarla" requests. Not in the demo, which has no landing page and no admin panel. */
     @Bean
     @Profile("!demo")
     public ContactRequestService contactRequestService(ContactRequestRepository requests,
-                                                       AccountTokenRepository tokens, Clock clock) {
-        return new ContactRequestService(requests, tokens, clock);
+                                                       AccountTokenRepository tokens, AccountAuditRecorder audit,
+                                                       Clock clock) {
+        return new ContactRequestService(requests, tokens, audit, clock);
     }
 
     /**

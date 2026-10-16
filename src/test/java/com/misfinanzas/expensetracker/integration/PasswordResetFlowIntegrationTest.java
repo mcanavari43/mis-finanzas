@@ -93,6 +93,7 @@ class PasswordResetFlowIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM persistent_logins");
         jdbc.update("DELETE FROM account_token");
         // Signing in gives an account without categories the default ones, so they go before their owners.
@@ -174,6 +175,17 @@ class PasswordResetFlowIntegrationTest {
         mockMvc.perform(post("/login").with(csrf()).param("email", "ana@example.com").param("password", NEW))
                 .andExpect(redirectedUrl("/dashboard"));
         mockMvc.perform(get("/reset").param("token", raw)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void usingTheLinkAuditsResetUsedWithTheUserAsActor() throws Exception {
+        mockMvc.perform(post("/reset").with(csrf()).param("token", resetLink()).param("password", NEW)
+                        .param("confirmPassword", NEW))
+                .andExpect(redirectedUrl("/login?reset"));
+
+        assertThat(jdbc.queryForMap("SELECT action, actor_user_id, target_user_id, detail FROM account_audit"))
+                .containsEntry("action", "RESET_USED").containsEntry("actor_user_id", ana)
+                .containsEntry("target_user_id", null).containsEntry("detail", null);
     }
 
     @Test

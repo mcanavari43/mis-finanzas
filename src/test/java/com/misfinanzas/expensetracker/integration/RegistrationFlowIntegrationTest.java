@@ -81,6 +81,7 @@ class RegistrationFlowIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM categories"); // new accounts get default categories
         jdbc.update("DELETE FROM users");
@@ -159,6 +160,24 @@ class RegistrationFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/dashboard"));
         mockMvc.perform(get("/register").param("token", raw)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void registeringThroughTheFormAuditsInvitationUsedWithTheNewAccountAsActor() throws Exception {
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.invitation(TokenCodec.hash(raw), admin, "Ana", Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600)));
+
+        mockMvc.perform(post("/register").with(csrf()).param("token", raw).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/login?registered"));
+
+        long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
+        assertThat(jdbc.queryForMap("SELECT action, actor_user_id, target_user_id, detail FROM account_audit"))
+                .containsEntry("action", "INVITATION_USED").containsEntry("actor_user_id", ana)
+                .containsEntry("target_user_id", null).containsEntry("detail", "Ana");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE detail LIKE ?", Integer.class,
+                "%" + raw + "%")).isZero();
     }
 
     @Test

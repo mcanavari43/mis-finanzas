@@ -108,6 +108,14 @@ public class AccountTokenService {
         return tokens.findByTokenHash(TokenCodec.hash(rawToken)).map(AccountToken::getUserId);
     }
 
+    /**
+     * The stored token behind a raw one, whatever its state (used, revoked or expired included), for reading its
+     * note or purpose. Empty when the raw value is implausible or unknown.
+     */
+    public Optional<AccountToken> find(String rawToken) {
+        return plausible(rawToken) ? tokens.findByTokenHash(TokenCodec.hash(rawToken)) : Optional.empty();
+    }
+
     /** True when this call consumed the token; false when it is unknown, used, revoked, expired or of another purpose. */
     public boolean redeem(String rawToken, TokenPurpose purpose) {
         if (!plausible(rawToken)) {

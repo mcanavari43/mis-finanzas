@@ -1,11 +1,14 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.AuditAction;
 import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.Clock;
@@ -93,12 +96,17 @@ public class ContactRequestService {
     static final int LIST_LIMIT = 200;
 
     private final ContactRequestRepository requests;
+    private static final Logger log = LoggerFactory.getLogger(ContactRequestService.class);
+
     private final AccountTokenRepository tokens;
+    private final AccountAuditRecorder audit;
     private final Clock clock;
 
-    public ContactRequestService(ContactRequestRepository requests, AccountTokenRepository tokens, Clock clock) {
+    public ContactRequestService(ContactRequestRepository requests, AccountTokenRepository tokens,
+                                 AccountAuditRecorder audit, Clock clock) {
         this.requests = requests;
         this.tokens = tokens;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -106,9 +114,23 @@ public class ContactRequestService {
         String otherApp = submission.currentMethods().contains(ContactMethod.OTHER_APP)
                 ? blankToNull(submission.otherApp()) : null;
         String language = locale != null && "it".equals(locale.getLanguage()) ? "it" : "es";
-        return requests.save(new ContactRequest(submission.name(), submission.contact(),
+        ContactRequest saved = requests.save(new ContactRequest(submission.name(), submission.contact(),
                 submission.contactChannel(), submission.currentMethods(), otherApp,
                 blankToNull(submission.otherAppsFeedback()), submission.wish(), language, clock.instant()));
+        recordReceived(saved);
+        return saved;
+    }
+
+    /**
+     * Audits the arrival (no actor: a visitor; the detail is the name). A failure here is logged and swallowed: the
+     * request is already stored, and losing it over a log entry would be the worse outcome.
+     */
+    private void recordReceived(ContactRequest request) {
+        try {
+            audit.record(null, null, AuditAction.REQUEST_RECEIVED, request.getName());
+        } catch (RuntimeException e) {
+            log.warn("The audit entry for a contact request could not be written ({})", e.getClass().getSimpleName());
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.service;
 
+import com.misfinanzas.expensetracker.domain.AuditAction;
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.repository.UserRepository;
@@ -24,12 +25,14 @@ public class PasswordResetService {
     private final AccountTokenService tokens;
     private final UserRepository users;
     private final PasswordChangeService passwordChange;
+    private final AccountAuditRecorder audit;
 
     public PasswordResetService(AccountTokenService tokens, UserRepository users,
-                                PasswordChangeService passwordChange) {
+                                PasswordChangeService passwordChange, AccountAuditRecorder audit) {
         this.tokens = tokens;
         this.users = users;
         this.passwordChange = passwordChange;
+        this.audit = audit;
     }
 
     /** Read-only check, for rendering the form; does not consume the link. */
@@ -51,8 +54,15 @@ public class PasswordResetService {
      */
     public void reset(String rawToken, String newPassword) {
         User user = usableTarget(rawToken).orElseThrow(PasswordResetService::invalidLink);
-        passwordChange.apply(user, newPassword, null, () -> tokens.redeem(rawToken, TokenPurpose.PASSWORD_RESET),
-                true);
+        // The claim runs inside the password change's transaction, so RESET_USED is recorded (actor: the user)
+        // only together with the new password and rolls back with it.
+        passwordChange.apply(user, newPassword, null, () -> {
+            boolean claimed = tokens.redeem(rawToken, TokenPurpose.PASSWORD_RESET);
+            if (claimed) {
+                audit.record(user.getId(), null, AuditAction.RESET_USED);
+            }
+            return claimed;
+        }, true);
     }
 
     private Optional<User> usableTarget(String rawToken) {
