@@ -579,6 +579,7 @@ Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
 | Repository variable | Value |
 |---|---|
+| `DEMO_ENABLED` | `true` turns on the Pipeline's "Deploy dev (demo)" and "E2E dev" jobs. Unset since 2026-10-16: the public demo is off and its container is stopped on the VPS (`docker compose -f deploy/demo/compose.yml down`). |
 | `STAGING_ENABLED` | `true` turns on the Pipeline's "Deploy staging" and "E2E staging" jobs. Set it only once the VPS side of section 15 exists (15.7). |
 | `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" job. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
 
