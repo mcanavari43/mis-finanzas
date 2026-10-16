@@ -27,4 +27,22 @@ class TransactionCommandTest {
     void realConcept_isTrimmedAndKept(String concept) {
         assertThat(withConcept(concept).concept()).isEqualTo(concept.trim());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "NULL", " Null "})
+    void literalNullNewCategory_isTreatedAsBlank(String name) {
+        TransactionCommand command = new TransactionCommand(new BigDecimal("1.00"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", 1L, name);
+
+        assertThat(command.newCategoryName()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Farmacia", "Nullarbor"})
+    void realNewCategory_isKept(String name) {
+        TransactionCommand command = new TransactionCommand(new BigDecimal("1.00"), "EUR",
+                LocalDate.of(2026, 6, 10), "Mercadona", 1L, name);
+
+        assertThat(command.newCategoryName()).isEqualTo(name);
+    }
 }

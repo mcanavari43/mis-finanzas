@@ -95,9 +95,6 @@ public class ReceiptController {
         model.addAttribute("form", toForm(userId, result));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", !result.readable());
-        // A readable scan without a description: the field stays empty and a notice says why.
-        model.addAttribute("conceptMissingNotice",
-                result.readable() && (result.merchant() == null || result.merchant().isBlank()));
         addCategories(model, userId);
         return "confirm";
     }
@@ -161,6 +158,8 @@ public class ReceiptController {
             form.setCurrency(result.currency());
             form.setDate(result.date());
             form.setConcept(result.merchant());
+            // A readable scan without a description: the field stays empty and a hint says why.
+            form.setConceptMissing(result.merchant() == null || result.merchant().isBlank());
             transactionService.existingCategory(userId, result.category()).ifPresentOrElse(
                     category -> form.setCategoryId(category.getId()),
                     () -> form.setNewCategory(result.category()));

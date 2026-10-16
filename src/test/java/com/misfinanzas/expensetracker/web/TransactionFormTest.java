@@ -93,4 +93,26 @@ class TransactionFormTest {
         form.setConcept("Test");
         return form;
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"null", "NULL", " Null "})
+    void newCategoryNamedNull_isNotANewCategory(String name) {
+        TransactionForm form = new TransactionForm();
+        form.setNewCategory(name);
+
+        assertThat(form.hasNewCategory()).isFalse();
+        assertThat(form.getNewCategory()).isEmpty();
+    }
+
+    @Test
+    void conceptMissingNotice_showsOnlyWhileTheDescriptionIsStillEmpty() {
+        TransactionForm form = new TransactionForm();
+        assertThat(form.showConceptMissingNotice()).isFalse();
+
+        form.setConceptMissing(true);
+        assertThat(form.showConceptMissingNotice()).isTrue();
+
+        form.setConcept("Mercadona");
+        assertThat(form.showConceptMissingNotice()).isFalse();
+    }
 }

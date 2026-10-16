@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.service.TransactionCommand;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
@@ -58,6 +59,10 @@ public class TransactionForm {
 
     @Size(max = 255)
     private String newCategory;
+
+    // Set when a receipt scan found no description; posted back in a hidden field so the hint survives a
+    // re-render after a validation error. It only toggles a hint, so a tampered value is harmless.
+    private boolean conceptMissing;
 
     public static TransactionForm fromTransaction(Transaction transaction) {
         TransactionForm form = new TransactionForm();
@@ -122,8 +127,22 @@ public class TransactionForm {
         return newCategory;
     }
 
+    /** The text "null" (any case) is a stringified missing value, so it counts as no new category. */
     public void setNewCategory(String newCategory) {
-        this.newCategory = newCategory;
+        this.newCategory = TransactionCommand.isLiteralNull(newCategory) ? "" : newCategory;
+    }
+
+    public boolean isConceptMissing() {
+        return conceptMissing;
+    }
+
+    public void setConceptMissing(boolean conceptMissing) {
+        this.conceptMissing = conceptMissing;
+    }
+
+    /** The "no description on the receipt" hint shows while the scan had none and the field is still empty. */
+    public boolean showConceptMissingNotice() {
+        return conceptMissing && (concept == null || concept.isBlank());
     }
 
     /** True when the form names a category to create rather than an existing one. */
