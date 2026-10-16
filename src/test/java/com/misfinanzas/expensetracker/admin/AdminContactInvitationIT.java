@@ -12,7 +12,7 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -59,7 +59,7 @@ class AdminContactInvitationIT {
     private JdbcTemplate jdbc;
 
     /** The real service; a test can make something happen while it is creating the invitation. */
-    @SpyBean
+    @MockitoSpyBean
     private AdminAccountService accounts;
 
     private long boss;

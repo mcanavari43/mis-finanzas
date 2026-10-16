@@ -25,7 +25,7 @@ spring:
 # No provider keys exist in configuration any more: they are per-user and
 # stored encrypted. A test user with no saved key gets the manual-entry
 # fallback (NoApiKeyStartupIntegrationTest relies on this); tests that need an
-# extraction result @MockBean the ReceiptExtractionService.
+# extraction result @MockitoBean the ReceiptExtractionService.
 
 # Fixed, throwaway master key (32 zero bytes, base64) so the cipher bean exists in
 # every full-context test. Never a real key; CryptoConfigTest covers the

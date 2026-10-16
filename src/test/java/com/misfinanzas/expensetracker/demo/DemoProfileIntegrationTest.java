@@ -30,6 +30,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
@@ -408,7 +409,7 @@ class DemoProfileIntegrationTest {
     void healthIsTheOnlyExposedEndpoint_withoutDetails() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
-                .andExpect(content().json("{\"status\":\"UP\"}", true));
+                .andExpect(content().json("{\"status\":\"UP\"}", JsonCompareMode.STRICT));
         mockMvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
         mockMvc.perform(get("/actuator/beans")).andExpect(status().isNotFound());
     }
