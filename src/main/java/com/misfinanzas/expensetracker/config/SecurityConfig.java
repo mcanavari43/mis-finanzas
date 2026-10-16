@@ -43,11 +43,11 @@ import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.security.web.session.HttpSessionEventPublisher;
 
 import javax.sql.DataSource;
 import java.security.SecureRandom;
@@ -182,7 +182,7 @@ public class SecurityConfig {
         common(http);
         LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock, onSignIn);
         HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
-        AntPathRequestMatcher adminPaths = new AntPathRequestMatcher(ADMIN_PATHS);
+        RequestMatcher adminPaths = PathPatternRequestMatcher.withDefaults().matcher(ADMIN_PATHS);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         // The public landing page (LandingController); a signed-in user is sent on to the dashboard.
@@ -192,7 +192,8 @@ public class SecurityConfig {
                         .requestMatchers(PrivacyController.PATH).permitAll()
                         // The internal forward that renders the ordinary 404 page for the hidden admin area.
                         .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
-                                new AntPathRequestMatcher(HiddenAdminHandlers.UNMAPPED_PATH))).permitAll()
+                                PathPatternRequestMatcher.withDefaults().matcher(HiddenAdminHandlers.UNMAPPED_PATH)))
+                                .permitAll()
                         // Admin only; everyone else (anonymous included) is answered 404, see HiddenAdminHandlers.
                         .requestMatchers(ADMIN_PATHS).hasRole("ADMIN")
                         .anyRequest().authenticated())
