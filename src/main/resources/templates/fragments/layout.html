@@ -156,7 +156,7 @@
      stores the tone and returns to this same page, query string included. -->
 <!-- Shown on the dashboard and the settings page to a user whose password was reset with an admin-issued link. -->
 <p class="notice notice-warning" role="status" th:fragment="adminResetNotice(at)"
-   th:text="#{account.adminReset.notice(${#temporals.format(at, 'd MMM yyyy HH:mm')})}">
+   th:text="#{account.adminReset.notice(${dateTime.format(at)})}">
     Your password was reset with a link issued by the administrator.</p>
 
 <div class="tone-switch" role="group" th:fragment="toneSwitch" th:aria-label="#{tone.switch}">

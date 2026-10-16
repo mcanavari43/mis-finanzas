@@ -410,7 +410,7 @@ class AdminControllerIT {
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(body).contains("boss@example.com", "ana@example.com", "2026-10-01 08:00", "2026-10-09 12:34");
+        assertThat(body).contains("boss@example.com", "ana@example.com", "datetime=\"2026-10-01T08:00:00Z\"", "datetime=\"2026-10-09T12:34:00Z\"");
         assertThat(body).doesNotContain("secret-hash-marker", "987654", "Ana-private-concept", "Supermercado");
     }
 
@@ -832,7 +832,7 @@ class AdminControllerIT {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).contains("ana@example.org", "Otra app", "Fintonic", "Too many ads.\nAnd slow.",
-                "Wish of Ana", "2026-10-12 09:00 UTC", "2026-10-13 18:30 UTC", "Sin responder", "Respondida",
+                "Wish of Ana", "datetime=\"2026-10-12T09:00:00Z\"", "datetime=\"2026-10-13T18:30:00Z\"", "Sin responder", "Respondida",
                 "Marcar como respondida", "Marcar como sin responder", "IT");
         assertThat(body.indexOf("Wish of Ben")).isLessThan(body.indexOf("Wish of Ana"));
         assertThat(body).containsPattern("<span class=\"pill admin-count\">1</span>");

@@ -48,7 +48,6 @@ public class AdminUserController {
     public String activity(@RequestParam(value = "q", required = false) String q, Model model) {
         model.addAttribute("activity", accounts.recentActivity(q));
         model.addAttribute("q", q == null ? "" : q.strip());
-        model.addAttribute("dateTime", AdminDates.FORMAT);
         model.addAttribute("section", "activity");
         return "admin/activity";
     }
@@ -123,7 +122,6 @@ public class AdminUserController {
     private String page(Model model) {
         model.addAttribute("accounts", accounts.listUsers());
         model.addAttribute("resets", accounts.pendingPasswordResets());
-        model.addAttribute("dateTime", AdminDates.FORMAT);
         model.addAttribute("section", "users");
         return "admin/users";
     }

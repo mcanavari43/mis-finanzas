@@ -9,7 +9,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
@@ -30,10 +29,10 @@ class AdminResetNoticeServiceTest {
     }
 
     @Test
-    void aRecentAdminResetIsReportedWithItsDateAndTime() {
+    void aRecentAdminResetIsReportedAsTheInstantItHappened() {
         when(users.findPasswordResetByAdminAtById(7L)).thenReturn(Optional.of(NOW.minus(Duration.ofMinutes(90))));
 
-        assertThat(service().noticeFor(7L)).contains(LocalDateTime.of(2026, 10, 10, 8, 30));
+        assertThat(service().noticeFor(7L)).contains(Instant.parse("2026-10-10T08:30:00Z"));
     }
 
     @Test
@@ -59,11 +58,11 @@ class AdminResetNoticeServiceTest {
     }
 
     @Test
-    void theTimeIsTheLocalTimeOfTheClockZone() {
+    void theInstantDoesNotDependOnTheClockZone() {
         when(users.findPasswordResetByAdminAtById(7L)).thenReturn(Optional.of(Instant.parse("2026-10-10T09:30:00Z")));
         AdminResetNoticeService madrid = new AdminResetNoticeService(users,
                 Clock.fixed(NOW, java.time.ZoneId.of("Europe/Madrid")), WINDOW);
 
-        assertThat(madrid.noticeFor(7L)).contains(LocalDateTime.of(2026, 10, 10, 11, 30));
+        assertThat(madrid.noticeFor(7L)).contains(Instant.parse("2026-10-10T09:30:00Z"));
     }
 }

@@ -5,7 +5,6 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -26,11 +25,13 @@ public class AdminResetNoticeService {
         this.window = window;
     }
 
-    /** The moment (in the application's zone) the account's password was reset by admin link, while the notice is due. */
-    public Optional<LocalDateTime> noticeFor(long userId) {
+    /**
+     * The moment the account's password was reset by admin link, while the notice is due. The page prints it in the
+     * viewer's own time zone.
+     */
+    public Optional<Instant> noticeFor(long userId) {
         Instant earliest = clock.instant().minus(window);
         return users.findPasswordResetByAdminAtById(userId)
-                .filter(at -> at.isAfter(earliest))
-                .map(at -> LocalDateTime.ofInstant(at, clock.getZone()));
+                .filter(at -> at.isAfter(earliest));
     }
 }

@@ -62,7 +62,7 @@
     </div>
     <p class="muted">
         <span th:text="#{admin.issued.expires}">Expires</span>:
-        <span th:text="${dateTime.format(issued.expiresAt())}">2026-10-17 08:00 UTC</span>
+        <time th:datetime="${dateTime.iso(issued.expiresAt())}" th:title="${dateTime.absolute(issued.expiresAt())}" th:text="${dateTime.format(issued.expiresAt())}">hace 5 min</time>
     </p>
 </section>
 </body>

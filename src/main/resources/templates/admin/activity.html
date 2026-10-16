@@ -42,7 +42,7 @@
                 </th:block>
                 &middot;
                 <span th:text="#{admin.activity.when}">Date</span>:
-                <span th:text="${dateTime.format(a.createdAt())}">2026-10-10 10:00 UTC</span>
+                <time th:datetime="${dateTime.iso(a.createdAt())}" th:title="${dateTime.absolute(a.createdAt())}" th:text="${dateTime.format(a.createdAt())}">hace 5 min</time>
             </p>
         </li>
     </ul>

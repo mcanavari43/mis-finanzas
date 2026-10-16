@@ -81,7 +81,6 @@ public class AdminInvitationController {
 
     private String page(Model model) {
         model.addAttribute("invitations", accounts.pendingInvitations());
-        model.addAttribute("dateTime", AdminDates.FORMAT);
         model.addAttribute("section", "invitations");
         return "admin/invitations";
     }

@@ -145,6 +145,9 @@ app:
   # visible to the user after the reset (a Spring duration, e.g. 2h, 30m). It is also cleared when
   # the user changes their own password. Not dismissable on purpose (see AdminResetNoticeService).
   password-reset-notice-window: ${APP_PASSWORD_RESET_NOTICE_WINDOW:2h}
+  # The time zone dates are shown in until the browser reports its own (the "tz" cookie, set by app.js):
+  # a first visit, a browser without JavaScript, or a cookie that is not a zone. An IANA id.
+  default-zone: ${APP_DEFAULT_ZONE:Europe/Rome}
   tokens:
     # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 24h). Default 48h.
     # The maximum is 48h: startup fails with a clear message if it is configured higher.
