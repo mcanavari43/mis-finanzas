@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.migration;
 import org.junit.jupiter.api.BeforeEach;
 import com.misfinanzas.expensetracker.support.Owners;
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.domain.Transaction;
@@ -505,6 +506,29 @@ class PortableSchemaPostgresIT {
                 "y", "fr")).hasMessageContaining("ck_contact_request_locale");
     }
 
+    // ---------- V11 contact_request.contact_channel ----------
+
+    @Test
+    void aContactRequestStartsWithoutAChannelAndBothChannelsAreAccepted() {
+        jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "WhatsApp", "NONE", null, null, "y", "es");
+
+        assertThat(jdbc.queryForObject("SELECT contact_channel IS NULL FROM contact_request", Boolean.class))
+                .isTrue();
+        jdbc.update(ContactRequestMigrationTest.SET_CHANNEL, "WHATSAPP");
+        jdbc.update(ContactRequestMigrationTest.SET_CHANNEL, "EMAIL");
+        assertThat(jdbc.queryForObject("SELECT contact_channel FROM contact_request", String.class))
+                .isEqualTo("EMAIL");
+    }
+
+    // Exactly one rejected statement here: see the note on the V10 checks above (25P02).
+    @Test
+    void anUnknownContactChannelIsRejectedByTheCheck() {
+        jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null, "y", "es");
+
+        assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.SET_CHANNEL, "SMS"))
+                .hasMessageContaining("ck_contact_request_channel");
+    }
+
     @Test
     void contactRequestTextsAreBoundedByTheirColumns() {
         jdbc.update(ContactRequestMigrationTest.INSERT, "n".repeat(100), "c".repeat(200), "OTHER_APP",
@@ -531,15 +555,17 @@ class PortableSchemaPostgresIT {
     @Test
     void contactRequestsRoundTripThroughJpaNewestFirst(@Autowired ContactRequestRepository requests) {
         Instant earlier = Instant.parse("2026-10-13T08:00:00Z");
-        requests.save(new ContactRequest("Ana", "ana@example.com", ContactMethod.OTHER_APP, "Fintonic", null, "y",
+        requests.save(new ContactRequest("Ana", "ana@example.com", ContactChannel.EMAIL, ContactMethod.OTHER_APP, "Fintonic", null, "y",
                 "es", earlier));
-        requests.save(new ContactRequest("Ben", "+39 333", ContactMethod.NONE, null, null, "z", "it",
+        requests.save(new ContactRequest("Ben", "+39 333", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "z", "it",
                 earlier.plusSeconds(60)));
         entityManager.flush();
         entityManager.clear();
 
         assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getName)
                 .containsExactly("Ben", "Ana");
+        assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getContactChannel)
+                .containsExactly(ContactChannel.EMAIL, ContactChannel.EMAIL);
         assertThat(requests.countOpen()).isEqualTo(2);
     }
 }

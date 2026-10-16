@@ -1,10 +1,13 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.domain.ContactAddress;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.springframework.validation.Errors;
 
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -13,13 +16,19 @@ import java.util.regex.Pattern;
  * except tabs are dropped (PostgreSQL refuses NUL in text), then
  * {@link #validate} applies the same limits as the {@code contact_request} columns.
  *
+ * <p>The visitor picks one {@link ContactChannel} and fills the matching input ({@code contactWhatsapp} or
+ * {@code contactEmail}); only that one is validated and stored, normalized by {@link ContactAddress}. The
+ * other input is ignored, but both are kept when the form comes back with an error.
+ *
  * <p>{@code website} is the honeypot: hidden from people by CSS, but filled in by most bots.
  * {@link #toString()} prints no field values, which are personal data.
  */
 public class ContactForm {
 
     private String name;
-    private String contact;
+    private String contactChannel;
+    private String contactWhatsapp;
+    private String contactEmail;
     private String currentMethod;
     private String otherApp;
     private String otherAppsFeedback;
@@ -29,6 +38,18 @@ public class ContactForm {
     /** True when the honeypot field came back with anything in it. */
     public boolean isHoneypotFilled() {
         return website != null && !website.isEmpty();
+    }
+
+    /** The chosen channel, or null when none (or an unknown value) was sent. */
+    public ContactChannel channel() {
+        if (contactChannel == null) {
+            return null;
+        }
+        try {
+            return ContactChannel.valueOf(contactChannel);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** The chosen option, or null when none (or an unknown value) was sent. */
@@ -45,7 +66,7 @@ public class ContactForm {
 
     public void validate(Errors errors) {
         required(errors, "name", name, ContactRequest.NAME_MAX);
-        required(errors, "contact", contact, ContactRequest.CONTACT_MAX);
+        validateContact(errors);
         if (method() == null) {
             errors.rejectValue("currentMethod", "contact.error.chooseOne");
         } else if (method() == ContactMethod.OTHER_APP) {
@@ -57,7 +78,30 @@ public class ContactForm {
 
     /** Only after {@link #validate} found nothing. */
     public Submission toSubmission() {
-        return new Submission(name, contact, method(), otherApp, otherAppsFeedback, wish);
+        return new Submission(name, normalizedContact().orElseThrow(), channel(), method(), otherApp,
+                otherAppsFeedback, wish);
+    }
+
+    private void validateContact(Errors errors) {
+        ContactChannel channel = channel();
+        if (channel == null) {
+            errors.rejectValue("contactChannel", "contact.error.channel");
+        } else if (normalizedContact().isEmpty()) {
+            errors.rejectValue(channel == ContactChannel.WHATSAPP ? "contactWhatsapp" : "contactEmail",
+                    channel == ContactChannel.WHATSAPP ? "contact.error.whatsapp" : "contact.error.email");
+        }
+    }
+
+    /** The phone number or email address of the chosen channel as it is stored; empty when it is not valid. */
+    private Optional<String> normalizedContact() {
+        ContactChannel channel = channel();
+        if (channel == ContactChannel.WHATSAPP) {
+            return ContactAddress.normalizedPhone(contactWhatsapp);
+        }
+        if (channel == ContactChannel.EMAIL) {
+            return ContactAddress.wholeEmail(contactEmail).filter(address -> address.length() <= ContactRequest.CONTACT_MAX);
+        }
+        return Optional.empty();
     }
 
     private static void required(Errors errors, String field, String value, int max) {
@@ -89,12 +133,28 @@ public class ContactForm {
         this.name = clean(name);
     }
 
-    public String getContact() {
-        return contact;
+    public String getContactChannel() {
+        return contactChannel;
     }
 
-    public void setContact(String contact) {
-        this.contact = clean(contact);
+    public void setContactChannel(String contactChannel) {
+        this.contactChannel = clean(contactChannel);
+    }
+
+    public String getContactWhatsapp() {
+        return contactWhatsapp;
+    }
+
+    public void setContactWhatsapp(String contactWhatsapp) {
+        this.contactWhatsapp = clean(contactWhatsapp);
+    }
+
+    public String getContactEmail() {
+        return contactEmail;
+    }
+
+    public void setContactEmail(String contactEmail) {
+        this.contactEmail = clean(contactEmail);
     }
 
     public String getCurrentMethod() {
@@ -139,6 +199,6 @@ public class ContactForm {
 
     @Override
     public String toString() {
-        return "ContactForm{currentMethod=" + currentMethod + "}";
+        return "ContactForm{contactChannel=" + contactChannel + ", currentMethod=" + currentMethod + "}";
     }
 }

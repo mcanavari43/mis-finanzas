@@ -15,7 +15,9 @@ import java.time.Instant;
 
 /**
  * A "Quiero usarla" request sent from the public contact form. It belongs to no account and holds
- * only what the visitor typed, the page language and the date: never an IP address.
+ * only what the visitor typed, the page language and the date: never an IP address. {@code contact} is the
+ * phone number or email address for the chosen {@link ContactChannel}; on requests from before the choice
+ * existed the channel is null and {@code contact} is free text.
  */
 @Entity
 @Table(name = "contact_request")
@@ -35,6 +37,12 @@ public class ContactRequest {
 
     @Column(nullable = false, updatable = false, length = CONTACT_MAX)
     private String contact;
+
+    /** How the visitor chose to be answered; null for requests sent before the form asked for it. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(updatable = false, length = 10)
+    private ContactChannel contactChannel;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -65,10 +73,12 @@ public class ContactRequest {
         // JPA
     }
 
-    public ContactRequest(String name, String contact, ContactMethod currentMethod, String otherApp,
-                          String otherAppsFeedback, String wish, String locale, Instant createdAt) {
+    public ContactRequest(String name, String contact, ContactChannel contactChannel, ContactMethod currentMethod,
+                          String otherApp, String otherAppsFeedback, String wish, String locale,
+                          Instant createdAt) {
         this.name = name;
         this.contact = contact;
+        this.contactChannel = contactChannel;
         this.currentMethod = currentMethod;
         this.otherApp = otherApp;
         this.otherAppsFeedback = otherAppsFeedback;
@@ -87,6 +97,10 @@ public class ContactRequest {
 
     public String getContact() {
         return contact;
+    }
+
+    public ContactChannel getContactChannel() {
+        return contactChannel;
     }
 
     public ContactMethod getCurrentMethod() {

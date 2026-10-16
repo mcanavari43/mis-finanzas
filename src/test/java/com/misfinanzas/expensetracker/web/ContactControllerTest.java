@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
@@ -118,7 +119,9 @@ class ContactControllerTest {
     private MockHttpServletRequestBuilder validPost() {
         Map<String, String> defaults = new LinkedHashMap<>();
         defaults.put("name", "  Ana  ");
-        defaults.put("contact", " ana@example.com ");
+        defaults.put("contactChannel", "EMAIL");
+        defaults.put("contactWhatsapp", "");
+        defaults.put("contactEmail", " ana@example.com ");
         defaults.put("currentMethod", "SPREADSHEET");
         defaults.put("otherApp", "");
         defaults.put("otherAppsFeedback", "");
@@ -150,8 +153,11 @@ class ContactControllerTest {
         assertThat(html)
                 .contains("¡Gracias por el interés!")
                 .contains("¿Cómo te llamás?")
-                .contains("¿Cómo te contacto?")
-                .contains("Email o WhatsApp, lo que prefieras.")
+                .contains("¿Por dónde querés que te escriba?")
+                .contains("Te voy a escribir solo por el medio que elijas.")
+                .contains("Tu número de WhatsApp").contains("placeholder=\"+39 333 123 4567\"")
+                .contains("Tu email").contains("placeholder=\"ana@mail.com\"")
+                .doesNotContain("¿Cómo te contacto?")
                 .contains("Hoy, ¿cómo llevás tus gastos?")
                 .contains("No los llevo").contains("Excel o planilla").contains("La app de mi banco o Mercado Pago")
                 .contains("Otra app").contains("Papel o notas")
@@ -162,7 +168,7 @@ class ContactControllerTest {
                 .containsPattern("<div class=\"contact-hp\" aria-hidden=\"true\">")
                 .containsPattern("<input id=\"website\" type=\"text\" name=\"website\" tabindex=\"-1\"");
         assertThat(html).containsPattern("name=\"name\"[^>]*maxlength=\"100\"")
-                .containsPattern("name=\"contact\"[^>]*maxlength=\"200\"")
+                .containsPattern("name=\"contactEmail\"[^>]*maxlength=\"200\"")
                 .containsPattern("name=\"otherApp\"[^>]*maxlength=\"100\"")
                 .containsPattern("name=\"wish\"[^>]*maxlength=\"2000\"");
     }
@@ -201,6 +207,7 @@ class ContactControllerTest {
         Submission stored = submitted();
         assertThat(stored.name()).isEqualTo("Ana");
         assertThat(stored.contact()).isEqualTo("ana@example.com");
+        assertThat(stored.contactChannel()).isEqualTo(ContactChannel.EMAIL);
         assertThat(stored.currentMethod()).isEqualTo(ContactMethod.SPREADSHEET);
         assertThat(stored.wish()).isEqualTo("Que me avise cuando me paso del presupuesto.");
     }
@@ -242,13 +249,15 @@ class ContactControllerTest {
     void missingRequiredAnswersShowTheFormAgainAndStoreNothing() throws Exception {
         clock.advance(Duration.ofSeconds(20));
 
-        String html = mockMvc.perform(validPost().param("name", "   ").param("contact", "")
+        String html = mockMvc.perform(validPost().param("name", "   ").param("contactChannel", "")
                         .param("currentMethod", "").param("wish", " "))
                 .andExpect(status().isOk()).andExpect(view().name("contact"))
-                .andExpect(model().attributeHasFieldErrors("form", "name", "contact", "currentMethod", "wish"))
+                .andExpect(model().attributeHasFieldErrors("form", "name", "contactChannel", "currentMethod",
+                        "wish"))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(html).contains("Completá este campo.").contains("Elegí una opción.");
+        assertThat(html).contains("Completá este campo.").contains("Elegí una opción.")
+                .contains("Elegí por dónde querés que te escriba.");
         verify(requests, never()).submit(any(), any());
     }
 
@@ -266,11 +275,11 @@ class ContactControllerTest {
     void overlongAnswersAreRejectedWithTheLimit() throws Exception {
         clock.advance(Duration.ofSeconds(20));
 
-        String html = mockMvc.perform(validPost().param("name", "n".repeat(101)).param("contact", "c".repeat(201))
+        String html = mockMvc.perform(validPost().param("name", "n".repeat(101))
                         .param("currentMethod", "OTHER_APP").param("otherApp", "o".repeat(101))
                         .param("otherAppsFeedback", "f".repeat(2001)).param("wish", "w".repeat(2001)))
                 .andExpect(status().isOk())
-                .andExpect(model().attributeHasFieldErrors("form", "name", "contact", "otherApp",
+                .andExpect(model().attributeHasFieldErrors("form", "name", "otherApp",
                         "otherAppsFeedback", "wish"))
                 .andReturn().getResponse().getContentAsString();
 
@@ -295,6 +304,121 @@ class ContactControllerTest {
         clock.advance(Duration.ofSeconds(20));
 
         mockMvc.perform(validPost().param("otherApp", "o".repeat(500))).andExpect(redirectedUrl("/contacto?sent"));
+    }
+
+    // ---- the contact channel ----------------------------------------------------------------
+
+    @Test
+    void aWhatsappNumberIsStoredNormalizedWithThePlusOfItsInternationalPrefix() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("contactChannel", "WHATSAPP").param("contactWhatsapp", "0039 333-123 4567")
+                .param("contactEmail", "no-se-usa")).andExpect(redirectedUrl("/contacto?sent"));
+
+        Submission stored = submitted();
+        assertThat(stored.contactChannel()).isEqualTo(ContactChannel.WHATSAPP);
+        assertThat(stored.contact()).isEqualTo("+393331234567");
+    }
+
+    @Test
+    void aWhatsappNumberWithoutPrefixIsStoredAsItsDigits() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("contactChannel", "WHATSAPP").param("contactWhatsapp", "(333) 123.4567"))
+                .andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(submitted().contact()).isEqualTo("3331234567");
+    }
+
+    @Test
+    void onlyTheInputOfTheChosenChannelIsValidated() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("contactWhatsapp", "basura")).andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(submitted().contact()).isEqualTo("ana@example.com");
+    }
+
+    @Test
+    void anInvalidNumberShowsTheErrorOnTheFieldKeepsTheAnswersAndStoresNothing() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        String html = mockMvc.perform(validPost().param("contactChannel", "WHATSAPP")
+                        .param("contactWhatsapp", "WhatsApp"))
+                .andExpect(status().isOk()).andExpect(view().name("contact"))
+                .andExpect(model().attributeHasFieldErrorCode("form", "contactWhatsapp", "contact.error.whatsapp"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Revisá el número: tiene que tener entre 8 y 15 dígitos.")
+                .contains("value=\"Ana\"").contains("value=\"WhatsApp\"")
+                .containsPattern("value=\"WHATSAPP\"[^>]*checked")
+                .contains("contact-channel-whatsapp has-error");
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void anInvalidEmailShowsTheErrorOnTheFieldAndStoresNothing() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        String html = mockMvc.perform(validPost().param("contactEmail", "email"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("form", "contactEmail", "contact.error.email"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Revisá el email: no parece válido.");
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void anEmailMustBeTheWholeValueAndFitTheColumn() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("contactEmail", "mi mail es ana@example.com"))
+                .andExpect(model().attributeHasFieldErrorCode("form", "contactEmail", "contact.error.email"));
+        mockMvc.perform(validPost().param("contactEmail", "a".repeat(200) + "@example.com"))
+                .andExpect(model().attributeHasFieldErrorCode("form", "contactEmail", "contact.error.email"));
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void noOrUnknownChannelAsksToChooseOne() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("contactChannel", "SMS"))
+                .andExpect(model().attributeHasFieldErrorCode("form", "contactChannel", "contact.error.channel"));
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void invalidContactsDoNotUseUpTheRateLimit() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+        for (int i = 0; i < ContactController.SUBMIT_LIMIT + 2; i++) {
+            mockMvc.perform(validPost().param("contactChannel", "WHATSAPP").param("contactWhatsapp", "1234"))
+                    .andExpect(status().isOk());
+        }
+
+        mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));
+        verify(requests).submit(any(), any());
+    }
+
+    @Test
+    void theChannelChoiceIsPlainMarkupWithoutScriptOrInlineStyle() throws Exception {
+        String html = mockMvc.perform(get("/contacto")).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("type=\"radio\"[^>]*name=\"contactChannel\"[^>]*value=\"WHATSAPP\"")
+                .containsPattern("type=\"radio\"[^>]*name=\"contactChannel\"[^>]*value=\"EMAIL\"")
+                .containsPattern("id=\"contactWhatsapp\"[^>]*name=\"contactWhatsapp\"")
+                .containsPattern("id=\"contactEmail\"[^>]*name=\"contactEmail\"")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>").doesNotContain(" style=\"");
+    }
+
+    @Test
+    void theChannelQuestionIsInItalianForAnItalianVisitor() throws Exception {
+        String html = mockMvc.perform(get("/contacto").locale(Locale.ITALIAN).header("Accept-Language", "it"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Dove preferisci che ti scriva?").contains("Il tuo numero WhatsApp")
+                .contains("La tua email").contains("Ti scrivo solo attraverso il canale che scegli.");
     }
 
     // ---- bots and expired forms --------------------------------------------------------------
@@ -359,7 +483,7 @@ class ContactControllerTest {
 
     @Test
     void aPostWithNoSessionAtAllIsNotThrownAwayEither() throws Exception {
-        String html = mockMvc.perform(post("/contacto").with(from(ADDRESS)).param("name", "Ana").param("contact", "x")
+        String html = mockMvc.perform(post("/contacto").with(from(ADDRESS)).param("name", "Ana")
                         .param("currentMethod", "NONE").param("wish", "y"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 

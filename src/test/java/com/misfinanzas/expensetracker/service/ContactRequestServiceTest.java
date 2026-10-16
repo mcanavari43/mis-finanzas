@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
@@ -57,7 +58,7 @@ class ContactRequestServiceTest {
     }
 
     private static ContactRequest request(String name, Long invitationId) {
-        ContactRequest request = new ContactRequest(name, "x", ContactMethod.NONE, null, null, "y", "es", NOW);
+        ContactRequest request = new ContactRequest(name, "x", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "y", "es", NOW);
         if (invitationId != null) {
             request.linkInvitation(invitationId);
         }
@@ -73,11 +74,12 @@ class ContactRequestServiceTest {
 
     @Test
     void aSubmissionIsStoredWithTheDateAndTheLanguageAndOpen() {
-        ContactRequest request = stored(new Submission("Ana", "ana@example.com", ContactMethod.PAPER, null,
+        ContactRequest request = stored(new Submission("Ana", "ana@example.com", ContactChannel.EMAIL, ContactMethod.PAPER, null,
                 "Muy complicadas.", "Que sea simple."), Locale.ITALIAN);
 
         assertThat(request.getName()).isEqualTo("Ana");
         assertThat(request.getContact()).isEqualTo("ana@example.com");
+        assertThat(request.getContactChannel()).isEqualTo(ContactChannel.EMAIL);
         assertThat(request.getCurrentMethod()).isEqualTo(ContactMethod.PAPER);
         assertThat(request.getOtherAppsFeedback()).isEqualTo("Muy complicadas.");
         assertThat(request.getWish()).isEqualTo("Que sea simple.");
@@ -88,13 +90,13 @@ class ContactRequestServiceTest {
 
     @Test
     void anyLanguageOtherThanItalianIsStoredAsSpanish() {
-        assertThat(stored(new Submission("A", "B", ContactMethod.NONE, null, null, "C"), Locale.FRENCH).getLocale())
+        assertThat(stored(new Submission("A", "B", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "C"), Locale.FRENCH).getLocale())
                 .isEqualTo("es");
     }
 
     @Test
     void whichAppIsKeptOnlyForOtherAppAndBlankOptionalTextsBecomeNull() {
-        ContactRequest spreadsheet = stored(new Submission("A", "B", ContactMethod.SPREADSHEET, "Fintonic", "  ",
+        ContactRequest spreadsheet = stored(new Submission("A", "B", ContactChannel.EMAIL, ContactMethod.SPREADSHEET, "Fintonic", "  ",
                 "C"), Locale.forLanguageTag("es"));
 
         assertThat(spreadsheet.getOtherApp()).isNull();
@@ -103,13 +105,13 @@ class ContactRequestServiceTest {
 
     @Test
     void whichAppIsKeptForOtherApp() {
-        assertThat(stored(new Submission("A", "B", ContactMethod.OTHER_APP, "Fintonic", null, "C"), Locale.ITALIAN)
+        assertThat(stored(new Submission("A", "B", ContactChannel.EMAIL, ContactMethod.OTHER_APP, "Fintonic", null, "C"), Locale.ITALIAN)
                 .getOtherApp()).isEqualTo("Fintonic");
     }
 
     @Test
     void togglingMarksAnOpenRequestAnsweredAndBackAgain() {
-        ContactRequest request = new ContactRequest("A", "B", ContactMethod.NONE, null, null, "C", "es", NOW);
+        ContactRequest request = new ContactRequest("A", "B", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "C", "es", NOW);
         when(repository.findById(7L)).thenReturn(Optional.of(request));
 
         assertThat(service.toggleHandled(7)).contains(true);
@@ -129,7 +131,7 @@ class ContactRequestServiceTest {
 
     @Test
     void deletingRemovesTheRequest() {
-        ContactRequest request = new ContactRequest("A", "B", ContactMethod.NONE, null, null, "C", "es", NOW);
+        ContactRequest request = new ContactRequest("A", "B", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "C", "es", NOW);
         when(repository.findById(3L)).thenReturn(Optional.of(request));
 
         assertThat(service.delete(3)).isTrue();
@@ -138,9 +140,9 @@ class ContactRequestServiceTest {
 
     @Test
     void neitherTheSubmissionNorTheRequestPrintsWhatTheVisitorWrote() {
-        Submission submission = new Submission("Ana Secreta", "ana@example.com", ContactMethod.NONE, null, null,
+        Submission submission = new Submission("Ana Secreta", "ana@example.com", ContactChannel.EMAIL, ContactMethod.NONE, null, null,
                 "deseo");
-        ContactRequest request = new ContactRequest("Ana Secreta", "ana@example.com", ContactMethod.NONE, null, null,
+        ContactRequest request = new ContactRequest("Ana Secreta", "ana@example.com", ContactChannel.EMAIL, ContactMethod.NONE, null, null,
                 "deseo", "es", NOW);
 
         assertThat(submission.toString() + request).doesNotContain("Ana").doesNotContain("ana@example.com")

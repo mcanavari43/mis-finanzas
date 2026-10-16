@@ -50,6 +50,27 @@ class ContactRequestMigrationTest {
                 .hasMessageContaining("ck_contact_request_locale");
     }
 
+    static final String SET_CHANNEL = "UPDATE contact_request SET contact_channel = ?";
+
+    @Test
+    void aRequestStartsWithoutAChannelAndBothChannelsAreAccepted() {
+        jdbc.update(INSERT, "Ana", "WhatsApp", "NONE", null, null, "y", "es");
+
+        assertThat(jdbc.queryForObject("SELECT contact_channel IS NULL FROM contact_request", Boolean.class))
+                .isTrue();
+        jdbc.update(SET_CHANNEL, "WHATSAPP");
+        jdbc.update(SET_CHANNEL, "EMAIL");
+        assertThat(jdbc.queryForObject("SELECT contact_channel FROM contact_request", String.class))
+                .isEqualTo("EMAIL");
+    }
+
+    @Test
+    void anUnknownChannelIsRejectedByTheCheck() {
+        jdbc.update(INSERT, "Ana", "x", "NONE", null, null, "y", "es");
+
+        assertThatThrownBy(() -> jdbc.update(SET_CHANNEL, "SMS")).hasMessageContaining("ck_contact_request_channel");
+    }
+
     @Test
     void theRequiredAnswersCannotBeNull() {
         assertThatThrownBy(() -> jdbc.update(INSERT, null, "x", "NONE", null, null, "y", "es"))
@@ -79,7 +100,8 @@ class ContactRequestMigrationTest {
                 + " WHERE table_name = 'contact_request'", String.class);
 
         assertThat(columns).containsExactlyInAnyOrder("id", "name", "contact", "current_method", "other_app",
-                "other_apps_feedback", "wish", "locale", "created_at", "handled_at", "invitation_id");
+                "other_apps_feedback", "wish", "locale", "created_at", "handled_at", "invitation_id",
+                "contact_channel");
         assertThat(jdbc.queryForList("SELECT constraint_name FROM information_schema.referential_constraints"
                 + " WHERE constraint_name LIKE '%contact_request%'", String.class))
                 .containsExactly("fk_contact_request_invitation");

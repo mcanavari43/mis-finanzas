@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
@@ -67,12 +68,13 @@ public class ContactRequestService {
     }
 
     /** What a visitor sent, already trimmed and validated by the form. */
-    public record Submission(String name, String contact, ContactMethod currentMethod, String otherApp,
-                             String otherAppsFeedback, String wish) {
+    public record Submission(String name, String contact, ContactChannel contactChannel,
+                             ContactMethod currentMethod, String otherApp, String otherAppsFeedback, String wish) {
 
         public Submission {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(contact, "contact");
+            Objects.requireNonNull(contactChannel, "contactChannel");
             Objects.requireNonNull(currentMethod, "currentMethod");
             Objects.requireNonNull(wish, "wish");
         }
@@ -100,9 +102,9 @@ public class ContactRequestService {
         String otherApp = submission.currentMethod() == ContactMethod.OTHER_APP
                 ? blankToNull(submission.otherApp()) : null;
         String language = locale != null && "it".equals(locale.getLanguage()) ? "it" : "es";
-        return requests.save(new ContactRequest(submission.name(), submission.contact(), submission.currentMethod(),
-                otherApp, blankToNull(submission.otherAppsFeedback()), submission.wish(), language,
-                clock.instant()));
+        return requests.save(new ContactRequest(submission.name(), submission.contact(),
+                submission.contactChannel(), submission.currentMethod(), otherApp,
+                blankToNull(submission.otherAppsFeedback()), submission.wish(), language, clock.instant()));
     }
 
     /**

@@ -1872,6 +1872,45 @@ input[type="month"]:focus {
     accent-color: var(--accent);
 }
 
+/* The channel choice: radio, label, radio, label, then both inputs. Siblings, so :checked reveals one. */
+.contact-channel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--space-2);
+}
+
+.contact-channel > legend,
+.contact-channel > p,
+.contact-channel-error {
+    flex: 0 0 100%;
+}
+
+.contact-channel-radio {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.contact-channel-label {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    margin-right: var(--space-4);
+    color: var(--text);
+}
+
+.contact-channel-input {
+    display: none;
+    flex: 0 0 100%;
+}
+
+#contactChannelWhatsapp:checked ~ .contact-channel-whatsapp,
+#contactChannelEmail:checked ~ .contact-channel-email {
+    display: grid;
+}
+
 .contact-optional {
     font-weight: 400;
 }

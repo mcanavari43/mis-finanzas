@@ -69,6 +69,8 @@ class PrivacyPageIntegrationTest {
                 .contains("protege los formularios, como el de contacto")
                 .contains("limitar los intentos de inicio de sesión y los envíos de formularios")
                 .contains("la dirección también queda en los registros del servidor")
+                .contains("Eres tú quien elige el medio, WhatsApp o correo")
+                .contains("únicamente por el medio que elegiste")
                 .contains("Nada se envía de forma automática.");
     }
 
@@ -79,6 +81,8 @@ class PrivacyPageIntegrationTest {
                 .contains("<h1 class=\"page-title\">Privacy</h1>")
                 .contains("Chi è il titolare")
                 .contains("Modulo «Voglio usarla»")
+                .contains("Sei tu a scegliere il canale, WhatsApp o email")
+                .contains("esclusivamente attraverso il canale che hai scelto")
                 .contains("Foto degli scontrini")
                 .contains("I tuoi diritti");
     }
