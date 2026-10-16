@@ -123,6 +123,47 @@ class ContactPageIntegrationTest {
     }
 
     @Test
+    void theThankYouPageOpensNoSessionAndHasNoForm() throws Exception {
+        org.springframework.test.web.servlet.MvcResult result = mockMvc.perform(get("/contacto").param("sent", ""))
+                .andExpect(status().isOk()).andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).contains("¡Gracias! Te escribo pronto")
+                .doesNotContain("<form").doesNotContain("_csrf");
+        assertThat(result.getRequest().getSession(false)).isNull();
+        assertThat(result.getResponse().getCookie("JSESSIONID")).isNull();
+    }
+
+    @Test
+    void aNulCharacterNeverReachesTheDatabaseNorBreaksTheRequest() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        String form = mockMvc.perform(get("/contacto").session(session)).andReturn().getResponse()
+                .getContentAsString();
+
+        mockMvc.perform(post("/contacto").session(session).param("_csrf", csrfOf(form))
+                        .param("name", "A\u0000na").param("contact", "ana@example.com\u0000")
+                        .param("currentMethod", "NONE").param("wish", "Algo\u0000 simple."))
+                .andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(jdbc.queryForMap("SELECT name, contact, wish FROM contact_request"))
+                .containsEntry("name", "Ana").containsEntry("contact", "ana@example.com")
+                .containsEntry("wish", "Algo simple.");
+    }
+
+    @Test
+    void contactSubmissionsAreNotCountedInTheSharedLoginLimiter(
+            @Autowired com.misfinanzas.expensetracker.security.RateLimiter sharedLimiter) throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        String form = mockMvc.perform(get("/contacto").session(session)).andReturn().getResponse()
+                .getContentAsString();
+        mockMvc.perform(post("/contacto").session(session).param("_csrf", csrfOf(form)).param("name", "Ana")
+                .param("contact", "x").param("currentMethod", "NONE").param("wish", "y"))
+                .andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(sharedLimiter.isBlocked("contact:127.0.0.1", 1, java.time.Duration.ofHours(1))).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_request", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void aSignedInUserCanOpenItToo() throws Exception {
         mockMvc.perform(get("/contacto").with(user(TestUsers.principal(1)))).andExpect(status().isOk());
     }

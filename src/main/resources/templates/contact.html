@@ -34,6 +34,8 @@
 
         <p class="notice notice-error" role="alert" th:if="${throttled}" th:text="#{contact.throttled}">
             Too many messages from your connection.</p>
+        <p class="notice notice-warning" role="alert" th:if="${expired}" th:text="#{contact.expired}">
+            The form was open for a long time; check your answers and send it again.</p>
 
         <form class="card form" th:action="@{/contacto}" method="post" th:object="${form}" novalidate>
             <div class="field" th:classappend="${#fields.hasErrors('name')} ? 'has-error'">

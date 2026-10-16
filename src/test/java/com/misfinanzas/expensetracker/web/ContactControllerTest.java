@@ -1,8 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.ContactMethod;
-import com.misfinanzas.expensetracker.security.RateLimiter;
-import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * are exercised in {@code ContactPageIntegrationTest}). The clock is controlled by the test, so the minimum
  * fill time and the hourly limit are checked without waiting.
  */
-@WebMvcTest(ContactController.class)
+@WebMvcTest({ContactController.class, ContactSentController.class})
 @AutoConfigureMockMvc(addFilters = false)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 class ContactControllerTest {
@@ -65,15 +63,10 @@ class ContactControllerTest {
     private ContactRequestService requests;
 
     @TestConfiguration
-    static class ClockAndLimiter {
+    static class TestClock {
         @Bean
         MutableClock clock() {
             return new MutableClock(Instant.parse("2026-10-14T10:00:00Z"));
-        }
-
-        @Bean
-        RateLimiter rateLimiter(MutableClock clock) {
-            return new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
         }
     }
 
@@ -304,16 +297,23 @@ class ContactControllerTest {
         mockMvc.perform(validPost().param("otherApp", "o".repeat(500))).andExpect(redirectedUrl("/contacto?sent"));
     }
 
-    // ---- bots ---------------------------------------------------------------------------------
+    // ---- bots and expired forms --------------------------------------------------------------
+
+    /** Opens the form again in the same session and waits long enough, as a person would. */
+    private void reopenTheForm() throws Exception {
+        mockMvc.perform(get("/contacto").session(session)).andExpect(status().isOk());
+        clock.advance(Duration.ofSeconds(20));
+    }
 
     @Test
-    void aFilledHoneypotIsThankedButNothingIsStored() throws Exception {
+    void aFilledHoneypotIsThankedButNothingIsStoredAndTheRenderTimeIsUsedUp() throws Exception {
         clock.advance(Duration.ofSeconds(20));
 
         mockMvc.perform(validPost().param("website", "https://spam.example"))
                 .andExpect(redirectedUrl("/contacto?sent"));
 
         verify(requests, never()).submit(any(), any());
+        assertThat(session.getAttribute(ContactController.RENDERED_AT)).isNull();
     }
 
     @Test
@@ -326,13 +326,44 @@ class ContactControllerTest {
     }
 
     @Test
-    void aDirectPostThatNeverLoadedTheFormIsThankedButNothingIsStored() throws Exception {
+    void aSuccessfulSubmissionUsesUpTheRenderTimeSoTheNextOneNeedsTheFormAgain() throws Exception {
         clock.advance(Duration.ofSeconds(20));
+        mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));
+        assertThat(session.getAttribute(ContactController.RENDERED_AT)).isNull();
 
-        mockMvc.perform(validPost().session(new MockHttpSession())).andExpect(redirectedUrl("/contacto?sent"));
-        mockMvc.perform(post("/contacto").with(from(ADDRESS)).param("name", "Ana").param("contact", "x")
-                .param("currentMethod", "NONE").param("wish", "y")).andExpect(redirectedUrl("/contacto?sent"));
+        // Replaying the same POST is not stored again: the form comes back asking to send it once more.
+        mockMvc.perform(validPost()).andExpect(status().isOk()).andExpect(model().attribute("expired", true));
+        verify(requests, times(1)).submit(any(), any());
+    }
 
+    @Test
+    void aPostWithoutARenderTimeKeepsTheAnswersAndAsksToSendAgain() throws Exception {
+        MockHttpSession expired = new MockHttpSession(); // e.g. the session timed out while the person typed
+        clock.advance(Duration.ofMinutes(45));
+
+        String html = mockMvc.perform(validPost().session(expired).param("otherAppsFeedback", "Muchos anuncios."))
+                .andExpect(status().isOk()).andExpect(view().name("contact"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Pasó mucho tiempo desde que abriste el formulario. Revisá tus respuestas y "
+                        + "envialo de nuevo.")
+                .contains("value=\"Ana\"").contains("Muchos anuncios.");
+        verify(requests, never()).submit(any(), any());
+        assertThat(expired.getAttribute(ContactController.RENDERED_AT)).isEqualTo(clock.instant());
+
+        // Sending it again a few seconds later goes through.
+        clock.advance(Duration.ofSeconds(5));
+        mockMvc.perform(validPost().session(expired)).andExpect(redirectedUrl("/contacto?sent"));
+        verify(requests).submit(any(), any());
+    }
+
+    @Test
+    void aPostWithNoSessionAtAllIsNotThrownAwayEither() throws Exception {
+        String html = mockMvc.perform(post("/contacto").with(from(ADDRESS)).param("name", "Ana").param("contact", "x")
+                        .param("currentMethod", "NONE").param("wish", "y"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Pasó mucho tiempo").contains("value=\"Ana\"");
         verify(requests, never()).submit(any(), any());
     }
 
@@ -341,8 +372,29 @@ class ContactControllerTest {
         clock.advance(Duration.ofSeconds(20));
         session.setAttribute(ContactController.RENDERED_AT, "2020-01-01T00:00:00Z");
 
-        mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));
+        mockMvc.perform(validPost()).andExpect(status().isOk()).andExpect(model().attribute("expired", true));
 
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void controlCharactersAreDroppedBeforeValidationAndStorage() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("name", "A\u0000n\u0007a\u001B").param("wish", "uno\r\ndos\tbis\u0000"))
+                .andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(submitted().name()).isEqualTo("Ana");
+        assertThat(submitted().wish()).isEqualTo("uno\ndos\tbis");
+    }
+
+    @Test
+    void aNameMadeOnlyOfControlCharactersIsMissing() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("name", "\u0000\u0000"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("form", "name", "contact.error.required"));
         verify(requests, never()).submit(any(), any());
     }
 
@@ -353,6 +405,7 @@ class ContactControllerTest {
         clock.advance(Duration.ofSeconds(20));
         for (int i = 0; i < ContactController.SUBMIT_LIMIT; i++) {
             mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));
+            reopenTheForm();
         }
         verify(requests, times(ContactController.SUBMIT_LIMIT)).submit(any(), any());
         clearInvocations(requests);
@@ -366,9 +419,38 @@ class ContactControllerTest {
 
         // Another address is not affected, and the first one may write again an hour later.
         mockMvc.perform(validPost().with(from("198.51.100.9"))).andExpect(redirectedUrl("/contacto?sent"));
+        reopenTheForm();
         clock.advance(ContactController.WINDOW);
         mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));
         verify(requests, times(2)).submit(any(), any());
+    }
+
+    @Test
+    void ipv6AddressesShareTheLimitOfTheirSlash64() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+        for (int i = 0; i < ContactController.SUBMIT_LIMIT; i++) {
+            mockMvc.perform(validPost().with(from("2001:db8:1:2::" + Integer.toHexString(i + 1))))
+                    .andExpect(redirectedUrl("/contacto?sent"));
+            reopenTheForm();
+        }
+
+        mockMvc.perform(validPost().with(from("2001:db8:1:2:ffff:eeee:dddd:cccc")))
+                .andExpect(status().isTooManyRequests());
+        mockMvc.perform(validPost().with(from("2001:db8:1:3::1"))).andExpect(redirectedUrl("/contacto?sent"));
+    }
+
+    @Test
+    void theLimiterKeyIsTheFullIpv4AddressOrTheIpv6Slash64() {
+        assertThat(ContactController.clientKey("203.0.113.7")).isEqualTo("contact:203.0.113.7");
+        assertThat(ContactController.clientKey("2001:db8:1:2:aaaa::1"))
+                .isEqualTo(ContactController.clientKey("2001:0DB8:0001:0002:bbbb:cccc:dddd:2"))
+                .isEqualTo(ContactController.clientKey("fe80::1%eth0".replace("fe80::1", "2001:db8:1:2::9")))
+                .isEqualTo("contact:20010db800010002::/64");
+        assertThat(ContactController.clientKey("2001:db8:1:3::1")).isNotEqualTo(ContactController.clientKey(
+                "2001:db8:1:2::1"));
+        assertThat(ContactController.clientKey("::1")).isEqualTo("contact:0000000000000000::/64");
+        assertThat(ContactController.clientKey("not:an:address")).isEqualTo("contact:not:an:address");
+        assertThat(ContactController.clientKey(null)).isEqualTo("contact:null");
     }
 
     @Test
@@ -377,6 +459,7 @@ class ContactControllerTest {
         for (int i = 0; i < 10; i++) {
             mockMvc.perform(validPost().param("wish", ""));
             mockMvc.perform(validPost().param("website", "x"));
+            reopenTheForm();
         }
 
         mockMvc.perform(validPost()).andExpect(redirectedUrl("/contacto?sent"));

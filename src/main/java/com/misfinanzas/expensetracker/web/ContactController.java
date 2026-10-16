@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,29 +19,36 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * The public "Quiero usarla" page: a short form whose answers the owner reads and replies to personally.
- * Public on the production chain (SecurityConfig); absent in the demo, which has no landing page.
+ * Public on the production chain (SecurityConfig); absent in the demo, which has no landing page. The
+ * thank-you page after a submission is {@link ContactSentController}.
  *
  * <p>Anti-spam, with no captcha and no third party:
  * <ul>
  *   <li>a honeypot field hidden by CSS: when it is filled, the visitor is shown the usual thank-you and
  *       nothing is stored;</li>
  *   <li>a minimum fill time: the GET stores the render instant in the session (the page has one anyway, for
- *       CSRF), and a POST that comes sooner than {@code app.contact.min-fill-seconds} after it, or with no
- *       render instant at all (a direct POST), is treated like the honeypot;</li>
- *   <li>{@value #SUBMIT_LIMIT} stored requests per hour per client address, with the same address and the same
- *       in-memory counter as the login throttle (behind nginx, the forwarded address). Over the limit the form
- *       is shown again with a friendly message and nothing is stored. No address is ever stored.</li>
+ *       CSRF), and a POST that comes sooner than {@code app.contact.min-fill-seconds} after it is treated like
+ *       the honeypot. A POST with no render instant (the session expired, cookies are blocked, or the form
+ *       was never loaded) is not thrown away: the form comes back with the answers and a note asking to send
+ *       it again. Each render instant serves one submission;</li>
+ *   <li>{@value #SUBMIT_LIMIT} stored requests per hour per client address (behind nginx, the forwarded
+ *       address; IPv6 by its /64 prefix, which one household or phone usually owns whole). The counters
+ *       live in this controller's own in-memory limiter, so contact traffic can never push the login,
+ *       registration or reset counters out. Over the limit the form comes back with a friendly message and
+ *       nothing is stored. No address is ever stored.</li>
  * </ul>
- * The form is POST/redirect/GET: success redirects to {@code /contacto?sent}.
  */
 @Controller
 @Profile("!demo")
@@ -56,31 +64,27 @@ public class ContactController {
 
     private static final Logger log = LoggerFactory.getLogger(ContactController.class);
     private static final String SENT = "redirect:" + PATH + "?sent";
+    private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%.*)?");
 
     private final ContactRequestService requests;
     private final RateLimiter limiter;
     private final Clock clock;
     private final Duration minFillTime;
 
-    public ContactController(ContactRequestService requests, RateLimiter limiter, Clock clock,
+    public ContactController(ContactRequestService requests, Clock clock,
                              @Value("${app.contact.min-fill-seconds:3}") long minFillSeconds) {
         if (minFillSeconds < 0) {
             throw new IllegalStateException("app.contact.min-fill-seconds must not be negative");
         }
         this.requests = requests;
-        this.limiter = limiter;
+        this.limiter = new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
         this.clock = clock;
         this.minFillTime = Duration.ofSeconds(minFillSeconds);
     }
 
     @GetMapping
-    public String show(@RequestParam(name = "sent", required = false) String sent, HttpSession session,
-                       Model model) {
-        if (sent != null) {
-            model.addAttribute("sent", true);
-            return page(model);
-        }
-        session.setAttribute(RENDERED_AT, clock.instant());
+    public String show(HttpServletRequest request, Model model) {
+        request.getSession().setAttribute(RENDERED_AT, clock.instant());
         model.addAttribute("form", new ContactForm());
         return page(model);
     }
@@ -88,38 +92,60 @@ public class ContactController {
     @PostMapping
     public String submit(@ModelAttribute("form") ContactForm form, BindingResult bindingResult,
                          HttpServletRequest request, HttpServletResponse response, Locale locale, Model model) {
+        HttpSession session = request.getSession(false);
+        Instant renderedAt = session != null && session.getAttribute(RENDERED_AT) instanceof Instant at ? at : null;
         if (form.isHoneypotFilled()) {
             log.info("Contact form: dropped a submission that filled the honeypot field");
+            forgetRender(session);
             return SENT;
         }
-        if (!filledInLongEnough(request)) {
-            log.info("Contact form: dropped a submission sent too fast or without loading the form");
+        if (renderedAt == null) {
+            // Most likely an expired session: keep what the person wrote and ask them to send it again.
+            request.getSession().setAttribute(RENDERED_AT, clock.instant());
+            model.addAttribute("expired", true);
+            return page(model);
+        }
+        if (clock.instant().isBefore(renderedAt.plus(minFillTime))) {
+            log.info("Contact form: dropped a submission sent faster than a person can fill the form");
             return SENT;
         }
         form.validate(bindingResult);
         if (bindingResult.hasErrors()) {
             return page(model);
         }
-        if (!limiter.tryAcquire(key(request), SUBMIT_LIMIT, WINDOW)) {
+        if (!limiter.tryAcquire(clientKey(request.getRemoteAddr()), SUBMIT_LIMIT, WINDOW)) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             model.addAttribute("throttled", true);
             return page(model);
         }
         requests.submit(form.toSubmission(), locale);
+        forgetRender(session);
         return SENT;
     }
 
-    /** True when this session loaded the form at least the minimum fill time ago. */
-    private boolean filledInLongEnough(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session == null || !(session.getAttribute(RENDERED_AT) instanceof Instant renderedAt)) {
-            return false;
+    /**
+     * The limiter key for a client address: an IPv4 address as is, an IPv6 address by its /64 prefix (the
+     * rest of the address is usually chosen freely by the device, so it would be a new key per request).
+     */
+    static String clientKey(String address) {
+        if (address != null && IPV6.matcher(address).matches()) {
+            String literal = address.contains("%") ? address.substring(0, address.indexOf('%')) : address;
+            try {
+                byte[] bytes = InetAddress.getByName(literal).getAddress(); // a literal: no DNS lookup
+                if (bytes.length == 16) {
+                    return "contact:" + HexFormat.of().formatHex(bytes, 0, 8) + "::/64";
+                }
+            } catch (UnknownHostException e) {
+                // Not a valid literal after all: fall back to the address as given.
+            }
         }
-        return !clock.instant().isBefore(renderedAt.plus(minFillTime));
+        return "contact:" + address;
     }
 
-    private static String key(HttpServletRequest request) {
-        return "contact:" + request.getRemoteAddr();
+    private static void forgetRender(HttpSession session) {
+        if (session != null) {
+            session.removeAttribute(RENDERED_AT);
+        }
     }
 
     private static String page(Model model) {

@@ -5,9 +5,12 @@ import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.springframework.validation.Errors;
 
+import java.util.regex.Pattern;
+
 /**
- * Form-backing bean of the public "Quiero usarla" page. Every text is trimmed on binding (and the
- * textareas' CRLF line breaks become LF, so the browser's maxlength and the server agree), then
+ * Form-backing bean of the public "Quiero usarla" page. Every text is trimmed on binding, the textareas'
+ * CRLF line breaks become LF (so the browser's maxlength and the server agree) and other control characters
+ * except tabs are dropped (PostgreSQL refuses NUL in text), then
  * {@link #validate} applies the same limits as the {@code contact_request} columns.
  *
  * <p>{@code website} is the honeypot: hidden from people by CSS, but filled in by most bots.
@@ -71,8 +74,11 @@ public class ContactForm {
         }
     }
 
+    /** Control characters (NUL included) never reach the database; only line breaks and tabs are kept. */
+    private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\n\\t]]");
+
     private static String clean(String value) {
-        return value == null ? null : value.replace("\r\n", "\n").strip();
+        return value == null ? null : CONTROL.matcher(value.replace("\r\n", "\n")).replaceAll("").strip();
     }
 
     public String getName() {

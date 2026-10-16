@@ -25,10 +25,11 @@ import java.util.Set;
 public class AppChromeAdvice {
 
     /**
-     * Pages that render no form and promise so (the landing and the privacy notice): they get no CSRF token, so an
-     * anonymous visitor, or a bot, is not given a session just for looking at them.
+     * Pages that render no form (the landing, the privacy notice and the contact form's thank-you): they get no
+     * CSRF token, so an anonymous visitor, or a bot, is not given a session just for looking at them.
      */
-    private static final Set<Class<?>> FORM_FREE_PAGES = Set.of(LandingController.class, PrivacyController.class);
+    private static final Set<Class<?>> FORM_FREE_PAGES = Set.of(LandingController.class, PrivacyController.class,
+            ContactSentController.class);
 
     private final Environment environment;
     private final ObjectProvider<ReceiptExtractionService> receiptExtractor;
