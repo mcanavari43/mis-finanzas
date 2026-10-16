@@ -7,7 +7,11 @@ import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.springframework.validation.Errors;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -29,7 +33,7 @@ public class ContactForm {
     private String contactChannel;
     private String contactWhatsapp;
     private String contactEmail;
-    private String currentMethod;
+    private List<String> currentMethods = new ArrayList<>();
     private String otherApp;
     private String otherAppsFeedback;
     private String wish;
@@ -52,24 +56,33 @@ public class ContactForm {
         }
     }
 
-    /** The chosen option, or null when none (or an unknown value) was sent. */
-    public ContactMethod method() {
-        if (currentMethod == null) {
-            return null;
+    /** The ticked options; blank entries and unknown values are not options. */
+    public Set<ContactMethod> methods() {
+        Set<ContactMethod> methods = EnumSet.noneOf(ContactMethod.class);
+        for (String value : currentMethods) {
+            try {
+                methods.add(ContactMethod.valueOf(value));
+            } catch (IllegalArgumentException e) {
+                // Not an option of this form: ignored, so a tampered value counts as nothing chosen.
+            }
         }
-        try {
-            return ContactMethod.valueOf(currentMethod);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return methods;
+    }
+
+    /** Whether the option is ticked; the page uses it to keep the ticks when the form comes back. */
+    public boolean hasMethod(String name) {
+        return currentMethods.contains(name);
     }
 
     public void validate(Errors errors) {
         required(errors, "name", name, ContactRequest.NAME_MAX);
         validateContact(errors);
-        if (method() == null) {
-            errors.rejectValue("currentMethod", "contact.error.chooseOne");
-        } else if (method() == ContactMethod.OTHER_APP) {
+        Set<ContactMethod> methods = methods();
+        if (methods.isEmpty()) {
+            errors.rejectValue("currentMethods", "contact.error.chooseOne");
+        } else if (methods.contains(ContactMethod.NONE) && methods.size() > 1) {
+            errors.rejectValue("currentMethods", "contact.error.noneExclusive");
+        } else if (methods.contains(ContactMethod.OTHER_APP)) {
             maxLength(errors, "otherApp", otherApp, ContactRequest.OTHER_APP_MAX);
         }
         maxLength(errors, "otherAppsFeedback", otherAppsFeedback, ContactRequest.TEXT_MAX);
@@ -78,7 +91,7 @@ public class ContactForm {
 
     /** Only after {@link #validate} found nothing. */
     public Submission toSubmission() {
-        return new Submission(name, normalizedContact().orElseThrow(), channel(), method(), otherApp,
+        return new Submission(name, normalizedContact().orElseThrow(), channel(), methods(), otherApp,
                 otherAppsFeedback, wish);
     }
 
@@ -157,12 +170,14 @@ public class ContactForm {
         this.contactEmail = clean(contactEmail);
     }
 
-    public String getCurrentMethod() {
-        return currentMethod;
+    public List<String> getCurrentMethods() {
+        return currentMethods;
     }
 
-    public void setCurrentMethod(String currentMethod) {
-        this.currentMethod = clean(currentMethod);
+    public void setCurrentMethods(List<String> currentMethods) {
+        this.currentMethods = currentMethods == null ? new ArrayList<>()
+                : currentMethods.stream().map(ContactForm::clean).filter(value -> value != null && !value.isEmpty())
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
     }
 
     public String getOtherApp() {
@@ -199,6 +214,6 @@ public class ContactForm {
 
     @Override
     public String toString() {
-        return "ContactForm{contactChannel=" + contactChannel + ", currentMethod=" + currentMethod + "}";
+        return "ContactForm{contactChannel=" + contactChannel + ", currentMethods=" + currentMethods + "}";
     }
 }

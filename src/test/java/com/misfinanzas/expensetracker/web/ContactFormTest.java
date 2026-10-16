@@ -15,7 +15,7 @@ class ContactFormTest {
         form.setContactChannel(channel);
         form.setContactWhatsapp(whatsapp);
         form.setContactEmail(email);
-        form.setCurrentMethod("NONE");
+        form.setCurrentMethods(java.util.List.of("NONE"));
         form.setWish("Algo simple.");
         return form;
     }
@@ -74,6 +74,43 @@ class ContactFormTest {
             assertThat(errors.getFieldError("contactChannel")).as(String.valueOf(bad)).isNotNull();
             assertThat(errors.getFieldError("contactChannel").getCode()).isEqualTo("contact.error.channel");
         }
+    }
+
+    @Test
+    void atLeastOneMethodIsRequired() {
+        ContactForm none = form("EMAIL", "", "ana@mail.com");
+        none.setCurrentMethods(java.util.List.of());
+        ContactForm blank = form("EMAIL", "", "ana@mail.com");
+        blank.setCurrentMethods(java.util.List.of("", "CRYPTO"));
+
+        for (ContactForm form : new ContactForm[] {none, blank}) {
+            BindingResult errors = validate(form);
+
+            assertThat(errors.getFieldError("currentMethods").getCode()).isEqualTo("contact.error.chooseOne");
+        }
+    }
+
+    @Test
+    void severalMethodsAreAccepted() {
+        ContactForm form = form("EMAIL", "", "ana@mail.com");
+        form.setCurrentMethods(java.util.List.of("PAPER", "SPREADSHEET", "OTHER_APP"));
+
+        assertThat(validate(form).hasErrors()).isFalse();
+        assertThat(form.toSubmission().currentMethods()).containsExactly(
+                com.misfinanzas.expensetracker.domain.ContactMethod.SPREADSHEET,
+                com.misfinanzas.expensetracker.domain.ContactMethod.OTHER_APP,
+                com.misfinanzas.expensetracker.domain.ContactMethod.PAPER);
+    }
+
+    @Test
+    void noneCannotBeCombinedWithAnythingElse() {
+        ContactForm form = form("EMAIL", "", "ana@mail.com");
+        form.setCurrentMethods(java.util.List.of("NONE", "PAPER"));
+
+        BindingResult errors = validate(form);
+
+        assertThat(errors.getFieldError("currentMethods").getCode()).isEqualTo("contact.error.noneExclusive");
+        assertThat(errors.getErrorCount()).isEqualTo(1);
     }
 
     @Test

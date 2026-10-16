@@ -43,8 +43,10 @@
                 </dd>
                 <dt th:text="#{admin.requests.method}">Tracks spending with</dt>
                 <dd>
-                    <span th:text="#{'contact.method.' + ${r.currentMethod.name()}}">Other app</span><th:block
-                        th:if="${r.otherApp != null}">: <span th:text="${r.otherApp}">Fintonic</span></th:block>
+                    <th:block th:each="m, loop : ${r.currentMethods}"><th:block th:unless="${loop.first}">
+                        &middot; </th:block><span th:text="#{'contact.method.' + ${m.name()}}">Other app</span><th:block
+                        th:if="${m.name() == 'OTHER_APP' and r.otherApp != null}">: <span
+                        th:text="${r.otherApp}">Fintonic</span></th:block></th:block>
                 </dd>
                 <th:block th:if="${r.otherAppsFeedback != null}">
                     <dt th:text="#{admin.requests.feedback}">What other apps got wrong</dt>

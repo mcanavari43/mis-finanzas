@@ -32,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -495,9 +496,15 @@ class PortableSchemaPostgresIT {
     // One rejected insert per test: on PostgreSQL a failed statement aborts the test transaction (25P02),
     // so a second insert in the same test would never reach its check constraint.
     @Test
-    void anUnknownContactMethodIsRejectedByTheCheck() {
-        assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "CRYPTO", null, null,
-                "y", "es")).hasMessageContaining("ck_contact_request_method");
+    void contactMethodsAreAListInOneColumnAndTheSingleMethodColumnIsGone() {
+        jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "SPREADSHEET,BANK_APP,PAPER", null, null, "y",
+                "es");
+
+        assertThat(jdbc.queryForObject("SELECT current_methods FROM contact_request", String.class))
+                .isEqualTo("SPREADSHEET,BANK_APP,PAPER");
+        assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.columns"
+                + " WHERE table_name = 'contact_request' AND column_name = 'current_method'", String.class))
+                .isEmpty();
     }
 
     @Test
@@ -555,9 +562,9 @@ class PortableSchemaPostgresIT {
     @Test
     void contactRequestsRoundTripThroughJpaNewestFirst(@Autowired ContactRequestRepository requests) {
         Instant earlier = Instant.parse("2026-10-13T08:00:00Z");
-        requests.save(new ContactRequest("Ana", "ana@example.com", ContactChannel.EMAIL, ContactMethod.OTHER_APP, "Fintonic", null, "y",
+        requests.save(new ContactRequest("Ana", "ana@example.com", ContactChannel.EMAIL, Set.of(ContactMethod.OTHER_APP), "Fintonic", null, "y",
                 "es", earlier));
-        requests.save(new ContactRequest("Ben", "+39 333", ContactChannel.EMAIL, ContactMethod.NONE, null, null, "z", "it",
+        requests.save(new ContactRequest("Ben", "+39 333", ContactChannel.EMAIL, Set.of(ContactMethod.NONE), null, null, "z", "it",
                 earlier.plusSeconds(60)));
         entityManager.flush();
         entityManager.clear();
@@ -566,6 +573,8 @@ class PortableSchemaPostgresIT {
                 .containsExactly("Ben", "Ana");
         assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getContactChannel)
                 .containsExactly(ContactChannel.EMAIL, ContactChannel.EMAIL);
+        assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getCurrentMethods)
+                .containsExactly(java.util.EnumSet.of(ContactMethod.NONE), java.util.EnumSet.of(ContactMethod.OTHER_APP));
         assertThat(requests.countOpen()).isEqualTo(2);
     }
 }

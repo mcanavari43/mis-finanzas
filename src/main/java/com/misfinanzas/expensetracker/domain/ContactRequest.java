@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -12,6 +13,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * A "Quiero usarla" request sent from the public contact form. It belongs to no account and holds
@@ -44,10 +47,10 @@ public class ContactRequest {
     @Column(updatable = false, length = 10)
     private ContactChannel contactChannel;
 
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(nullable = false, updatable = false, length = 16)
-    private ContactMethod currentMethod;
+    /** How the visitor tracks spending today: one or more ticks, stored as comma-separated names. */
+    @Convert(converter = ContactMethodsConverter.class)
+    @Column(nullable = false, updatable = false, length = 100)
+    private Set<ContactMethod> currentMethods;
 
     @Column(updatable = false, length = OTHER_APP_MAX)
     private String otherApp;
@@ -73,13 +76,13 @@ public class ContactRequest {
         // JPA
     }
 
-    public ContactRequest(String name, String contact, ContactChannel contactChannel, ContactMethod currentMethod,
-                          String otherApp, String otherAppsFeedback, String wish, String locale,
+    public ContactRequest(String name, String contact, ContactChannel contactChannel,
+                          Set<ContactMethod> currentMethods, String otherApp, String otherAppsFeedback, String wish, String locale,
                           Instant createdAt) {
         this.name = name;
         this.contact = contact;
         this.contactChannel = contactChannel;
-        this.currentMethod = currentMethod;
+        this.currentMethods = EnumSet.copyOf(currentMethods);
         this.otherApp = otherApp;
         this.otherAppsFeedback = otherAppsFeedback;
         this.wish = wish;
@@ -103,8 +106,8 @@ public class ContactRequest {
         return contactChannel;
     }
 
-    public ContactMethod getCurrentMethod() {
-        return currentMethod;
+    public Set<ContactMethod> getCurrentMethods() {
+        return currentMethods;
     }
 
     public String getOtherApp() {

@@ -306,7 +306,7 @@ class DemoProfileIntegrationTest {
     void theContactFormDoesNotExistInTheDemo() throws Exception {
         mockMvc.perform(get("/contacto")).andExpect(status().isNotFound());
         mockMvc.perform(post("/contacto").with(csrf()).param("name", "Ana").param("contact", "x")
-                .param("currentMethod", "NONE").param("wish", "y")).andExpect(status().isNotFound());
+                .param("currentMethods", "NONE").param("wish", "y")).andExpect(status().isNotFound());
         assertThat(applicationContext.getBeanNamesForType(
                 com.misfinanzas.expensetracker.service.ContactRequestService.class)).isEmpty();
     }

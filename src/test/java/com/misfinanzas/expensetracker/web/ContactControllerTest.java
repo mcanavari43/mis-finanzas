@@ -122,7 +122,7 @@ class ContactControllerTest {
         defaults.put("contactChannel", "EMAIL");
         defaults.put("contactWhatsapp", "");
         defaults.put("contactEmail", " ana@example.com ");
-        defaults.put("currentMethod", "SPREADSHEET");
+        defaults.put("currentMethods", "SPREADSHEET");
         defaults.put("otherApp", "");
         defaults.put("otherAppsFeedback", "");
         defaults.put("wish", "  Que me avise cuando me paso del presupuesto.  ");
@@ -208,7 +208,7 @@ class ContactControllerTest {
         assertThat(stored.name()).isEqualTo("Ana");
         assertThat(stored.contact()).isEqualTo("ana@example.com");
         assertThat(stored.contactChannel()).isEqualTo(ContactChannel.EMAIL);
-        assertThat(stored.currentMethod()).isEqualTo(ContactMethod.SPREADSHEET);
+        assertThat(stored.currentMethods()).containsExactly(ContactMethod.SPREADSHEET);
         assertThat(stored.wish()).isEqualTo("Que me avise cuando me paso del presupuesto.");
     }
 
@@ -235,7 +235,7 @@ class ContactControllerTest {
     void theOtherAppAnswerAndTheFeedbackAreKept() throws Exception {
         clock.advance(Duration.ofSeconds(20));
 
-        mockMvc.perform(validPost().param("currentMethod", "OTHER_APP").param("otherApp", " Fintonic ")
+        mockMvc.perform(validPost().param("currentMethods", "OTHER_APP").param("otherApp", " Fintonic ")
                 .param("otherAppsFeedback", " Demasiados anuncios. ")).andExpect(redirectedUrl("/contacto?sent"));
 
         Submission stored = submitted();
@@ -250,9 +250,9 @@ class ContactControllerTest {
         clock.advance(Duration.ofSeconds(20));
 
         String html = mockMvc.perform(validPost().param("name", "   ").param("contactChannel", "")
-                        .param("currentMethod", "").param("wish", " "))
+                        .param("currentMethods", "").param("wish", " "))
                 .andExpect(status().isOk()).andExpect(view().name("contact"))
-                .andExpect(model().attributeHasFieldErrors("form", "name", "contactChannel", "currentMethod",
+                .andExpect(model().attributeHasFieldErrors("form", "name", "contactChannel", "currentMethods",
                         "wish"))
                 .andReturn().getResponse().getContentAsString();
 
@@ -262,12 +262,71 @@ class ContactControllerTest {
     }
 
     @Test
+    void severalMethodsAreStoredAsASet() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("currentMethods", "PAPER", "OTHER_APP", "SPREADSHEET")
+                .param("otherApp", "Fintonic")).andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(submitted().currentMethods()).containsExactly(ContactMethod.SPREADSHEET, ContactMethod.OTHER_APP,
+                ContactMethod.PAPER);
+    }
+
+    @Test
+    void noneCombinedWithAnotherMethodIsRejectedKeepingEveryAnswer() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        String html = mockMvc.perform(validPost().param("currentMethods", "NONE", "PAPER"))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("form", "currentMethods", "contact.error.noneExclusive"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("«No los llevo» no se puede combinar con otras opciones.")
+                .contains("value=\"Ana\"")
+                .containsPattern("value=\"NONE\"[^>]*checked").containsPattern("value=\"PAPER\"[^>]*checked")
+                .doesNotContainPattern("value=\"SPREADSHEET\"[^>]*checked");
+        verify(requests, never()).submit(any(), any());
+    }
+
+    @Test
+    void theMethodsAreCheckboxesAndWhichOneIsRevealedByCssOnlyWhenOtherAppIsTicked() throws Exception {
+        String html = mockMvc.perform(get("/contacto")).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("type=\"checkbox\"[^>]*name=\"currentMethods\"[^>]*value=\"NONE\"")
+                .doesNotContainPattern("type=\"radio\"[^>]*name=\"currentMethods\"")
+                // the checkbox comes before the panel, as its sibling, so "#methodOTHER_APP:checked ~ panel" works
+                .containsPattern("(?s)id=\"methodOTHER_APP\".*class=\"field contact-other-app\"")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>").doesNotContain(" style=\"");
+    }
+
+    @Test
+    void theWhichAppInputKeepsItsValueAndStaysRevealedWhenOtherAppWasTicked() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        String html = mockMvc.perform(validPost().param("currentMethods", "OTHER_APP", "PAPER")
+                        .param("otherApp", "Fintonic").param("wish", ""))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("id=\"methodOTHER_APP\"[^>]*checked").contains("value=\"Fintonic\"");
+    }
+
+    @Test
+    void theWhichAppAnswerIsDroppedFromTheSubmissionWhenOtherAppIsNotTicked() throws Exception {
+        clock.advance(Duration.ofSeconds(20));
+
+        mockMvc.perform(validPost().param("currentMethods", "PAPER").param("otherApp", "o".repeat(500)))
+                .andExpect(redirectedUrl("/contacto?sent"));
+
+        assertThat(submitted().currentMethods()).containsExactly(ContactMethod.PAPER);
+    }
+
+    @Test
     void anUnknownOptionIsRejectedLikeAMissingOne() throws Exception {
         clock.advance(Duration.ofSeconds(20));
 
-        mockMvc.perform(validPost().param("currentMethod", "CRYPTO"))
+        mockMvc.perform(validPost().param("currentMethods", "CRYPTO"))
                 .andExpect(status().isOk())
-                .andExpect(model().attributeHasFieldErrorCode("form", "currentMethod", "contact.error.chooseOne"));
+                .andExpect(model().attributeHasFieldErrorCode("form", "currentMethods", "contact.error.chooseOne"));
         verify(requests, never()).submit(any(), any());
     }
 
@@ -276,7 +335,7 @@ class ContactControllerTest {
         clock.advance(Duration.ofSeconds(20));
 
         String html = mockMvc.perform(validPost().param("name", "n".repeat(101))
-                        .param("currentMethod", "OTHER_APP").param("otherApp", "o".repeat(101))
+                        .param("currentMethods", "OTHER_APP").param("otherApp", "o".repeat(101))
                         .param("otherAppsFeedback", "f".repeat(2001)).param("wish", "w".repeat(2001)))
                 .andExpect(status().isOk())
                 .andExpect(model().attributeHasFieldErrors("form", "name", "otherApp",
@@ -484,7 +543,7 @@ class ContactControllerTest {
     @Test
     void aPostWithNoSessionAtAllIsNotThrownAwayEither() throws Exception {
         String html = mockMvc.perform(post("/contacto").with(from(ADDRESS)).param("name", "Ana")
-                        .param("currentMethod", "NONE").param("wish", "y"))
+                        .param("currentMethods", "NONE").param("wish", "y"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
         assertThat(html).contains("Pasó mucho tiempo").contains("value=\"Ana\"");

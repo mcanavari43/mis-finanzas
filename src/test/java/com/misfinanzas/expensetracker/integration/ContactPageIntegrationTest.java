@@ -75,7 +75,7 @@ class ContactPageIntegrationTest {
     @Test
     void aPostWithoutTheCsrfTokenIsRefusedAndStoresNothing() throws Exception {
         mockMvc.perform(post("/contacto").param("name", "Ana").param("contactChannel", "EMAIL")
-                .param("contactEmail", "ana@example.com").param("currentMethod", "NONE")
+                .param("contactEmail", "ana@example.com").param("currentMethods", "NONE")
                 .param("wish", "y")).andExpect(status().isForbidden());
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_request", Integer.class)).isZero();
@@ -90,14 +90,14 @@ class ContactPageIntegrationTest {
         mockMvc.perform(post("/contacto").session(session).param("_csrf", csrfOf(form))
                         .param("name", " Ana ").param("contactChannel", "WHATSAPP")
                         .param("contactWhatsapp", "+39 333 1234567")
-                        .param("currentMethod", "OTHER_APP").param("otherApp", "Fintonic")
+                        .param("currentMethods", "OTHER_APP").param("otherApp", "Fintonic")
                         .param("otherAppsFeedback", "Pedía acceso al banco.")
                         .param("wish", "Escanear tickets.").param("website", ""))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/contacto?sent"));
 
         Map<String, Object> row = jdbc.queryForMap("SELECT * FROM contact_request");
         assertThat(row).containsEntry("name", "Ana").containsEntry("contact", "+393331234567")
-                .containsEntry("contact_channel", "WHATSAPP").containsEntry("current_method", "OTHER_APP").containsEntry("other_app", "Fintonic")
+                .containsEntry("contact_channel", "WHATSAPP").containsEntry("current_methods", "OTHER_APP").containsEntry("other_app", "Fintonic")
                 .containsEntry("other_apps_feedback", "Pedía acceso al banco.")
                 .containsEntry("wish", "Escanear tickets.").containsEntry("locale", "es")
                 .containsEntry("handled_at", null);
@@ -118,7 +118,7 @@ class ContactPageIntegrationTest {
 
         mockMvc.perform(post("/contacto").session(session).cookie(lang).param("_csrf", csrfOf(form))
                         .param("name", "Luca").param("contactChannel", "EMAIL").param("contactEmail", "luca@example.it")
-                        .param("currentMethod", "BANK_APP")
+                        .param("currentMethods", "BANK_APP")
                         .param("wish", "Budget mensili."))
                 .andExpect(redirectedUrl("/contacto?sent"));
 
@@ -145,7 +145,7 @@ class ContactPageIntegrationTest {
         mockMvc.perform(post("/contacto").session(session).param("_csrf", csrfOf(form))
                         .param("name", "A\u0000na").param("contactChannel", "EMAIL")
                         .param("contactEmail", "ana@example.com\u0000")
-                        .param("currentMethod", "NONE").param("wish", "Algo\u0000 simple."))
+                        .param("currentMethods", "NONE").param("wish", "Algo\u0000 simple."))
                 .andExpect(redirectedUrl("/contacto?sent"));
 
         assertThat(jdbc.queryForMap("SELECT name, contact, wish FROM contact_request"))
@@ -161,7 +161,7 @@ class ContactPageIntegrationTest {
                 .getContentAsString();
         mockMvc.perform(post("/contacto").session(session).param("_csrf", csrfOf(form)).param("name", "Ana")
                 .param("contactChannel", "EMAIL").param("contactEmail", "ana@example.com")
-                .param("currentMethod", "NONE").param("wish", "y"))
+                .param("currentMethods", "NONE").param("wish", "y"))
                 .andExpect(redirectedUrl("/contacto?sent"));
 
         assertThat(sharedLimiter.isBlocked("contact:127.0.0.1", 1, java.time.Duration.ofHours(1))).isFalse();

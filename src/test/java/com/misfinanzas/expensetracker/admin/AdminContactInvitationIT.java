@@ -85,7 +85,7 @@ class AdminContactInvitationIT {
     }
 
     private long request(String name, String contact, String locale) {
-        jdbc.update("INSERT INTO contact_request (name, contact, current_method, wish, locale, created_at)"
+        jdbc.update("INSERT INTO contact_request (name, contact, current_methods, wish, locale, created_at)"
                 + " VALUES (?, ?, 'NONE', 'Algo simple.', ?, NOW())", name, contact, locale);
         return jdbc.queryForObject("SELECT id FROM contact_request WHERE name = ?", Long.class, name);
     }
@@ -166,6 +166,16 @@ class AdminContactInvitationIT {
                 .contains("Enviar por correo")
                 .containsPattern("<span[^>]*>para</span> <span>luca@example.it</span>")
                 .doesNotContainPattern("<span[^>]*>para</span> <span>\\+");
+    }
+
+    @Test
+    void everyChosenMethodIsListedWithTheOtherAppName() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        jdbc.update("UPDATE contact_request SET current_methods = 'SPREADSHEET,BANK_APP,OTHER_APP',"
+                + " other_app = 'Fintonic' WHERE id = ?", ana);
+
+        assertThat(requestsPage().replaceAll("<[^>]+>", "").replaceAll("\\s+", " "))
+                .contains("Excel o planilla &middot; La app de mi banco o Mercado Pago &middot; Otra app: Fintonic");
     }
 
     @Test

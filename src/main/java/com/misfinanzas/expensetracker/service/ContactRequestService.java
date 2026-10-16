@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -69,20 +70,23 @@ public class ContactRequestService {
 
     /** What a visitor sent, already trimmed and validated by the form. */
     public record Submission(String name, String contact, ContactChannel contactChannel,
-                             ContactMethod currentMethod, String otherApp, String otherAppsFeedback, String wish) {
+                             Set<ContactMethod> currentMethods, String otherApp, String otherAppsFeedback, String wish) {
 
         public Submission {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(contact, "contact");
             Objects.requireNonNull(contactChannel, "contactChannel");
-            Objects.requireNonNull(currentMethod, "currentMethod");
+            Objects.requireNonNull(currentMethods, "currentMethods");
+            if (currentMethods.isEmpty()) {
+                throw new IllegalArgumentException("currentMethods must not be empty");
+            }
             Objects.requireNonNull(wish, "wish");
         }
 
         /** No field values: they are personal data and must not reach a log line. */
         @Override
         public String toString() {
-            return "Submission{currentMethod=" + currentMethod + "}";
+            return "Submission{currentMethods=" + currentMethods + "}";
         }
     }
 
@@ -99,11 +103,11 @@ public class ContactRequestService {
     }
 
     public ContactRequest submit(Submission submission, Locale locale) {
-        String otherApp = submission.currentMethod() == ContactMethod.OTHER_APP
+        String otherApp = submission.currentMethods().contains(ContactMethod.OTHER_APP)
                 ? blankToNull(submission.otherApp()) : null;
         String language = locale != null && "it".equals(locale.getLanguage()) ? "it" : "es";
         return requests.save(new ContactRequest(submission.name(), submission.contact(),
-                submission.contactChannel(), submission.currentMethod(), otherApp,
+                submission.contactChannel(), submission.currentMethods(), otherApp,
                 blankToNull(submission.otherAppsFeedback()), submission.wish(), language, clock.instant()));
     }
 

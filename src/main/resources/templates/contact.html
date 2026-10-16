@@ -83,29 +83,31 @@
                 </div>
             </fieldset>
 
-            <fieldset class="field" th:classappend="${#fields.hasErrors('currentMethod')} ? 'has-error'">
+            <!-- Ticks and the "which one?" input are siblings, so CSS alone (:checked and ~) shows the input
+                 when "Otra app" is ticked. No script is needed. -->
+            <fieldset class="field contact-methods" th:classappend="${#fields.hasErrors('currentMethods')} ? 'has-error'">
                 <legend class="field-label" th:text="#{contact.method}">How do you track your spending today?</legend>
-                <div class="contact-options">
-                    <label class="contact-option" th:each="m : ${methods}">
-                        <input type="radio" name="currentMethod" th:value="${m.name()}"
-                               th:checked="${form.currentMethod == m.name()}" required/>
-                        <span th:text="#{'contact.method.' + ${m.name()}}">Option</span>
-                    </label>
-                </div>
-                <span class="fieldError" th:if="${#fields.hasErrors('currentMethod')}"
-                      th:errors="*{currentMethod}">Error</span>
-            </fieldset>
+                <th:block th:each="m : ${methods}">
+                    <input class="contact-method-input" type="checkbox" name="currentMethods"
+                           th:id="${'method' + m.name()}" th:value="${m.name()}"
+                           th:checked="${form.hasMethod(m.name())}"/>
+                    <label class="contact-method-label" th:for="${'method' + m.name()}"
+                           th:text="#{'contact.method.' + ${m.name()}}">Option</label>
+                </th:block>
+                <span class="fieldError contact-methods-error" th:if="${#fields.hasErrors('currentMethods')}"
+                      th:errors="*{currentMethods}">Error</span>
 
-            <!-- Only kept when "Otra app" is chosen; always visible, so the page needs no script. -->
-            <div class="field" th:classappend="${#fields.hasErrors('otherApp')} ? 'has-error'">
-                <label class="field-label" for="otherApp">
-                    <span th:text="#{contact.otherApp}">Which one?</span>
-                    <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
-                </label>
-                <input id="otherApp" class="input" type="text" name="otherApp" th:value="*{otherApp}"
-                       maxlength="100" autocomplete="off"/>
-                <span class="fieldError" th:if="${#fields.hasErrors('otherApp')}" th:errors="*{otherApp}">Error</span>
-            </div>
+                <div class="field contact-other-app" th:classappend="${#fields.hasErrors('otherApp')} ? 'has-error'">
+                    <label class="field-label" for="otherApp">
+                        <span th:text="#{contact.otherApp}">Which one?</span>
+                        <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
+                    </label>
+                    <input id="otherApp" class="input" type="text" name="otherApp" th:value="*{otherApp}"
+                           maxlength="100" autocomplete="off"/>
+                    <span class="fieldError" th:if="${#fields.hasErrors('otherApp')}"
+                          th:errors="*{otherApp}">Error</span>
+                </div>
+            </fieldset>
 
             <div class="field" th:classappend="${#fields.hasErrors('otherAppsFeedback')} ? 'has-error'">
                 <label class="field-label" for="otherAppsFeedback">

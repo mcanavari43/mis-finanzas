@@ -124,7 +124,7 @@ class AdminControllerIT {
     }
 
     private long contactRequest(String name, Instant createdAt) {
-        jdbc.update("INSERT INTO contact_request (name, contact, current_method, other_app, other_apps_feedback, wish,"
+        jdbc.update("INSERT INTO contact_request (name, contact, current_methods, other_app, other_apps_feedback, wish,"
                 + " locale, created_at) VALUES (?, ?, 'OTHER_APP', 'Fintonic', 'Too many ads.\nAnd slow.', ?, 'it', ?)",
                 name, name.toLowerCase() + "@example.org", "Wish of " + name, java.sql.Timestamp.from(createdAt));
         return jdbc.queryForObject("SELECT id FROM contact_request WHERE name = ?", Long.class, name);

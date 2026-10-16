@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class ContactRequestMigrationTest {
 
-    static final String INSERT = "INSERT INTO contact_request (name, contact, current_method, other_app,"
+    static final String INSERT = "INSERT INTO contact_request (name, contact, current_methods, other_app,"
             + " other_apps_feedback, wish, locale, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())";
 
     private JdbcTemplate jdbc;
@@ -43,11 +43,40 @@ class ContactRequestMigrationTest {
     }
 
     @Test
-    void anUnknownMethodOrLanguageIsRejectedByTheChecks() {
-        assertThatThrownBy(() -> jdbc.update(INSERT, "Ana", "x", "CRYPTO", null, null, "y", "es"))
-                .hasMessageContaining("ck_contact_request_method");
+    void anUnknownLanguageIsRejectedByTheCheck() {
         assertThatThrownBy(() -> jdbc.update(INSERT, "Ana", "x", "NONE", null, null, "y", "fr"))
                 .hasMessageContaining("ck_contact_request_locale");
+    }
+
+    @Test
+    void severalMethodsFitTheColumnAsACommaSeparatedList() {
+        jdbc.update(INSERT, "Ana", "x", "SPREADSHEET,BANK_APP,OTHER_APP,PAPER", null, null, "y", "es");
+
+        assertThat(jdbc.queryForObject("SELECT current_methods FROM contact_request", String.class))
+                .isEqualTo("SPREADSHEET,BANK_APP,OTHER_APP,PAPER");
+    }
+
+    @Test
+    void everyExistingRequestKeepsItsSingleAnswerAsItsListAndTheOldColumnIsGone() {
+        String url = "jdbc:h2:mem:contactmethods-" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(url, "sa", "");
+        Flyway.configure().dataSource(dataSource).target("10").load().migrate();
+        JdbcTemplate old = new JdbcTemplate(dataSource);
+        for (String method : List.of("NONE", "SPREADSHEET", "BANK_APP", "OTHER_APP", "PAPER")) {
+            old.update("INSERT INTO contact_request (name, contact, current_method, wish, locale, created_at)"
+                    + " VALUES (?, 'WhatsApp', ?, 'y', 'es', NOW())", method, method);
+        }
+
+        Flyway.configure().dataSource(dataSource).load().migrate();
+
+        assertThat(old.queryForList("SELECT current_methods FROM contact_request ORDER BY id", String.class))
+                .containsExactly("NONE", "SPREADSHEET", "BANK_APP", "OTHER_APP", "PAPER");
+        assertThat(old.queryForList("SELECT contact_channel FROM contact_request", String.class))
+                .containsOnlyNulls();
+        assertThat(old.queryForList("SELECT column_name FROM information_schema.columns"
+                + " WHERE table_name = 'contact_request' AND column_name = 'current_method'", String.class))
+                .isEmpty();
     }
 
     static final String SET_CHANNEL = "UPDATE contact_request SET contact_channel = ?";
@@ -99,7 +128,7 @@ class ContactRequestMigrationTest {
         List<String> columns = jdbc.queryForList("SELECT column_name FROM information_schema.columns"
                 + " WHERE table_name = 'contact_request'", String.class);
 
-        assertThat(columns).containsExactlyInAnyOrder("id", "name", "contact", "current_method", "other_app",
+        assertThat(columns).containsExactlyInAnyOrder("id", "name", "contact", "current_methods", "other_app",
                 "other_apps_feedback", "wish", "locale", "created_at", "handled_at", "invitation_id",
                 "contact_channel");
         assertThat(jdbc.queryForList("SELECT constraint_name FROM information_schema.referential_constraints"
