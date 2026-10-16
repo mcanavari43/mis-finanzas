@@ -28,11 +28,13 @@
     <ul class="admin-list" th:unless="${activity.isEmpty()}">
         <li class="card admin-item" th:each="a : ${activity}">
             <div class="admin-main">
-                <strong th:text="#{'admin.activity.action.' + ${a.action().name()}}">Account disabled</strong>
+                <strong th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()})}">Account disabled</strong>
             </div>
             <p class="muted admin-meta">
-                <span th:text="#{admin.activity.actor}">Admin</span>:
-                <span class="admin-email" th:text="${a.actorEmail()}">boss@example.com</span>
+                <th:block th:if="${a.actorEmail() != null}">
+                    <span th:text="${a.action().byAdmin()} ? #{admin.activity.actor} : #{admin.activity.user}">Admin</span>:
+                    <span class="admin-email" th:text="${a.actorEmail()}">boss@example.com</span>
+                </th:block>
                 <th:block th:if="${a.targetEmail() != null}">
                     &middot;
                     <span th:text="#{admin.activity.target}">Account</span>:

@@ -230,8 +230,10 @@ class AdminControllerIT {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).contains("boss@example.com", "ana@example.com", "Cuenta desactivada", "Enlace de restablecimiento generado",
-                "Invitación creada");
-        assertThat(body).doesNotContain(invitation).doesNotContain(reset).doesNotContain("for Ben");
+                "Invitaste a for Ben");
+        // The note the admin typed is shown (it is the point of the detail); the link and the token never are.
+        assertThat(body).contains("Invitaste a for Ben");
+        assertThat(body).doesNotContain(invitation).doesNotContain(reset);
         assertThat(jdbc.queryForList("SELECT action FROM account_audit ORDER BY id", String.class))
                 .containsExactly("INVITATION_ISSUED", "RESET_ISSUED", "USER_DISABLED");
     }
@@ -265,6 +267,87 @@ class AdminControllerIT {
     void aNormalUserGetsNotFoundOnTheActivitySearchToo() throws Exception {
         mockMvc.perform(get("/admin/activity").param("q", "ana").with(user(TestUsers.principal(ana))))
                 .andExpect(status().isNotFound());
+    }
+
+    private void audit(Long actor, Long target, String action, String detail) {
+        jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
+                + " VALUES (?, ?, ?, ?, NOW())", actor, target, action, detail);
+    }
+
+    private String activityPage(String language) throws Exception {
+        return mockMvc.perform(get("/admin/activity").cookie(new jakarta.servlet.http.Cookie("lang", language))
+                        .with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void theActivityPageSaysInSpanishWhatHappenedUsingTheDetail() throws Exception {
+        audit(boss, null, "INVITATION_ISSUED", "Ana");
+        audit(boss, null, "INVITATION_REVOKED", "Ben");
+        audit(ana, null, "INVITATION_USED", "Ana");
+        audit(ana, null, "RESET_USED", null);
+        audit(null, null, "REQUEST_RECEIVED", "Lucía");
+        audit(boss, null, "INVITATION_SHARED", "WHATSAPP: Ana");
+        audit(boss, null, "INVITATION_SHARED", "EMAIL: Ana");
+        audit(boss, null, "INVITATION_SHARED", "COPY_SHARE");
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Invitaste a Ana", "Revocaste la invitación de Ben",
+                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con tu enlace",
+                "Llegó una solicitud de Lucía", "Compartiste la invitación de Ana por WhatsApp",
+                "Compartiste la invitación de Ana por correo", "Compartiste una invitación (copiar o compartir)");
+        assertThat(body).doesNotContain("??").doesNotContain("null");
+    }
+
+    @Test
+    void theActivityPageSaysInItalianWhatHappenedUsingTheDetail() throws Exception {
+        audit(boss, null, "INVITATION_ISSUED", "Ana");
+        audit(ana, null, "INVITATION_USED", "Ana");
+        audit(null, null, "REQUEST_RECEIVED", "Lucía");
+        audit(boss, null, "INVITATION_SHARED", "WHATSAPP: Ana");
+
+        String body = activityPage("it");
+
+        assertThat(body).contains("Hai invitato Ana", "Ana ha creato l&#39;account con il tuo invito",
+                "È arrivata una richiesta di Lucía", "Hai condiviso l&#39;invito di Ana su WhatsApp");
+        assertThat(body).doesNotContain("??").doesNotContain("null");
+    }
+
+    @Test
+    void anEntryWithoutAActorShowsNoActorAndAPersonsOwnEventIsNotLabelledAdmin() throws Exception {
+        audit(null, null, "REQUEST_RECEIVED", "Lucía");
+        audit(ana, null, "INVITATION_USED", "Ana");
+
+        String body = activityPage("es");
+
+        String request = body.substring(body.indexOf("Llegó una solicitud de Lucía"));
+        request = request.substring(0, request.indexOf("</li>"));
+        assertThat(request).doesNotContain("Administrador").doesNotContain("Persona");
+        String used = body.substring(body.indexOf("Ana se registró con tu invitación"));
+        used = used.substring(0, used.indexOf("</li>"));
+        assertThat(used).contains("Persona").contains("ana@example.com").doesNotContain("Administrador");
+    }
+
+    @Test
+    void anOldEntryWithoutADetailKeepsItsPlainTitle() throws Exception {
+        audit(boss, null, "INVITATION_ISSUED", null);
+        audit(ana, null, "INVITATION_USED", null);
+        audit(boss, null, "INVITATION_SHARED", null);
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Invitación creada", "Registro con una invitación", "Invitación compartida");
+        assertThat(body).doesNotContain("Invitaste a").doesNotContain("null");
+    }
+
+    @Test
+    void theActivityDetailIsEscaped() throws Exception {
+        audit(null, null, "REQUEST_RECEIVED", "<script>alert(1)</script>");
+
+        String body = activityPage("es");
+
+        assertThat(body).doesNotContain("<script>alert(1)").contains("&lt;script&gt;alert(1)&lt;/script&gt;");
     }
 
     @Test
