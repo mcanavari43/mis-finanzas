@@ -57,7 +57,9 @@
         <div class="field" th:classappend="${#fields.hasErrors('concept')} ? 'has-error'">
             <label class="field-label" for="concept" th:text="#{confirm.concept}">Description</label>
             <input id="concept" class="input" type="text" autocomplete="off" maxlength="255" th:field="*{concept}"
-                   th:placeholder="#{confirm.concept.placeholder}" aria-describedby="concept-error"/>
+                   th:placeholder="#{confirm.concept.placeholder}" aria-describedby="concept-hint concept-error"/>
+            <span id="concept-hint" class="muted" th:if="${conceptMissingNotice != null and conceptMissingNotice}"
+                  th:text="#{confirm.concept.missing}">No description was found on the receipt.</span>
             <span id="concept-error" class="fieldError" th:if="${#fields.hasErrors('concept')}"
                   th:errors="*{concept}">Concept error</span>
         </div>

@@ -16,12 +16,15 @@ import java.time.LocalDate;
  *
  * <p>The description ({@code concept}) is optional: it is trimmed, and a
  * missing one becomes an empty string, never null (the column is NOT NULL).
+ * The literal text "null" (any case) is a stringified missing value, so it is
+ * stored as empty too.
  */
 public record TransactionCommand(BigDecimal amount, String currency, LocalDate date,
                                   String concept, Long categoryId, String newCategoryName) {
 
     public TransactionCommand {
-        concept = concept == null ? "" : concept.trim();
+        concept = concept == null || concept.isBlank() || "null".equalsIgnoreCase(concept.trim())
+                ? "" : concept.trim();
     }
 
     /** A command that names its category only by name (e.g. the demo seeder). */

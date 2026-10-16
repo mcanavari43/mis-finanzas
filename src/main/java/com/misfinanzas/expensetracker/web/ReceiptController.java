@@ -95,6 +95,9 @@ public class ReceiptController {
         model.addAttribute("form", toForm(userId, result));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", !result.readable());
+        // A readable scan without a description: the field stays empty and a notice says why.
+        model.addAttribute("conceptMissingNotice",
+                result.readable() && (result.merchant() == null || result.merchant().isBlank()));
         addCategories(model, userId);
         return "confirm";
     }
