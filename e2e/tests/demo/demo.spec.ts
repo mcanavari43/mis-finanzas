@@ -116,8 +116,9 @@ plainTest.describe('demo headers and errors', () => {
   plainTest('an unknown path returns the localized not-found page', async ({ page }) => {
     const response = await page.goto('/no-such-page');
     expect(response?.status()).toBe(404);
-    await expect(page.getByRole('heading', { name: 'Error', level: 1 })).toBeVisible();
-    await expect(page.getByText('El recurso solicitado no existe.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Página no encontrada', level: 1 })).toBeVisible();
+    // The line follows the comment tone (#96); a fresh context has no tone cookie, so it is the normal one.
+    await expect(page.getByText('Esta página no figura en tus movimientos. Ni en los de nadie.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Volver al panel' })).toBeVisible();
   });
 });
