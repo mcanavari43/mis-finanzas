@@ -83,7 +83,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -435,11 +435,32 @@ class PortableSchemaPostgresIT {
     @Test
     void everyAuditedActionIsAccepted() {
         for (String action : new String[] {"INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
-                "USER_ENABLED", "USER_DISABLED"}) {
+                "USER_ENABLED", "USER_DISABLED", "INVITATION_USED", "RESET_USED", "REQUEST_RECEIVED",
+                "INVITATION_SHARED"}) {
             jdbc.update(ACCOUNT_AUDIT, userId, userId, action);
         }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(6);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(10);
+    }
+
+    // ---------- V12 account_audit.detail and the nullable actor ----------
+
+    private static final String ACCOUNT_AUDIT_DETAIL = "INSERT INTO account_audit (actor_user_id, target_user_id,"
+            + " action, detail, created_at) VALUES (?, ?, ?, ?, now())";
+
+    @Test
+    void anAnonymousEventHasNoActorAndKeepsItsDetail() {
+        jdbc.update(ACCOUNT_AUDIT_DETAIL, null, null, "REQUEST_RECEIVED", "Lucía");
+
+        assertThat(jdbc.queryForObject("SELECT actor_user_id IS NULL AND detail = 'Lucía' FROM account_audit",
+                Boolean.class)).isTrue();
+    }
+
+    // One rejected statement per test: PostgreSQL aborts the test transaction after the first error (25P02).
+    @Test
+    void anAuditDetailLongerThan200CharactersIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(ACCOUNT_AUDIT_DETAIL, userId, null, "INVITATION_ISSUED",
+                "d".repeat(201))).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

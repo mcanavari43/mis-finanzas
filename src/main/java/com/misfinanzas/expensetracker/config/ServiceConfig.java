@@ -14,6 +14,7 @@ import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SecretCipher;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
@@ -107,6 +108,13 @@ public class ServiceConfig {
         return new AiSettingsService(repository, cipher, clock);
     }
 
+    /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
+    @Bean
+    @Profile("!demo")
+    public AccountAuditRecorder accountAuditRecorder(AccountAuditRepository audit, Clock clock) {
+        return new AccountAuditRecorder(audit, clock);
+    }
+
     @Bean
     @Profile("!demo")
     public TokenCodec tokenCodec() {
@@ -188,12 +196,13 @@ public class ServiceConfig {
     @Bean
     @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
-                                                   AccountAuditRepository audit, SessionRevoker sessionRevoker,
-                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   AccountAuditRepository audit, AccountAuditRecorder recorder,
+                                                   SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager,
                                                    Environment environment,
                                                    @Value("${app.public-base-url:}") String publicBaseUrl) {
         boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl,
-                prod);
+        return new AdminAccountService(users, tokens, audit, recorder, sessionRevoker, transactionManager,
+                publicBaseUrl, prod);
     }
 }

@@ -27,10 +27,13 @@
 --                                               when, by which admin) but no longer points at the
 --                                               deleted person; the admin pages already show a NULL
 --                                               target (as for invitations).
---   account_audit, actor_user_id = account      DELETED: actor_user_id is NOT NULL and a foreign key,
---                                               so it cannot be anonymised, and pointing it at another
---                                               account would falsify the log. Only possible for an
---                                               admin account; those rows are that admin's actions.
+--   account_audit, actor_user_id = account      DELETED: actor_user_id is a foreign key, and setting it
+--                                               to NULL (V12 allows that for visitors) would turn a
+--                                               person's action into an anonymous one that still
+--                                               carries their detail (an invitation note, a name).
+--                                               These are that admin's actions, or the person's own
+--                                               "registered with an invitation" and "used a reset
+--                                               link" events.
 --   users                                       deleted last
 -- Rows of other accounts are never changed, except the audit anonymisation above (an admin's log
 -- entry about this account) and the deletion of spent links this account issued.

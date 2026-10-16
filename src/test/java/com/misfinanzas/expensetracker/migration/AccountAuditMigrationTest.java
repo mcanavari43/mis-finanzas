@@ -13,13 +13,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * V8 (account_audit and users.password_reset_by_admin_at) probed with plain SQL on H2 in PostgreSQL
+ * V8 (account_audit and users.password_reset_by_admin_at) and V12 (detail, nullable actor, four more actions) probed with plain SQL on H2 in PostgreSQL
  * mode. The same assertions run on a real PostgreSQL in {@code PortableSchemaPostgresIT}.
  */
 class AccountAuditMigrationTest {
 
     private static final String INSERT = "INSERT INTO account_audit (actor_user_id, target_user_id, action,"
             + " created_at) VALUES (?, ?, ?, NOW())";
+
+    private static final String INSERT_DETAIL = "INSERT INTO account_audit (actor_user_id, target_user_id, action,"
+            + " detail, created_at) VALUES (?, ?, ?, ?, NOW())";
 
     private JdbcTemplate jdbc;
 
@@ -39,11 +42,12 @@ class AccountAuditMigrationTest {
     @Test
     void everyAuditedActionIsAccepted() {
         for (String action : List.of("INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
-                "USER_ENABLED", "USER_DISABLED")) {
+                "USER_ENABLED", "USER_DISABLED", "INVITATION_USED", "RESET_USED", "REQUEST_RECEIVED",
+                "INVITATION_SHARED")) {
             jdbc.update(INSERT, 1, 2, action);
         }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(6);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(10);
     }
 
     @Test
@@ -60,8 +64,14 @@ class AccountAuditMigrationTest {
     }
 
     @Test
-    void theActorIsRequiredAndActorAndTargetMustBeExistingUsers() {
-        assertThatThrownBy(() -> jdbc.update(INSERT, null, 2, "USER_DISABLED")).isInstanceOf(Exception.class);
+    void theActorMayBeAbsentForAnAnonymousEvent() {
+        jdbc.update(INSERT_DETAIL, null, null, "REQUEST_RECEIVED", "Lucía");
+
+        assertThat(jdbc.queryForObject("SELECT actor_user_id IS NULL FROM account_audit", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void aPresentActorOrTargetMustStillBeAnExistingUser() {
         assertThatThrownBy(() -> jdbc.update(INSERT, 999, 2, "USER_DISABLED"))
                 .hasMessageContaining("fk_account_audit_actor");
         assertThatThrownBy(() -> jdbc.update(INSERT, 1, 999, "USER_DISABLED"))
@@ -69,11 +79,22 @@ class AccountAuditMigrationTest {
     }
 
     @Test
-    void theAuditTableCannotHoldATokenOrALink() {
+    void theDetailIsOptionalAndCappedAt200Characters() {
+        jdbc.update(INSERT, 1, null, "INVITATION_ISSUED");
+        jdbc.update(INSERT_DETAIL, 1, null, "INVITATION_ISSUED", "d".repeat(200));
+
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit ORDER BY id", String.class))
+                .containsExactly(null, "d".repeat(200));
+        assertThatThrownBy(() -> jdbc.update(INSERT_DETAIL, 1, null, "INVITATION_ISSUED", "d".repeat(201)))
+                .isInstanceOf(Exception.class);
+    }
+
+    @Test
+    void theAuditTableHoldsOnlyShortLabelsNeverATokenOrALink() {
         List<String> columns = jdbc.queryForList("SELECT column_name FROM information_schema.columns"
                 + " WHERE table_name = 'account_audit'", String.class);
 
-        assertThat(columns).containsExactlyInAnyOrder("id", "actor_user_id", "target_user_id", "action",
+        assertThat(columns).containsExactlyInAnyOrder("id", "actor_user_id", "target_user_id", "action", "detail",
                 "created_at");
     }
 

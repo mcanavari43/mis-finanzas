@@ -13,6 +13,7 @@ import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,7 +88,8 @@ class AdminAccountServiceTest {
     }
 
     private AdminAccountService serviceFor(String baseUrl, boolean requireHttps) {
-        return new AdminAccountService(users, tokens, audit, revoker, transactionManager, Clock.systemUTC(), baseUrl,
+        return new AdminAccountService(users, tokens, audit, new AccountAuditRecorder(audit, Clock.systemUTC()), revoker,
+                transactionManager, baseUrl,
                 requireHttps);
     }
 
@@ -635,6 +637,46 @@ class AdminAccountServiceTest {
     }
 
     @Test
+    void theInvitationNoteIsKeptAsTheDetailOfIssuedAndRevokedEntries() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink link = service.issueInvitation(boss, "  Ana  ");
+        service.issueInvitation(boss, null);
+
+        service.revokeInvitation(boss, link.id());
+
+        assertThat(jdbc.queryForList("SELECT action || ':' || COALESCE(detail, '-') FROM account_audit ORDER BY id",
+                String.class)).containsExactly("INVITATION_ISSUED:Ana", "INVITATION_ISSUED:-",
+                "INVITATION_REVOKED:Ana");
+    }
+
+    @Test
+    void regeneratingAnInvitationKeepsTheNoteOnBothEntries() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        IssuedLink old = service.issueInvitation(boss, "Ana");
+        jdbc.update("DELETE FROM account_audit");
+
+        service.regenerateInvitation(boss, old.id()).orElseThrow();
+
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit ORDER BY id", String.class))
+                .containsExactly("Ana", "Ana");
+    }
+
+    @Test
+    void recentActivityCarriesTheDetailAndTolerantlyShowsAnEntryWithoutAnActor() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        service.issueInvitation(boss, "Ana");
+        jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
+                + " VALUES (NULL, NULL, 'REQUEST_RECEIVED', 'Lucía', NOW())");
+
+        List<AdminAccountService.ActivityView> activity = service.recentActivity();
+
+        assertThat(activity).extracting(AdminAccountService.ActivityView::detail).containsExactlyInAnyOrder("Ana",
+                "Lucía");
+        assertThat(activity.stream().filter(entry -> entry.actorEmail() == null)).singleElement()
+                .extracting(AdminAccountService.ActivityView::subject).isEqualTo("Lucía");
+    }
+
+    @Test
     void resetLinksAreAuditedWithTheTargetWhenIssuedAndWhenRevoked() {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
         long ana = account("ana@example.com", UserRole.USER, true);
@@ -777,10 +819,10 @@ class AdminAccountServiceTest {
     }
 
     @Test
-    void theActivityViewCarriesOnlyEmailsActionAndTime() {
+    void theActivityViewCarriesOnlyEmailsActionShortDetailAndTime() {
         assertThat(Arrays.stream(AdminAccountService.ActivityView.class.getRecordComponents())
                 .map(RecordComponent::getName))
-                .containsExactlyInAnyOrder("actorEmail", "targetEmail", "action", "createdAt");
+                .containsExactlyInAnyOrder("actorEmail", "targetEmail", "action", "detail", "createdAt");
     }
 
     // ---- the base URL ---------------------------------------------------------------------

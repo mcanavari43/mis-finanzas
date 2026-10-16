@@ -8,6 +8,7 @@ import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
+import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AccountTokenService.IssuedToken;
 import org.springframework.data.domain.PageRequest;
@@ -18,7 +19,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -62,8 +62,41 @@ public class AdminAccountService {
     public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt) {
     }
 
-    /** One line of the Activity list: who did what to whom and when. No token or link is ever recorded. */
-    public record ActivityView(String actorEmail, String targetEmail, AuditAction action, Instant createdAt) {
+    /**
+     * One line of the Activity list: who did what to whom and when, with the entry's short detail. No token or
+     * link is ever recorded. {@code actorEmail} is null for a visitor with no account (a contact request).
+     */
+    public record ActivityView(String actorEmail, String targetEmail, AuditAction action, String detail,
+                               Instant createdAt) {
+
+        /** The invitation's note or the requester's name the text is about; null when none was recorded. */
+        public String subject() {
+            return action == AuditAction.INVITATION_SHARED ? AccountAuditRecorder.shareLabel(detail) : detail;
+        }
+
+        /**
+         * The message key of the sentence for this entry. An entry that needs a name but has none (an event from
+         * before details were recorded) falls back to the plain action title.
+         */
+        public String textKey() {
+            return switch (action) {
+                case INVITATION_ISSUED, INVITATION_REVOKED, INVITATION_USED, REQUEST_RECEIVED ->
+                        detail != null ? "admin.activity.text." + action.name() : "admin.activity.action." + action.name();
+                case INVITATION_SHARED -> sharedKey();
+                case RESET_USED -> "admin.activity.text.RESET_USED";
+                default -> "admin.activity.action." + action.name();
+            };
+        }
+
+        private String sharedKey() {
+            String channel = AccountAuditRecorder.shareChannel(detail);
+            boolean known = "WHATSAPP".equals(channel) || "EMAIL".equals(channel) || "COPY_SHARE".equals(channel);
+            String base = "admin.activity.text.INVITATION_SHARED";
+            if (!known) {
+                return "admin.activity.action.INVITATION_SHARED";
+            }
+            return subject() == null ? base + "." + channel + ".nolabel" : base + "." + channel;
+        }
     }
 
     public record ResetView(long id, String userEmail, Instant createdAt, Instant expiresAt) {
@@ -72,18 +105,19 @@ public class AdminAccountService {
     private final UserRepository users;
     private final AccountTokenService tokens;
     private final AccountAuditRepository audit;
+    private final AccountAuditRecorder recorder;
     private final SessionRevoker sessionRevoker;
     private final TransactionTemplate transaction;
-    private final Clock clock;
     private final String baseUrl;
 
     public AdminAccountService(UserRepository users, AccountTokenService tokens, AccountAuditRepository audit,
-                               SessionRevoker sessionRevoker, PlatformTransactionManager transactionManager,
-                               Clock clock, String publicBaseUrl, boolean requireHttps) {
+                               AccountAuditRecorder recorder, SessionRevoker sessionRevoker,
+                               PlatformTransactionManager transactionManager, String publicBaseUrl,
+                               boolean requireHttps) {
         this.users = users;
         this.tokens = tokens;
         this.audit = audit;
-        this.clock = clock;
+        this.recorder = recorder;
         this.sessionRevoker = sessionRevoker;
         this.transaction = new TransactionTemplate(transactionManager);
         this.baseUrl = normalizeBaseUrl(publicBaseUrl, requireHttps);
@@ -174,7 +208,7 @@ public class AdminAccountService {
     public IssuedLink issueInvitation(long adminId, String label) {
         IssuedToken issued = transaction.execute(status -> {
             IssuedToken token = tokens.issueInvitation(adminId, label);
-            record(adminId, null, AuditAction.INVITATION_ISSUED);
+            record(adminId, null, AuditAction.INVITATION_ISSUED, label);
             return token;
         });
         return link(issued, REGISTER_PATH);
@@ -190,9 +224,12 @@ public class AdminAccountService {
     /** False when the invitation is unknown, already used or already revoked. */
     public boolean revokeInvitation(long adminId, long invitationId) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
+            // The note comes from the pending list: only a pending invitation can be revoked anyway.
+            String label = tokens.pendingInvitations().stream().filter(token -> token.getId().equals(invitationId))
+                    .findFirst().map(AccountToken::getLabel).orElse(null);
             boolean revoked = tokens.revokeInvitation(invitationId);
             if (revoked) {
-                record(adminId, null, AuditAction.INVITATION_REVOKED);
+                record(adminId, null, AuditAction.INVITATION_REVOKED, label);
             }
             return revoked;
         }));
@@ -212,9 +249,9 @@ public class AdminAccountService {
             if (pending == null || !tokens.revokeInvitation(invitationId)) {
                 return null;
             }
-            record(adminId, null, AuditAction.INVITATION_REVOKED);
+            record(adminId, null, AuditAction.INVITATION_REVOKED, pending.getLabel());
             IssuedToken token = tokens.issueInvitation(adminId, pending.getLabel());
-            record(adminId, null, AuditAction.INVITATION_ISSUED);
+            record(adminId, null, AuditAction.INVITATION_ISSUED, pending.getLabel());
             return token;
         });
         return Optional.ofNullable(issued).map(token -> link(token, REGISTER_PATH));
@@ -350,12 +387,16 @@ public class AdminAccountService {
         return latest.stream()
                 .map(entry -> new ActivityView(emails.get(entry.getActorUserId()),
                         entry.getTargetUserId() == null ? null : emails.get(entry.getTargetUserId()),
-                        entry.getAction(), entry.getCreatedAt()))
+                        entry.getAction(), entry.getDetail(), entry.getCreatedAt()))
                 .toList();
     }
 
     private void record(long adminId, Long targetUserId, AuditAction action) {
-        audit.save(new AccountAudit(adminId, targetUserId, action, clock.instant()));
+        recorder.record(adminId, targetUserId, action);
+    }
+
+    private void record(long adminId, Long targetUserId, AuditAction action, String detail) {
+        recorder.record(adminId, targetUserId, action, detail);
     }
 
     private IssuedLink link(IssuedToken issued, String path) {
