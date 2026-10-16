@@ -7,7 +7,8 @@
 # lifetime of the test's ApplicationContext.
 # MODE=PostgreSQL (with lower-cased identifiers and PostgreSQL null ordering)
 # keeps the fast suite close to production's PostgreSQL; the Testcontainers
-# suite (@Tag("postgres")) checks the real engine.
+# suite (*IT classes with @Testcontainers(disabledWithoutDocker = true), skipped
+# without Docker) checks the real engine.
 spring:
   datasource:
     url: jdbc:h2:mem:expense-tracker-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
