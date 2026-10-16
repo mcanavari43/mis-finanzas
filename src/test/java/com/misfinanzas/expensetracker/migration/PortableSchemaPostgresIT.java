@@ -491,10 +491,16 @@ class PortableSchemaPostgresIT {
                 Integer.class)).isEqualTo(5);
     }
 
+    // One rejected insert per test: on PostgreSQL a failed statement aborts the test transaction (25P02),
+    // so a second insert in the same test would never reach its check constraint.
     @Test
-    void anUnknownContactMethodOrLanguageIsRejectedByTheChecks() {
+    void anUnknownContactMethodIsRejectedByTheCheck() {
         assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "CRYPTO", null, null,
                 "y", "es")).hasMessageContaining("ck_contact_request_method");
+    }
+
+    @Test
+    void anUnknownLanguageIsRejectedByTheCheck() {
         assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null,
                 "y", "fr")).hasMessageContaining("ck_contact_request_locale");
     }
