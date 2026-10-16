@@ -209,6 +209,49 @@ class GdprScriptsPostgresIT {
     }
 
     @Test
+    void theExportAlsoHoldsTheEntriesThePersonCausedThemselvesWithTheirDetail() throws Exception {
+        sql("""
+                INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)
+                VALUES (2, NULL, 'INVITATION_USED', 'for Ana', now() - interval '2 days'),
+                       (2, NULL, 'RESET_USED', NULL, now() - interval '1 day'),
+                       (3, NULL, 'INVITATION_USED', 'for Ben', now());
+                """);
+
+        JsonNode json = new ObjectMapper().readTree(export("a@example.org").getStdout());
+
+        // The 3 entries by the administrator about A, plus the 2 A caused; none of B's.
+        JsonNode audit = json.path("account_audit");
+        assertThat(audit).hasSize(5);
+        assertThat(audit.get(0).path("action").asText()).isEqualTo("INVITATION_USED");
+        assertThat(audit.get(0).path("as_actor").asBoolean()).isTrue();
+        assertThat(audit.get(0).path("detail").asText()).isEqualTo("for Ana");
+        assertThat(audit.get(1).path("action").asText()).isEqualTo("RESET_USED");
+        assertThat(audit.get(1).path("detail").isNull()).isTrue();
+        for (int i = 2; i < 5; i++) {
+            assertThat(audit.get(i).path("as_actor").asBoolean()).isFalse();
+            assertThat(audit.get(i).path("detail").isNull()).isTrue();
+        }
+        assertThat(audit.toString()).doesNotContain("for Ben");
+    }
+
+    @Test
+    void theDeletionStillRemovesTheEntriesThePersonCausedAndKeepsOthers() throws Exception {
+        sql("""
+                INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)
+                VALUES (2, NULL, 'INVITATION_USED', 'for Ana', now()),
+                       (3, NULL, 'INVITATION_USED', 'for Ben', now());
+                """);
+
+        ExecResult result = delete("a@example.org", "a@example.org");
+
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        assertThat(result.getStderr()).contains("deleted account_audit (actions by this account): 1",
+                "anonymised account_audit (actions on this account): 3");
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE detail = 'for Ana'")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE detail = 'for Ben'")).isEqualTo(1);
+    }
+
+    @Test
     void theDeletionRemovesEveryRowOfTheAccountAndNoRowOfAnotherAccount() throws Exception {
         Map<String, Long> bBefore = rowsOf(B, "b@example.org");
         Map<String, Long> ownerBefore = rowsOf(OWNER, "owner@example.org");

@@ -289,7 +289,7 @@ class AdminControllerIT {
         audit(null, null, "REQUEST_RECEIVED", "Lucía");
         audit(boss, null, "INVITATION_SHARED", "WHATSAPP: Ana");
         audit(boss, null, "INVITATION_SHARED", "EMAIL: Ana");
-        audit(boss, null, "INVITATION_SHARED", "COPY_SHARE");
+        audit(boss, null, "INVITATION_SHARED", "SHARE");
 
         String body = activityPage("es");
 
@@ -348,6 +348,125 @@ class AdminControllerIT {
         String body = activityPage("es");
 
         assertThat(body).doesNotContain("<script>alert(1)").contains("&lt;script&gt;alert(1)&lt;/script&gt;");
+    }
+
+    // ---- the share channel report ---------------------------------------------------------
+
+    private long issueInvitation(String label) throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", label));
+        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
+    }
+
+    private String shareDetails() {
+        return String.join("|", jdbc.queryForList(
+                "SELECT actor_user_id || ':' || detail FROM account_audit WHERE action = 'INVITATION_SHARED'",
+                String.class));
+    }
+
+    @Test
+    void anAdminsShareClickIsRecordedWithTheChannelAndTheNoteAndAnswers204() throws Exception {
+        long id = issueInvitation("Ana");
+
+        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "WHATSAPP"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "SHARE"))
+                .andExpect(status().isNoContent());
+
+        assertThat(shareDetails()).isEqualTo(boss + ":WHATSAPP: Ana|" + boss + ":SHARE: Ana");
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit WHERE action = 'INVITATION_SHARED'",
+                Long.class)).containsOnlyNulls();
+    }
+
+    @Test
+    void theShareReportNeedsACsrfToken() throws Exception {
+        long id = issueInvitation("Ana");
+
+        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal))
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isForbidden());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void anonymousVisitorsAndNormalUsersGetNotFoundOnTheShareReportAndNothingIsRecorded() throws Exception {
+        long id = issueInvitation("Ana");
+        String path = "/admin/invitations/" + id + "/shared";
+
+        mockMvc.perform(post(path).param("ch", "EMAIL")).andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(csrf()).param("ch", "EMAIL")).andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).with(csrf()).param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(path).with(user(adminPrincipal))).andExpect(status().isMethodNotAllowed());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void anUnknownOrMissingChannelIsABadRequestAndAnUnknownInvitationIsNotFound() throws Exception {
+        long id = issueInvitation("Ana");
+        String path = "/admin/invitations/" + id + "/shared";
+
+        for (String channel : new String[] {"SMS", "whatsapp", "COPY_SHARE", ""}) {
+            mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf()).param("ch", channel))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf())).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/admin/invitations/987654/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void aResetLinkIsNotAnInvitationToShare() throws Exception {
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana)));
+        long resetId = jdbc.queryForObject("SELECT id FROM account_token WHERE purpose = 'PASSWORD_RESET'",
+                Long.class);
+
+        mockMvc.perform(post("/admin/invitations/" + resetId + "/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void theIssuedCardCarriesTheShareDataAndNeverTheTokenInAnAttribute() throws Exception {
+        String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .param("label", "Ana"))
+                .andReturn().getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'Ana'", Long.class);
+
+        assertThat(body).contains("data-share-url=\"/admin/invitations/" + id + "/shared\"")
+                .containsPattern("data-csrf=\"[^\"]+\"")
+                .contains("data-share-channel=\"WHATSAPP\"").contains("data-share-channel=\"SHARE\"")
+                .doesNotContainPattern("\son[a-z]+=\"").doesNotContainPattern("<script(?![^>]*\ssrc=)[^>]*>");
+        // The link is in the textarea and in the share text by design; no data attribute of the page holds it.
+        assertThat(java.util.regex.Pattern.compile("data-[a-z-]+=\"[^\"]*\"").matcher(body).results()
+                .map(java.util.regex.MatchResult::group)).noneMatch(attribute -> attribute.contains(raw)
+                && !attribute.startsWith("data-share-text="));
+        assertThat(body).doesNotContain("/shared?").doesNotContain("shared/" + raw);
+    }
+
+    @Test
+    void theContactRequestInviteCardOffersTheSameShareReport() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        jdbc.update("UPDATE contact_request SET contact = 'ana@example.org', contact_channel = 'EMAIL' WHERE id = ?",
+                request);
+
+        String body = mockMvc.perform(post("/admin/requests/invite").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)))
+                .andReturn().getResponse().getContentAsString();
+
+        long invitation = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'Ana'", Long.class);
+        assertThat(body).contains("data-share-url=\"/admin/invitations/" + invitation + "/shared\"")
+                .contains("data-share-channel=\"EMAIL\"");
     }
 
     @Test

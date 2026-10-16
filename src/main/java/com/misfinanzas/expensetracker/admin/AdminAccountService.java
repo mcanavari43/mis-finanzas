@@ -90,7 +90,7 @@ public class AdminAccountService {
 
         private String sharedKey() {
             String channel = AccountAuditRecorder.shareChannel(detail);
-            boolean known = "WHATSAPP".equals(channel) || "EMAIL".equals(channel) || "COPY_SHARE".equals(channel);
+            boolean known = "WHATSAPP".equals(channel) || "EMAIL".equals(channel) || "SHARE".equals(channel);
             String base = "admin.activity.text.INVITATION_SHARED";
             if (!known) {
                 return "admin.activity.action.INVITATION_SHARED";
@@ -255,6 +255,20 @@ public class AdminAccountService {
             return token;
         });
         return Optional.ofNullable(issued).map(token -> link(token, REGISTER_PATH));
+    }
+
+    /**
+     * Records that the admin handed the invitation on through {@code channel}: the entry's detail is the channel and
+     * the invitation's note. Nothing about the link itself is read or stored (only the hash exists).
+     *
+     * @return false when there is no such invitation; nothing is recorded then
+     */
+    public boolean recordInvitationShared(long adminId, long invitationId, ShareChannel channel) {
+        return tokens.findInvitation(invitationId).map(invitation -> {
+            recorder.record(adminId, null, AuditAction.INVITATION_SHARED,
+                    AccountAuditRecorder.shareDetail(channel.name(), invitation.getLabel()));
+            return true;
+        }).orElse(false);
     }
 
     // ---- password-reset links -------------------------------------------------------------

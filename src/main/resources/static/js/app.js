@@ -306,6 +306,31 @@
         });
     }
 
+    // Which way the admin handed an invitation on: a click on a button marked data-share-channel (WhatsApp, mail,
+    // the share sheet) inside a card marked data-share-url tells the server, fire and forget. The links stay
+    // direct and are never delayed. Only the channel and the CSRF token of the page are sent; the invitation id
+    // is in the URL, and neither the token nor the link ever leaves the page this way.
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest ? event.target.closest('[data-share-channel]') : null;
+        var card = button && button.closest('[data-share-url]');
+        if (!card || typeof window.fetch !== 'function') {
+            return;
+        }
+        var body = 'ch=' + encodeURIComponent(button.getAttribute('data-share-channel'))
+            + '&_csrf=' + encodeURIComponent(card.getAttribute('data-csrf') || '');
+        try {
+            window.fetch(card.getAttribute('data-share-url'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body,
+                credentials: 'same-origin',
+                keepalive: true
+            }).catch(function () {});
+        } catch (e) {
+            // Nothing to report: the share itself already happened.
+        }
+    });
+
     // The "+" menu of the tab bar is a plain <details> and works without this. Escape and a tap
     // elsewhere close it, and so does coming back to the page from the back-forward cache.
     function closeAddMenus(except) {

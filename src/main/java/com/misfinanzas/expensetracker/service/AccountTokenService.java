@@ -82,6 +82,12 @@ public class AccountTokenService {
         return new IssuedToken(saved.getId(), raw, expiresAt);
     }
 
+    /** An invitation by id in any state (pending, used, revoked or expired); empty for another purpose or none. */
+    public Optional<AccountToken> findInvitation(long id) {
+        return tokens.findByIdIn(List.of(id)).stream().filter(t -> t.getPurpose() == TokenPurpose.INVITATION)
+                .findFirst();
+    }
+
     /** Invitations that could still be redeemed, newest first. */
     public List<AccountToken> pendingInvitations() {
         return tokens.findPending(TokenPurpose.INVITATION, clock.instant());
