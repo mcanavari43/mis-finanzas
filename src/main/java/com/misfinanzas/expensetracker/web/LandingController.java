@@ -21,11 +21,9 @@ public class LandingController {
     /** The screenshot shared in link previews (Open Graph). */
     static final String PREVIEW_IMAGE = "/landing/dashboard-light.webp";
 
-    private final ContactLinks contactLinks;
     private final String publicBaseUrl;
 
-    public LandingController(ContactLinks contactLinks, @Value("${app.public-base-url:}") String publicBaseUrl) {
-        this.contactLinks = contactLinks;
+    public LandingController(@Value("${app.public-base-url:}") String publicBaseUrl) {
         String base = publicBaseUrl == null ? "" : publicBaseUrl.trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
@@ -39,7 +37,6 @@ public class LandingController {
         if (principal != null) {
             return "redirect:/dashboard";
         }
-        model.addAttribute("telegramUrl", contactLinks.telegramUrl());
         // Link previews need absolute URLs; without a configured public address the tags are left out.
         model.addAttribute("canonicalUrl", publicBaseUrl.isEmpty() ? null : publicBaseUrl + "/");
         model.addAttribute("previewImageUrl", publicBaseUrl.isEmpty() ? null : publicBaseUrl + PREVIEW_IMAGE);

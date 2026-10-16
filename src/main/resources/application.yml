@@ -130,10 +130,6 @@ app:
   # seconds after the form was rendered is treated as a bot (thanked, but nothing is stored).
   contact:
     min-fill-seconds: ${APP_CONTACT_MIN_FILL_SECONDS:3}
-  # Optional "Escribime por Telegram" button on the public landing page. Empty (the default) hides it;
-  # otherwise it must be an https://t.me/<username> link, or startup aborts. See deploy/README.md,
-  # section 13.12.
-  contact-telegram-url: ${APP_CONTACT_TELEGRAM_URL:}
   # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
   # users' AI keys; required outside the demo profile (startup aborts without
   # it). Losing it makes the stored AI keys unrecoverable; financial data is

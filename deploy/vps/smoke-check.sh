@@ -14,10 +14,12 @@
 #         not exposed (404, or 302 to the app's own /login); /admin answers 404
 #         to an anonymous visitor
 #   demo  the dashboard opens with no login (the visitor is signed in as the
-#         demo user); the login, registration, reset and settings routes are 404
+#         demo user); the login, registration, reset, settings and contact
+#         routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); / is
 #         the public landing page (200, with the guided tour); the privacy
-#         notice /privacidad is public; the dashboard
+#         notice /privacidad and the "Quiero usarla" form /contacto are
+#         public; the dashboard
 #         sends an anonymous visitor to /login; over https, the landing page
 #         carries no noindex X-Robots-Tag
 #   staging  the same as prod, except that over https nginx's X-Robots-Tag
@@ -85,7 +87,7 @@ expect_status /admin 404 "/admin answers 404 to an anonymous visitor"
 # ---------- per mode ----------
 if [[ "$MODE" == "demo" ]]; then
   expect_status / 200 "the demo dashboard opens without logging in"
-  for path in /login /register /reset /settings; do
+  for path in /login /register /reset /settings /contacto; do
     expect_status "$path" 404 "$path is not available in the demo"
   done
   PAGE=/
@@ -98,6 +100,9 @@ else
   # Linked from the sign-up form, so it must be readable before signing in.
   expect_status /privacidad 200 "the privacy notice is public"
   if [[ "$(body /privacidad)" == *'Garante per la protezione dei dati personali'* ]]; then ok "  ... and is the privacy notice"; else bad "  ... but it is not the privacy notice"; fi
+  # The landing's "Quiero usarla" button leads here, so it must be reachable without an account.
+  expect_status /contacto 200 "the contact form is public"
+  if [[ "$(body /contacto)" == *'name="wish"'* ]]; then ok "  ... and is the contact form"; else bad "  ... but it is not the contact form"; fi
   got="$(headers /dashboard | awk 'tolower($1) == "location:" { print $2 }')"
   if [[ "$(status /dashboard)" == "302" && "$got" == *"/login" ]]; then ok "the dashboard sends an anonymous visitor to /login"; else bad "the dashboard does not send an anonymous visitor to /login (location: ${got:-none})"; fi
   PAGE=/login

@@ -54,14 +54,16 @@ class LandingPageIntegrationTest {
     }
 
     @Test
-    void theTelegramButtonIsHiddenWhileNoContactLinkIsConfigured() throws Exception {
-        assertThat(landing()).doesNotContain("t.me").doesNotContain("Escribime por Telegram")
-                .doesNotContain("href=\"#contact\"");
+    void quieroUsarlaIsThePrimaryActionAndLeadsToTheContactPage() throws Exception {
+        assertThat(landing())
+                .containsPattern("<a class=\"button button-primary\" href=\"/contacto\">Quiero usarla</a>")
+                .containsPattern("<a class=\"button button-outline\" href=\"#tour\"");
     }
 
     @Test
-    void withoutAContactLinkTheTourLinkIsThePrimaryAction() throws Exception {
-        assertThat(landing()).containsPattern("<a[^>]*class=\"button button-primary\"[^>]*href=\"#tour\"");
+    void theLandingHasNoTelegramContactAnyMore() throws Exception {
+        assertThat(landing()).doesNotContainIgnoringCase("telegram").doesNotContain("t.me")
+                .doesNotContain("id=\"contact\"").doesNotContain("href=\"#contact\"");
     }
 
     @Test

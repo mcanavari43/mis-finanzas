@@ -28,12 +28,10 @@
     <section class="card privacy-section" aria-labelledby="privacy-owner">
         <h2 id="privacy-owner" class="card-title" th:text="#{privacy.owner.heading}">Who is responsible</h2>
         <p th:text="#{privacy.owner.text}">The owner of this beta instance, a private individual.</p>
-        <p th:unless="${#strings.isEmpty(telegramUrl)}">
-            <span th:text="#{privacy.owner.contact}">Contact:</span>
-            <a th:href="${telegramUrl}" rel="noopener noreferrer" th:text="#{privacy.owner.contactLink}">Telegram</a>
+        <p>
+            <span th:text="#{privacy.owner.contact}">For any question or request, write through the</span>
+            <a th:href="@{/contacto}" th:text="#{privacy.owner.contactLink}">contact form</a><span>.</span>
         </p>
-        <p th:if="${#strings.isEmpty(telegramUrl)}" th:text="#{privacy.owner.noContact}">
-            Contact the administrator who invited you.</p>
     </section>
 
     <section class="card privacy-section" aria-labelledby="privacy-stored">

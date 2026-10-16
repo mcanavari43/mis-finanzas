@@ -32,8 +32,7 @@
 </header>
 
 <main id="main" class="page landing-page">
-    <section class="landing-hero" aria-labelledby="landing-title"
-             th:with="hasContact=${not #strings.isEmpty(telegramUrl)}">
+    <section class="landing-hero" aria-labelledby="landing-title">
         <div class="landing-hero-copy">
             <h1 id="landing-title" class="landing-title">
                 <span th:text="#{app.title}">Mis Finanzas</span>
@@ -41,10 +40,9 @@
             </h1>
             <p class="landing-tagline" th:text="#{landing.tagline}">Track expenses and income.</p>
             <div class="landing-actions">
-                <a class="button button-primary" href="#contact" th:if="${hasContact}"
-                   th:text="#{landing.wantToUse}">I want to use it</a>
-                <a class="button" href="#tour" th:classappend="${hasContact} ? 'button-outline' : 'button-primary'"
-                   th:text="#{landing.tourLink}">See how it works</a>
+                <!-- The request form lives on its own page, so this page keeps no form and opens no session. -->
+                <a class="button button-primary" th:href="@{/contacto}" th:text="#{landing.wantToUse}">I want to use it</a>
+                <a class="button button-outline" href="#tour" th:text="#{landing.tourLink}">See how it works</a>
             </div>
             <p class="landing-beta-note" th:text="#{landing.betaNotice}">
                 Free invite-only beta. It may change or close.</p>
@@ -115,15 +113,6 @@
         </ol>
     </section>
 
-    <section id="contact" class="card landing-contact" th:unless="${#strings.isEmpty(telegramUrl)}"
-             aria-labelledby="contact-title">
-        <h2 id="contact-title" class="landing-section-title" th:text="#{landing.contact.title}">Want to try it?</h2>
-        <p class="landing-contact-text" th:text="#{landing.contact.text}">Access is by invitation only.</p>
-        <a class="button button-primary landing-contact-button" th:href="${telegramUrl}" rel="noopener noreferrer">
-            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.4 3.6 2.9 10.7c-1.3.5-1.3 1.2-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.4-1.5Zm-3.6 3.6-8.6 7.8-.3 3.6-1.5-4.8 10-6.3c.5-.3.8 0 .4.3Z"/></svg>
-            <span th:text="#{landing.contact.telegram}">Message me on Telegram</span>
-        </a>
-    </section>
 </main>
 
 <footer class="landing-footer">

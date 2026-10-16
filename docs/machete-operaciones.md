@@ -176,7 +176,7 @@ las comprobaciones de nginx). [README 14.5](../deploy/README.md#145-smoke-check)
 ## Pedidos de privacidad (RGPD)
 
 La página `/privacidad` promete acceso, portabilidad, rectificación y supresión a través del
-contacto (Telegram o el administrador que invitó). La app no tiene exportación ni borrado
+formulario de contacto (`/contacto`). La app no tiene exportación ni borrado
 propios: se hacen a mano con [`ops/gdpr`](../ops/gdpr), desde el checkout del VPS.
 
 - **Plazo: un mes** desde que llega el pedido (art. 12.3 RGPD). Responde aunque no puedas hacer
@@ -188,6 +188,12 @@ propios: se hacen a mano con [`ops/gdpr`](../ops/gdpr), desde el checkout del VP
   `FINANZAS_DB_CONTAINER=mis-finanzas-staging-db`.
 - Si tu usuario no puede usar `docker`, antepón `sudo`; el archivo exportado vuelve a ser tuyo.
 
+### Solicitudes del formulario «Quiero usarla»
+
+No son cuentas: `ops/gdpr` no las toca. Se ven, se marcan como respondidas y se borran en
+**Administración > Solicitudes**. Bórralas cuando ya no hagan falta o cuando la persona lo pida
+(así lo promete `/privacidad`); los backups las olvidan a los 14 días.
+
 ### Registro de pedidos (privado, fuera del repo)
 
 Lleva una línea por pedido en un sitio privado (una nota segura de Bitwarden o una hoja de
@@ -196,7 +202,7 @@ Plantilla (separada por `;`):
 
 ```text
 fecha_recibido;quién (correo de la cuenta);qué pidió;fecha_respuesta;qué se hizo
-2026-10-11;persona@example.org;supresión;2026-10-12;exportado y enviado por Telegram, cuenta borrada, backups limpios el 2026-10-26
+2026-10-11;persona@example.org;supresión;2026-10-12;exportado y enviado por el canal verificado, cuenta borrada, backups limpios el 2026-10-26
 ```
 
 ### Acceso o portabilidad: exportar
@@ -212,7 +218,7 @@ ops/gdpr/export-user.sh persona@example.org ~/rgpd-persona.json
    administrador sobre la cuenta). Nunca incluye el hash de la contraseña, la clave cifrada ni
    hashes de tokens. Modo 600; nunca sobrescribe un archivo existente.
 2. Tráelo a tu PC (`scp <vps>:rgpd-persona.json .`) y mándaselo a la persona por un canal
-   privado (el mismo chat de Telegram verificado). No por correo sin cifrar ni enlaces públicos.
+   privado y verificado (el contacto habitual de la persona). No por correo sin cifrar ni enlaces públicos.
 3. Borra todas las copias locales: `shred -u ~/rgpd-persona.json` en el VPS y el archivo de tu PC.
 4. Anota la fecha de respuesta en el registro.
 
