@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{contact.title}">I want to use it · Mis Finanzas</title>
+    <meta name="description" th:content="#{contact.intro}"/>
+    <meta name="robots" content="noindex, nofollow"/>
+</head>
+<body class="contact">
+<a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
+<header class="topbar">
+    <a class="brand" th:href="@{/}">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
+    </a>
+    <nav class="locale-switch" th:replace="~{fragments/layout :: localeLinks('/contacto')}"></nav>
+</header>
+
+<main id="main" class="page page-narrow contact-page">
+    <h1 class="page-title" th:text="#{contact.heading}">Thanks for your interest!</h1>
+
+    <section class="card contact-sent" th:if="${sent}">
+        <p class="notice" role="status" th:text="#{contact.sent}">Thanks! I will write to you soon.</p>
+        <a class="button" th:href="@{/}" th:text="#{privacy.back.home}">Home</a>
+    </section>
+
+    <th:block th:unless="${sent}">
+        <p th:text="#{contact.intro}">A personal app: I read every message and answer it myself.</p>
+        <p class="muted">
+            <span th:text="#{contact.privacy.before}">What happens with your answers is explained in the</span>
+            <a th:href="@{/privacidad}" th:text="#{contact.privacy.link}">privacy notice</a><span
+                th:text="#{contact.privacy.after}">.</span>
+        </p>
+
+        <p class="notice notice-error" role="alert" th:if="${throttled}" th:text="#{contact.throttled}">
+            Too many messages from your connection.</p>
+        <p class="notice notice-warning" role="alert" th:if="${expired}" th:text="#{contact.expired}">
+            The form was open for a long time; check your answers and send it again.</p>
+
+        <form class="card form" th:action="@{/contacto}" method="post" th:object="${form}" novalidate>
+            <div class="field" th:classappend="${#fields.hasErrors('name')} ? 'has-error'">
+                <label class="field-label" for="name" th:text="#{contact.name}">What is your name?</label>
+                <input id="name" class="input" type="text" name="name" th:value="*{name}" maxlength="100"
+                       autocomplete="name" required/>
+                <span class="fieldError" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">Error</span>
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('contact')} ? 'has-error'">
+                <label class="field-label" for="contact" th:text="#{contact.contact}">How do I reach you?</label>
+                <input id="contact" class="input" type="text" name="contact" th:value="*{contact}" maxlength="200"
+                       autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="contactHint"
+                       required/>
+                <span id="contactHint" class="muted" th:text="#{contact.contactHint}">Email or WhatsApp.</span>
+                <span class="fieldError" th:if="${#fields.hasErrors('contact')}" th:errors="*{contact}">Error</span>
+            </div>
+
+            <fieldset class="field" th:classappend="${#fields.hasErrors('currentMethod')} ? 'has-error'">
+                <legend class="field-label" th:text="#{contact.method}">How do you track your spending today?</legend>
+                <div class="contact-options">
+                    <label class="contact-option" th:each="m : ${methods}">
+                        <input type="radio" name="currentMethod" th:value="${m.name()}"
+                               th:checked="${form.currentMethod == m.name()}" required/>
+                        <span th:text="#{'contact.method.' + ${m.name()}}">Option</span>
+                    </label>
+                </div>
+                <span class="fieldError" th:if="${#fields.hasErrors('currentMethod')}"
+                      th:errors="*{currentMethod}">Error</span>
+            </fieldset>
+
+            <!-- Only kept when "Otra app" is chosen; always visible, so the page needs no script. -->
+            <div class="field" th:classappend="${#fields.hasErrors('otherApp')} ? 'has-error'">
+                <label class="field-label" for="otherApp">
+                    <span th:text="#{contact.otherApp}">Which one?</span>
+                    <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
+                </label>
+                <input id="otherApp" class="input" type="text" name="otherApp" th:value="*{otherApp}"
+                       maxlength="100" autocomplete="off"/>
+                <span class="fieldError" th:if="${#fields.hasErrors('otherApp')}" th:errors="*{otherApp}">Error</span>
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('otherAppsFeedback')} ? 'has-error'">
+                <label class="field-label" for="otherAppsFeedback">
+                    <span th:text="#{contact.feedback}">What did other apps not get right?</span>
+                    <span class="contact-optional" th:text="#{contact.optional}">(optional)</span>
+                </label>
+                <textarea id="otherAppsFeedback" class="input contact-textarea" name="otherAppsFeedback" rows="4"
+                          maxlength="2000" th:text="*{otherAppsFeedback}"></textarea>
+                <span class="fieldError" th:if="${#fields.hasErrors('otherAppsFeedback')}"
+                      th:errors="*{otherAppsFeedback}">Error</span>
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('wish')} ? 'has-error'">
+                <label class="field-label" for="wish" th:text="#{contact.wish}">What would you like this app to do?</label>
+                <textarea id="wish" class="input contact-textarea" name="wish" rows="4" maxlength="2000" required
+                          th:text="*{wish}"></textarea>
+                <span class="fieldError" th:if="${#fields.hasErrors('wish')}" th:errors="*{wish}">Error</span>
+            </div>
+
+            <!-- Honeypot: moved off-screen by CSS and hidden from assistive technology. People never fill it. -->
+            <div class="contact-hp" aria-hidden="true">
+                <label for="website" th:text="#{contact.honeypot}">Leave this field empty</label>
+                <input id="website" type="text" name="website" tabindex="-1" autocomplete="off"/>
+            </div>
+
+            <div class="form-actions form-actions-block">
+                <button class="button button-primary" type="submit" th:text="#{contact.submit}">Send</button>
+            </div>
+        </form>
+    </th:block>
+</main>
+</body>
+</html>

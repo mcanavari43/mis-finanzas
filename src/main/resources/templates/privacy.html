@@ -21,7 +21,7 @@
     <h1 class="page-title" th:text="#{privacy.heading}">Privacy</h1>
     <p class="muted">
         <span th:text="#{privacy.updated}">Last updated:</span>
-        <time datetime="2026-10-11">2026-10-11</time>
+        <time datetime="2026-10-14">2026-10-14</time>
     </p>
     <p th:text="#{privacy.intro}">What this beta instance stores and how it is handled.</p>
 
@@ -57,6 +57,14 @@
         <p th:text="#{privacy.receipts.noKey}">Without a key nothing is sent.</p>
     </section>
 
+    <section class="card privacy-section" aria-labelledby="privacy-contact-form">
+        <h2 id="privacy-contact-form" class="card-title" th:text="#{privacy.contactForm.heading}">Contact form</h2>
+        <p th:text="#{privacy.contactForm.stored}">What the contact form stores.</p>
+        <p th:text="#{privacy.contactForm.why}">Why.</p>
+        <p th:text="#{privacy.contactForm.spam}">The IP address is used in memory only.</p>
+        <p th:text="#{privacy.contactForm.retention}">Deleted once no longer needed, or on request.</p>
+    </section>
+
     <section class="card privacy-section" aria-labelledby="privacy-where">
         <h2 id="privacy-where" class="card-title" th:text="#{privacy.where.heading}">Where</h2>
         <p th:text="#{privacy.where.server}">A server in the European Union.</p>
@@ -90,6 +98,7 @@
             <li th:text="#{privacy.retention.disabled}">Disabled accounts until deletion is requested.</li>
             <li th:text="#{privacy.retention.backups}">Backups roll over after 14 days.</li>
             <li th:text="#{privacy.retention.links}">Unused links expire.</li>
+            <li th:text="#{privacy.retention.contact}">Contact requests until no longer needed.</li>
         </ul>
     </section>
 

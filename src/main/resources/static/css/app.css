@@ -1851,6 +1851,54 @@ input[type="month"]:focus {
     color: var(--text-muted);
 }
 
+/* ---------- Contact page ("Quiero usarla") ---------- */
+.contact-options {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.contact-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    color: var(--text);
+}
+
+.contact-option input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.contact-optional {
+    font-weight: 400;
+}
+
+.contact-textarea {
+    min-height: 120px;
+    padding: var(--space-3);
+    line-height: 1.5;
+    resize: vertical;
+}
+
+/* The honeypot: off-screen (not display:none, which some bots check for) and aria-hidden in the page. */
+.contact-hp {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.contact-sent {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: start;
+    padding: var(--space-4);
+}
+
 /* ---------- Admin panel ---------- */
 .admin-tabs {
     margin-bottom: var(--space-3);

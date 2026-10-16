@@ -3,12 +3,15 @@ package com.misfinanzas.expensetracker.migration;
 import org.junit.jupiter.api.BeforeEach;
 import com.misfinanzas.expensetracker.support.Owners;
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.ContactMethod;
+import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.support.PostgresContainerConfig;
@@ -78,7 +81,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -474,5 +477,69 @@ class PortableSchemaPostgresIT {
     void usersHaveANullablePasswordResetByAdminMarker() {
         assertThat(jdbc.queryForObject("SELECT password_reset_by_admin_at IS NULL FROM users WHERE id = ?",
                 Boolean.class, userId)).isTrue();
+    }
+
+    // ---------- V10 contact_request on a real PostgreSQL ----------
+
+    @Test
+    void everyContactMethodIsAcceptedAndARequestStartsOpen() {
+        for (String method : new String[] {"NONE", "SPREADSHEET", "BANK_APP", "OTHER_APP", "PAPER"}) {
+            jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "ana@example.com", method, null, null, "y", "es");
+        }
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_request WHERE handled_at IS NULL",
+                Integer.class)).isEqualTo(5);
+    }
+
+    // One rejected insert per test: on PostgreSQL a failed statement aborts the test transaction (25P02),
+    // so a second insert in the same test would never reach its check constraint.
+    @Test
+    void anUnknownContactMethodIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "CRYPTO", null, null,
+                "y", "es")).hasMessageContaining("ck_contact_request_method");
+    }
+
+    @Test
+    void anUnknownLanguageIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null,
+                "y", "fr")).hasMessageContaining("ck_contact_request_locale");
+    }
+
+    @Test
+    void contactRequestTextsAreBoundedByTheirColumns() {
+        jdbc.update(ContactRequestMigrationTest.INSERT, "n".repeat(100), "c".repeat(200), "OTHER_APP",
+                "o".repeat(100), "f".repeat(2000), "w".repeat(2000), "it");
+
+        assertThatThrownBy(() -> jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null,
+                "w".repeat(2001), "es")).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void deletingAnInvitationDropsItsLinkFromTheContactRequest() {
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at)"
+                + " VALUES ('INVITATION', 'contact-request-hash', ?, NOW(), NOW())", userId);
+        long invitation = jdbc.queryForObject("SELECT id FROM account_token WHERE token_hash = 'contact-request-hash'",
+                Long.class);
+        jdbc.update(ContactRequestMigrationTest.INSERT, "Ana", "x", "NONE", null, null, "y", "es");
+        jdbc.update("UPDATE contact_request SET invitation_id = ?", invitation);
+
+        jdbc.update("DELETE FROM account_token WHERE id = ?", invitation);
+
+        assertThat(jdbc.queryForObject("SELECT invitation_id IS NULL FROM contact_request", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void contactRequestsRoundTripThroughJpaNewestFirst(@Autowired ContactRequestRepository requests) {
+        Instant earlier = Instant.parse("2026-10-13T08:00:00Z");
+        requests.save(new ContactRequest("Ana", "ana@example.com", ContactMethod.OTHER_APP, "Fintonic", null, "y",
+                "es", earlier));
+        requests.save(new ContactRequest("Ben", "+39 333", ContactMethod.NONE, null, null, "z", "it",
+                earlier.plusSeconds(60)));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getName)
+                .containsExactly("Ben", "Ana");
+        assertThat(requests.countByHandledAtIsNull()).isEqualTo(2);
     }
 }

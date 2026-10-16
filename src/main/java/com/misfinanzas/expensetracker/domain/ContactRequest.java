@@ -1,0 +1,131 @@
+package com.misfinanzas.expensetracker.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+
+/**
+ * A "Quiero usarla" request sent from the public contact form. It belongs to no account and holds
+ * only what the visitor typed, the page language and the date: never an IP address.
+ */
+@Entity
+@Table(name = "contact_request")
+public class ContactRequest {
+
+    public static final int NAME_MAX = 100;
+    public static final int CONTACT_MAX = 200;
+    public static final int OTHER_APP_MAX = 100;
+    public static final int TEXT_MAX = 2000;
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, updatable = false, length = NAME_MAX)
+    private String name;
+
+    @Column(nullable = false, updatable = false, length = CONTACT_MAX)
+    private String contact;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, updatable = false, length = 16)
+    private ContactMethod currentMethod;
+
+    @Column(updatable = false, length = OTHER_APP_MAX)
+    private String otherApp;
+
+    @Column(updatable = false, length = TEXT_MAX)
+    private String otherAppsFeedback;
+
+    @Column(nullable = false, updatable = false, length = TEXT_MAX)
+    private String wish;
+
+    @Column(nullable = false, updatable = false, length = 2)
+    private String locale;
+
+    @Column(nullable = false, updatable = false)
+    private Instant createdAt;
+
+    private Instant handledAt;
+
+    protected ContactRequest() {
+        // JPA
+    }
+
+    public ContactRequest(String name, String contact, ContactMethod currentMethod, String otherApp,
+                          String otherAppsFeedback, String wish, String locale, Instant createdAt) {
+        this.name = name;
+        this.contact = contact;
+        this.currentMethod = currentMethod;
+        this.otherApp = otherApp;
+        this.otherAppsFeedback = otherAppsFeedback;
+        this.wish = wish;
+        this.locale = locale;
+        this.createdAt = createdAt;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getContact() {
+        return contact;
+    }
+
+    public ContactMethod getCurrentMethod() {
+        return currentMethod;
+    }
+
+    public String getOtherApp() {
+        return otherApp;
+    }
+
+    public String getOtherAppsFeedback() {
+        return otherAppsFeedback;
+    }
+
+    public String getWish() {
+        return wish;
+    }
+
+    public String getLocale() {
+        return locale;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getHandledAt() {
+        return handledAt;
+    }
+
+    public boolean isHandled() {
+        return handledAt != null;
+    }
+
+    /** Marks the request as answered at {@code when}, or back to open with {@code null}. */
+    public void setHandledAt(Instant when) {
+        this.handledAt = when;
+    }
+
+    /** Ids and state only: what a visitor wrote never reaches a log line. */
+    @Override
+    public String toString() {
+        return "ContactRequest{id=" + id + ", handled=" + isHandled() + "}";
+    }
+}
