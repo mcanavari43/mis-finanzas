@@ -72,6 +72,7 @@ out_has() { [[ "$OUT" == *"$1"* ]]; }
 calls_have() { grep -qF -- "$1" "$CASE/stub/docker.calls"; }
 calls_lack() { ! grep -qF -- "$1" "$CASE/stub/docker.calls"; }
 no_run_call() { ! grep -q '^run ' "$CASE/stub/docker.calls"; }
+no_relative_out() { [[ ! -e relative/out ]]; }
 
 IMG=ghcr.io/mcanavari43/mis-finanzas:sha-abc1234
 
@@ -195,6 +196,7 @@ check "  ... without starting a container" no_run_call
 new_case; RUN_ENV=(FINANZAS_APP_IMAGE="$IMG")
 run "$COPY" "relative/out"
 check "copy-h2: rejects a relative work directory" rc_is 2
+check "  ... without creating it under the current directory" no_relative_out
 new_case; RUN_ENV=(FINANZAS_APP_IMAGE="$IMG")
 run "$COPY" "$CASE/work;x"
 check "copy-h2: rejects a work directory with a semicolon" rc_is 2
