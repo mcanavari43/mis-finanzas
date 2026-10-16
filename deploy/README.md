@@ -1,5 +1,11 @@
 # Deploying the public demo
 
+> **The public demo is OFF since 2026-10-16.** The Pipeline jobs "Deploy dev
+> (demo)" and "E2E dev" are skipped unless the repository variable
+> `DEMO_ENABLED` is `'true'`, and the container is stopped on the VPS. Full
+> removal of the demo (and of this runbook) is tracked in #110. Everything
+> below describes the demo as it was; use it only to turn it back on.
+
 Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
 fictitious data that resets every night. The interim personal instance on
 https://finanzas.omnigestion.app is in section 13, and the multi-user
@@ -11,6 +17,8 @@ with test data) is in section 15.
 Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](../docs/machete-operaciones.md).
 
 ## What you get
+
+(While the demo is off, none of this is running.)
 
 | Piece | Where |
 |---|---|
@@ -44,7 +52,8 @@ the nginx plugin) are installed on the host. The commands run as a sudo-capable
 user. `$USER` below is that user.
 
 **Day-to-day deploys are automated** (see [CI/CD](#12-cicd)): every merge to
-`main` builds an image once, pushes it to GHCR and deploys it to the demo.
+`main` builds an image once and pushes it to GHCR; it is deployed to the demo
+only while `DEMO_ENABLED` is `'true'` (currently not).
 Steps 1-8 below are the one-time server setup; steps 5, 9 and 10 also work as
 a manual fallback that builds from source under the local-only tag `local`.
 
