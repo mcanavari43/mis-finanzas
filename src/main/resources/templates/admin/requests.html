@@ -13,13 +13,19 @@
     <th:block th:replace="~{admin/fragments :: messages}"></th:block>
 
     <p class="muted" th:text="#{admin.requests.intro}">Requests sent from the contact form, newest first.</p>
+    <p class="muted">
+        <a th:unless="${all}" th:href="@{/admin/requests(all='')}" th:text="#{admin.requests.showAll}">Show accepted too</a>
+        <a th:if="${all}" th:href="@{/admin/requests}" th:text="#{admin.requests.hideAccepted}">Hide accepted</a>
+    </p>
 
-    <p class="muted" th:if="${requests.isEmpty()}" th:text="#{admin.requests.none}">No requests yet.</p>
-    <ul class="admin-list" th:unless="${requests.isEmpty()}">
-        <li class="card admin-item" th:each="r : ${requests}">
+    <p class="muted" th:if="${rows.isEmpty()}" th:text="#{admin.requests.none}">No requests yet.</p>
+    <ul class="admin-list" th:unless="${rows.isEmpty()}">
+        <li class="card admin-item" th:each="row : ${rows}" th:with="r=${row.request()}, state=${row.invitation().name()}">
             <div class="admin-main">
                 <strong class="admin-email" th:text="${r.name}">Ana</strong>
-                <span class="pill" th:text="${r.handled} ? #{admin.requests.handled} : #{admin.requests.open}">Open</span>
+                <span class="pill" th:if="${state == 'ACCEPTED'}" th:text="#{admin.requests.accepted}">Accepted</span>
+                <span class="pill" th:unless="${state == 'ACCEPTED'}"
+                      th:text="${r.handled} ? #{admin.requests.handled} : #{admin.requests.open}">Open</span>
             </div>
             <p class="muted admin-meta">
                 <span th:text="#{admin.requests.received}">Received</span>:
@@ -43,8 +49,30 @@
                 <dt th:text="#{admin.requests.wish}">What the app should do</dt>
                 <dd th:text="${r.wish}">Scan receipts.</dd>
             </dl>
+
+            <!-- Where the invitation sent in reply stands; worked out on the server, so no timer script. -->
+            <p class="admin-invitation" th:unless="${state == 'NONE'}" th:switch="${state}">
+                <span th:case="'PENDING'" th:text="${row.remaining().inMinutes()}
+                        ? #{admin.requests.invite.pendingMinutes(${row.remaining().amount()})}
+                        : #{admin.requests.invite.pendingHours(${row.remaining().amount()})}">Invitation sent</span>
+                <span th:case="'EXPIRED'" th:text="#{admin.requests.invite.expired}">Invitation expired</span>
+                <span th:case="'REVOKED'" th:text="#{admin.requests.invite.revoked}">Invitation revoked</span>
+                <span th:case="'ACCEPTED'" th:text="#{admin.requests.invite.acceptedText}">Invitation accepted</span>
+            </p>
+
+            <!-- The link exists only in the response to the POST that created it, like on the Invitations tab. -->
+            <th:block th:if="${issuedFor != null and issuedFor == r.id}">
+                <th:block th:replace="~{admin/fragments :: issued}"></th:block>
+            </th:block>
+
             <div class="admin-actions">
-                <form th:action="@{/admin/requests/handled}" method="post">
+                <form th:action="@{/admin/requests/invite}" method="post" th:if="${row.invitation().canInvite()}">
+                    <input type="hidden" name="id" th:value="${r.id}"/>
+                    <button class="button button-primary button-small" type="submit"
+                            th:text="${state == 'NONE'} ? #{admin.requests.invite} : #{admin.requests.invite.resend}">
+                        Invite</button>
+                </form>
+                <form th:action="@{/admin/requests/handled}" method="post" th:unless="${state == 'ACCEPTED'}">
                     <input type="hidden" name="id" th:value="${r.id}"/>
                     <button class="button button-secondary button-small" type="submit"
                             th:text="${r.handled} ? #{admin.requests.markOpen} : #{admin.requests.markHandled}">

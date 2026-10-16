@@ -534,6 +534,6 @@ class PortableSchemaPostgresIT {
 
         assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getName)
                 .containsExactly("Ben", "Ana");
-        assertThat(requests.countByHandledAtIsNull()).isEqualTo(2);
+        assertThat(requests.countOpen()).isEqualTo(2);
     }
 }

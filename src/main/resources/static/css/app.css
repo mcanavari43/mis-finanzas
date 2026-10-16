@@ -1944,6 +1944,12 @@ input[type="month"]:focus {
     margin-left: var(--space-1);
 }
 
+/* Where the invitation sent in reply to a contact request stands. */
+.admin-invitation {
+    margin: 0;
+    font-weight: 600;
+}
+
 /* One contact request: its answers as label/value pairs; line breaks typed by the visitor are kept. */
 .admin-request {
     display: grid;

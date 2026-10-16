@@ -1,22 +1,70 @@
 package com.misfinanzas.expensetracker.service;
 
+import com.misfinanzas.expensetracker.domain.AccountToken;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
+import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * Stores the "Quiero usarla" requests from the public contact form and lets the admin answer and
- * delete them. The web layer validates the form; this class only normalizes what it stores: blank
- * optional texts become {@code null}, the "which app" answer is kept only for {@link ContactMethod#OTHER_APP},
- * and the language is either {@code es} or {@code it}. Absent in the demo profile.
+ * Stores the "Quiero usarla" requests from the public contact form and lets the admin answer, invite and
+ * delete them. The web layer validates the form; this class only normalizes what it stores: blank optional
+ * texts become {@code null}, the "which app" answer is kept only for {@link ContactMethod#OTHER_APP}, and
+ * the language is either {@code es} or {@code it}. Absent in the demo profile.
+ *
+ * <p>The invitation sent in reply is issued by the admin code and only linked here. Its state is read
+ * from the invitation itself every time: once the person registers with it, the request counts as handled
+ * without registration knowing anything about requests.
  */
 public class ContactRequestService {
+
+    /** Where the invitation sent in reply to a request stands. */
+    public enum InvitationState {
+        /** No invitation was sent (or it was deleted with the admin who sent it). */
+        NONE,
+        PENDING,
+        EXPIRED,
+        REVOKED,
+        /** The person registered with it; the request counts as handled. */
+        ACCEPTED;
+
+        /** True when the admin may send a (new) invitation for the request. */
+        public boolean canInvite() {
+            return this == NONE || this == EXPIRED || this == REVOKED;
+        }
+    }
+
+    /** Time left on a pending invitation: whole hours, or minutes (rounded up) under one hour. */
+    public record Remaining(long amount, boolean inMinutes) {
+
+        public static Remaining between(Instant now, Instant expiresAt) {
+            Duration left = Duration.between(now, expiresAt);
+            if (left.compareTo(Duration.ofHours(1)) >= 0) {
+                return new Remaining(left.toHours(), false);
+            }
+            return new Remaining(Math.max(1, (left.getSeconds() + 59) / 60), true);
+        }
+    }
+
+    /** One request as the admin list shows it; {@code remaining} is set only for a pending invitation. */
+    public record Row(ContactRequest request, InvitationState invitation, Remaining remaining) {
+
+        public boolean handled() {
+            return request.isHandled() || invitation == InvitationState.ACCEPTED;
+        }
+    }
 
     /** What a visitor sent, already trimmed and validated by the form. */
     public record Submission(String name, String contact, ContactMethod currentMethod, String otherApp,
@@ -36,11 +84,15 @@ public class ContactRequestService {
         }
     }
 
+    static final int LIST_LIMIT = 200;
+
     private final ContactRequestRepository requests;
+    private final AccountTokenRepository tokens;
     private final Clock clock;
 
-    public ContactRequestService(ContactRequestRepository requests, Clock clock) {
+    public ContactRequestService(ContactRequestRepository requests, AccountTokenRepository tokens, Clock clock) {
         this.requests = requests;
+        this.tokens = tokens;
         this.clock = clock;
     }
 
@@ -53,14 +105,39 @@ public class ContactRequestService {
                 clock.instant()));
     }
 
-    /** The latest requests, newest first. */
-    public List<ContactRequest> list() {
-        return requests.findTop200ByOrderByCreatedAtDescIdDesc();
+    /**
+     * The latest requests, newest first, with their invitation state. Requests whose invitation was accepted
+     * are left out unless {@code includeAccepted}.
+     */
+    public List<Row> list(boolean includeAccepted) {
+        List<ContactRequest> found = includeAccepted ? requests.findTop200ByOrderByCreatedAtDescIdDesc()
+                : requests.findNotAccepted(PageRequest.of(0, LIST_LIMIT));
+        List<Long> invitationIds = found.stream().map(ContactRequest::getInvitationId).filter(Objects::nonNull)
+                .toList();
+        Map<Long, AccountToken> invitations = invitationIds.isEmpty() ? Map.of()
+                : tokens.findByIdIn(invitationIds).stream()
+                .collect(Collectors.toMap(AccountToken::getId, Function.identity()));
+        Instant now = clock.instant();
+        return found.stream().map(request -> row(request,
+                request.getInvitationId() == null ? null : invitations.get(request.getInvitationId()), now)).toList();
     }
 
-    /** How many requests have not been marked as answered yet. */
+    public Optional<Row> find(long id) {
+        Instant now = clock.instant();
+        return requests.findById(id).map(request -> row(request, request.getInvitationId() == null ? null
+                : tokens.findByIdIn(List.of(request.getInvitationId())).stream().findFirst().orElse(null), now));
+    }
+
+    /** How many requests nobody has answered yet: not marked as answered and no accepted invitation. */
     public long openCount() {
-        return requests.countByHandledAtIsNull();
+        return requests.countOpen();
+    }
+
+    /** Records that the invitation {@code invitationId} was sent in reply to the request. */
+    public void linkInvitation(long requestId, long invitationId) {
+        ContactRequest request = requests.findById(requestId).orElseThrow();
+        request.linkInvitation(invitationId);
+        requests.save(request);
     }
 
     /**
@@ -75,11 +152,31 @@ public class ContactRequestService {
         });
     }
 
-    /** Deletes the request for good; false when there was no such request. */
+    /** Deletes the request for good; its invitation, if any, is not touched. False when there was none. */
     public boolean delete(long id) {
         Optional<ContactRequest> request = requests.findById(id);
         request.ifPresent(requests::delete);
         return request.isPresent();
+    }
+
+    private static Row row(ContactRequest request, AccountToken invitation, Instant now) {
+        InvitationState state = stateOf(invitation, now);
+        Remaining remaining = state == InvitationState.PENDING
+                ? Remaining.between(now, invitation.getExpiresAt()) : null;
+        return new Row(request, state, remaining);
+    }
+
+    static InvitationState stateOf(AccountToken invitation, Instant now) {
+        if (invitation == null) {
+            return InvitationState.NONE;
+        }
+        if (invitation.getUsedAt() != null) {
+            return InvitationState.ACCEPTED;
+        }
+        if (invitation.getRevokedAt() != null) {
+            return InvitationState.REVOKED;
+        }
+        return invitation.getExpiresAt().isAfter(now) ? InvitationState.PENDING : InvitationState.EXPIRED;
     }
 
     private static String blankToNull(String value) {

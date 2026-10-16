@@ -39,14 +39,18 @@
     <!-- "Copy" copies the text already in the page (never fetched, logged or put in a URL); app.js wires it up.
          The link leaves the page only when the admin picks a way to share it: WhatsApp gets the message in a
          wa.me link with no phone number (WhatsApp asks which chat), and "Share..." opens the phone's own share
-         sheet. That button stays hidden unless app.js finds navigator.share. -->
+         sheet. That button stays hidden unless app.js finds navigator.share.
+         A page may pass its own text and links (the contact requests page writes in the person's language,
+         opens their WhatsApp chat when the contact is a number, and adds an email when it holds an address). -->
     <div class="issued-actions"
-         th:with="shareText=${section == 'users'} ? #{admin.issued.share.reset(${issued.url()})} : #{admin.issued.share.invitation(${issued.url()})}">
+         th:with="shareText=${issuedShareText != null} ? ${issuedShareText} : (${section == 'users'} ? #{admin.issued.share.reset(${issued.url()})} : #{admin.issued.share.invitation(${issued.url()})})">
         <button class="button button-secondary" type="button" data-copy-target="issuedLink"
                 th:attr="data-copied-message=#{admin.issued.copied},data-copy-failed-message=#{admin.issued.copyFailed}"
                 th:text="#{admin.issued.copy}">Copy link</button>
-        <a class="button button-secondary" th:href="@{https://wa.me/(text=${shareText})}" target="_blank"
-           rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
+        <a class="button button-secondary" th:href="${issuedWhatsApp != null} ? ${issuedWhatsApp} : @{https://wa.me/(text=${shareText})}"
+           target="_blank" rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
+        <a class="button button-secondary" th:if="${issuedMailto != null}" th:href="${issuedMailto}"
+           th:text="#{admin.issued.email}">Send by email</a>
         <button class="button button-secondary" type="button" hidden th:attr="data-share-text=${shareText}"
                 th:text="#{admin.issued.share}">Share...</button>
         <span class="muted" role="status" aria-live="polite" data-copy-status></span>
