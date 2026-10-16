@@ -1047,6 +1047,8 @@ and what they would like the app to do:
   same in-memory limiter and forwarded address as the login throttle (13.9).
 - The page needs a session for its CSRF token; the landing page and
   `/privacidad` still open none.
+- The smoke check (14.5) asserts that `/contacto` is public in prod and staging
+  and absent (404) in the demo.
 - The screenshots live in `src/main/resources/static/landing/` (WebP, light and
   dark). They come from the public demo (fictitious data only) and are
   regenerated with `cd e2e && node scripts/capture-landing-screenshots.cjs`.

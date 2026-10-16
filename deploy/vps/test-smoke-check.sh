@@ -78,6 +78,7 @@ healthy_prod() { # healthy_prod <base>
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}"
   route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}"
   route "$base/privacidad" 200 '<p>Garante per la protezione dei dati personali</p>'
+  route "$base/contacto" 200 '<textarea id="wish" name="wish"></textarea>'
   route "$base/dashboard" 302 '' "location: $base/login"
 }
 
@@ -87,6 +88,7 @@ healthy_staging() { # healthy_staging <base>: prod plus the noindex header from 
   route "$base/login" 200 '<input type="password" name="password">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
   route "$base/" 200 '<li class="tour-step" id="step-1">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
   route "$base/privacidad" 200 '<p>Garante per la protezione dei dati personali</p>'
+  route "$base/contacto" 200 '<textarea id="wish" name="wish"></textarea>'
   route "$base/dashboard" 302 '' "location: $base/login"
 }
 
@@ -176,6 +178,19 @@ new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/
 run_smoke staging "$STAGING"
 check "staging without the privacy notice fails" rc_is 1
 
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/contacto" 302 '' "location: $PROD/login"
+run_smoke prod "$PROD"
+check "prod sending an anonymous visitor of /contacto to /login fails" rc_is 1
+check "  ... and names the contact form" reports "FAIL the contact form is public"
+
+new_case; healthy_prod "$PROD"; http_redirect "$PROD"; route "$PROD/contacto" 200 '<html>something else</html>'
+run_smoke prod "$PROD"
+check "prod serving something that is not the contact form fails" rc_is 1
+
+new_case; healthy_staging "$STAGING"; http_redirect "$STAGING"; route "$STAGING/contacto" 404 ''
+run_smoke staging "$STAGING"
+check "staging without the contact form fails" rc_is 1
+
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"
 route "$PROD/" 200 '<li class="tour-step">' "${SECURITY_HEADERS[@]}" "x-robots-tag: noindex, nofollow"
 run_smoke prod "$PROD"
@@ -241,6 +256,10 @@ check "a demo that serves the login page fails" rc_is 1
 new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/settings" 200 '<form>'
 run_smoke demo "$DEMO"
 check "a demo that serves settings fails" rc_is 1
+
+new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/contacto" 200 '<form>'
+run_smoke demo "$DEMO"
+check "a demo that serves the contact form fails" rc_is 1
 
 new_case; healthy_prod "$STAGING"; http_redirect "$STAGING"
 run_smoke staging "$STAGING"
