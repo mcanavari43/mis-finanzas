@@ -84,8 +84,15 @@ public class AccountTokenService {
 
     /** An invitation by id in any state (pending, used, revoked or expired); empty for another purpose or none. */
     public Optional<AccountToken> findInvitation(long id) {
-        return tokens.findByIdIn(List.of(id)).stream().filter(t -> t.getPurpose() == TokenPurpose.INVITATION)
-                .findFirst();
+        return findInvitations(List.of(id)).stream().findFirst();
+    }
+
+    /** The invitations with these ids in any state, in one query; ids of other purposes or of nothing are skipped. */
+    public List<AccountToken> findInvitations(java.util.Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return tokens.findByIdIn(ids).stream().filter(t -> t.getPurpose() == TokenPurpose.INVITATION).toList();
     }
 
     /** Invitations that could still be redeemed, newest first. */

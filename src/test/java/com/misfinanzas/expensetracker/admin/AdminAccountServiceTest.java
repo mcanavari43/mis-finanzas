@@ -79,6 +79,9 @@ class AdminAccountServiceTest {
     @Autowired
     private AccountAuditRepository audit;
 
+    @Autowired
+    private com.misfinanzas.expensetracker.service.ContactRequestService contactRequests;
+
     private SessionRevoker revoker;
     private AdminAccountService service;
     private Long actorId;
@@ -88,8 +91,8 @@ class AdminAccountServiceTest {
     }
 
     private AdminAccountService serviceFor(String baseUrl, boolean requireHttps) {
-        return new AdminAccountService(users, tokens, audit, new AccountAuditRecorder(audit, Clock.systemUTC()), revoker,
-                transactionManager, baseUrl,
+        return new AdminAccountService(users, tokens, audit, new AccountAuditRecorder(audit, Clock.systemUTC()),
+                contactRequests, revoker, transactionManager, baseUrl,
                 requireHttps);
     }
 
@@ -637,43 +640,102 @@ class AdminAccountServiceTest {
     }
 
     @Test
-    void theInvitationNoteIsKeptAsTheDetailOfIssuedAndRevokedEntries() {
+    void invitationEntriesKeepAReferenceNeverTheNote() {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
         IssuedLink link = service.issueInvitation(boss, "  Ana  ");
-        service.issueInvitation(boss, null);
+        IssuedLink bare = service.issueInvitation(boss, null);
 
         service.revokeInvitation(boss, link.id());
 
-        assertThat(jdbc.queryForList("SELECT action || ':' || COALESCE(detail, '-') FROM account_audit ORDER BY id",
-                String.class)).containsExactly("INVITATION_ISSUED:Ana", "INVITATION_ISSUED:-",
-                "INVITATION_REVOKED:Ana");
+        assertThat(jdbc.queryForList("SELECT action || ':' || detail FROM account_audit ORDER BY id", String.class))
+                .containsExactly("INVITATION_ISSUED:invitation:" + link.id(),
+                        "INVITATION_ISSUED:invitation:" + bare.id(), "INVITATION_REVOKED:invitation:" + link.id());
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class)).noneMatch(d -> d.contains("Ana"));
     }
 
     @Test
-    void regeneratingAnInvitationKeepsTheNoteOnBothEntries() {
+    void regeneratingAnInvitationReferencesTheOldAndTheNewOne() {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
         IssuedLink old = service.issueInvitation(boss, "Ana");
         jdbc.update("DELETE FROM account_audit");
 
-        service.regenerateInvitation(boss, old.id()).orElseThrow();
+        IssuedLink fresh = service.regenerateInvitation(boss, old.id()).orElseThrow();
 
         assertThat(jdbc.queryForList("SELECT detail FROM account_audit ORDER BY id", String.class))
-                .containsExactly("Ana", "Ana");
+                .containsExactly("invitation:" + old.id(), "invitation:" + fresh.id());
+    }
+
+    private long contactRequest(String name) {
+        jdbc.update("INSERT INTO contact_request (name, contact, current_methods, wish, locale, created_at)"
+                + " VALUES (?, 'x@example.org', 'NONE', 'y', 'es', NOW())", name);
+        return jdbc.queryForObject("SELECT id FROM contact_request WHERE name = ?", Long.class, name);
     }
 
     @Test
-    void recentActivityCarriesTheDetailAndTolerantlyShowsAnEntryWithoutAnActor() {
+    void recentActivityResolvesNamesFromTheLiveRowsAndMarksDeletedOnes() {
         long boss = account("boss@example.com", UserRole.ADMIN, true);
-        service.issueInvitation(boss, "Ana");
+        IssuedLink kept = service.issueInvitation(boss, "Ana");
+        IssuedLink noted = service.issueInvitation(boss, null);
+        IssuedLink deleted = service.issueInvitation(boss, "Ben");
+        jdbc.update("UPDATE contact_request SET handled_at = NULL");
+        long lucia = contactRequest("Lucía");
+        long gone = contactRequest("Gone");
         jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
-                + " VALUES (NULL, NULL, 'REQUEST_RECEIVED', 'Lucía', NOW())");
+                + " VALUES (NULL, NULL, 'REQUEST_RECEIVED', 'request:" + lucia + "', NOW()),"
+                + " (NULL, NULL, 'REQUEST_RECEIVED', 'request:" + gone + "', NOW())");
+        jdbc.update("DELETE FROM contact_request WHERE id = ?", gone);
+        jdbc.update("DELETE FROM account_token WHERE id = ?", deleted.id());
 
         List<AdminAccountService.ActivityView> activity = service.recentActivity();
 
-        assertThat(activity).extracting(AdminAccountService.ActivityView::detail).containsExactlyInAnyOrder("Ana",
-                "Lucía");
-        assertThat(activity.stream().filter(entry -> entry.actorEmail() == null)).singleElement()
-                .extracting(AdminAccountService.ActivityView::subject).isEqualTo("Lucía");
+        assertThat(activity).filteredOn(e -> ("invitation:" + kept.id()).equals(e.detail()))
+                .extracting(AdminAccountService.ActivityView::name).containsOnly("Ana");
+        assertThat(activity).filteredOn(e -> ("invitation:" + noted.id()).equals(e.detail()))
+                .allSatisfy(e -> {
+                    assertThat(e.name()).isNull();
+                    assertThat(e.gone()).isFalse();
+                    assertThat(e.textKey()).isEqualTo("admin.activity.text.INVITATION_ISSUED.nolabel");
+                });
+        assertThat(activity).filteredOn(e -> ("invitation:" + deleted.id()).equals(e.detail()))
+                .allSatisfy(e -> {
+                    assertThat(e.gone()).isTrue();
+                    assertThat(e.textKey()).isEqualTo("admin.activity.text.INVITATION_ISSUED.gone");
+                });
+        assertThat(activity).filteredOn(e -> ("request:" + lucia).equals(e.detail()))
+                .extracting(AdminAccountService.ActivityView::name).containsOnly("Lucía");
+        assertThat(activity).filteredOn(e -> ("request:" + gone).equals(e.detail()))
+                .allSatisfy(e -> {
+                    assertThat(e.gone()).isTrue();
+                    assertThat(e.textKey()).isEqualTo("admin.activity.text.REQUEST_RECEIVED.gone");
+                });
+        assertThat(activity.stream().filter(entry -> entry.actorEmail() == null)).hasSize(2);
+    }
+
+    @Test
+    void anOldFreeTextDetailFallsBackToThePlainTitleInsteadOfBeingShown() {
+        jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
+                + " VALUES (NULL, NULL, 'REQUEST_RECEIVED', 'Lucía', NOW())");
+
+        assertThat(service.recentActivity()).singleElement().satisfies(entry -> {
+            assertThat(entry.textKey()).isEqualTo("admin.activity.action.REQUEST_RECEIVED");
+            assertThat(entry.name()).isNull();
+        });
+    }
+
+    @Test
+    void theActivityNamesAreResolvedWithAFixedNumberOfQueriesNotOnePerRow() {
+        long boss = account("boss@example.com", UserRole.ADMIN, true);
+        for (int i = 0; i < 20; i++) {
+            service.issueInvitation(boss, "Person " + i);
+        }
+        AccountTokenService spyTokens = Mockito.spy(tokens);
+        AdminAccountService counted = new AdminAccountService(users, spyTokens, audit,
+                new AccountAuditRecorder(audit, Clock.systemUTC()), contactRequests, revoker, transactionManager,
+                BASE_URL, false);
+
+        counted.recentActivity();
+
+        verify(spyTokens, Mockito.times(1)).findInvitations(org.mockito.ArgumentMatchers.anyCollection());
     }
 
     @Test
@@ -822,7 +884,7 @@ class AdminAccountServiceTest {
     void theActivityViewCarriesOnlyEmailsActionShortDetailAndTime() {
         assertThat(Arrays.stream(AdminAccountService.ActivityView.class.getRecordComponents())
                 .map(RecordComponent::getName))
-                .containsExactlyInAnyOrder("actorEmail", "targetEmail", "action", "detail", "createdAt");
+                .containsExactlyInAnyOrder("actorEmail", "targetEmail", "action", "detail", "name", "gone", "createdAt");
     }
 
     // ---- the base URL ---------------------------------------------------------------------

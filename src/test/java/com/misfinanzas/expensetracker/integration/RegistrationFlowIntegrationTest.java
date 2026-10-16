@@ -175,7 +175,10 @@ class RegistrationFlowIntegrationTest {
         long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
         assertThat(jdbc.queryForMap("SELECT action, actor_user_id, target_user_id, detail FROM account_audit"))
                 .containsEntry("action", "INVITATION_USED").containsEntry("actor_user_id", ana)
-                .containsEntry("target_user_id", null).containsEntry("detail", "Ana");
+                .containsEntry("target_user_id", null)
+                .containsEntry("detail", "invitation:" + tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE detail LIKE '%Ana%'", Integer.class))
+                .isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE detail LIKE ?", Integer.class,
                 "%" + raw + "%")).isZero();
     }

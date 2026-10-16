@@ -103,10 +103,11 @@ class ContactPageIntegrationTest {
                 .containsEntry("wish", "Escanear tickets.").containsEntry("locale", "es")
                 .containsEntry("handled_at", null);
         assertThat(row.get("created_at")).isNotNull();
-        // The arrival is audited with no actor (a visitor) and the name as detail.
+        // The arrival is audited with no actor (a visitor) and a reference to the request, not the name.
         assertThat(jdbc.queryForMap("SELECT action, actor_user_id, target_user_id, detail FROM account_audit"))
                 .containsEntry("action", "REQUEST_RECEIVED").containsEntry("actor_user_id", null)
-                .containsEntry("target_user_id", null).containsEntry("detail", "Ana");
+                .containsEntry("target_user_id", null)
+                .containsEntry("detail", "request:" + jdbc.queryForObject("SELECT id FROM contact_request", Long.class));
 
         assertThat(mockMvc.perform(get("/contacto").param("sent", "").session(session)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString())

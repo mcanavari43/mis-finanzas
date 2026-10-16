@@ -110,6 +110,8 @@ public class ContactRequestService {
         this.clock = clock;
     }
 
+    // submit() must not run inside an outer transaction: REQUEST_RECEIVED's isolation (a failed audit write never
+    // rolls back the stored request) relies on the save having committed on its own.
     public ContactRequest submit(Submission submission, Locale locale) {
         String otherApp = submission.currentMethods().contains(ContactMethod.OTHER_APP)
                 ? blankToNull(submission.otherApp()) : null;
@@ -122,12 +124,12 @@ public class ContactRequestService {
     }
 
     /**
-     * Audits the arrival (no actor: a visitor; the detail is the name). A failure here is logged and swallowed: the
+     * Audits the arrival (no actor: a visitor; the detail is a reference to the request, never the name). A failure here is logged and swallowed: the
      * request is already stored, and losing it over a log entry would be the worse outcome.
      */
     private void recordReceived(ContactRequest request) {
         try {
-            audit.record(null, null, AuditAction.REQUEST_RECEIVED, request.getName());
+            audit.record(null, null, AuditAction.REQUEST_RECEIVED, AccountAuditRecorder.requestRef(request.getId()));
         } catch (RuntimeException e) {
             log.warn("The audit entry for a contact request could not be written ({})", e.getClass().getSimpleName());
         }
@@ -148,6 +150,15 @@ public class ContactRequestService {
         Instant now = clock.instant();
         return found.stream().map(request -> row(request,
                 request.getInvitationId() == null ? null : invitations.get(request.getInvitationId()), now)).toList();
+    }
+
+    /** The names on the requests with these ids, in one query; a deleted request has no entry. */
+    public Map<Long, String> namesOf(java.util.Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return requests.findByIdIn(ids).stream()
+                .collect(Collectors.toMap(ContactRequest::getId, ContactRequest::getName));
     }
 
     public Optional<Row> find(long id) {

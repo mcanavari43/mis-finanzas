@@ -77,15 +77,25 @@ class ContactRequestServiceTest {
     }
 
     @Test
-    void aSubmissionIsAuditedAsRequestReceivedWithNoActorAndTheNameAsDetail() {
+    void aSubmissionIsAuditedAsRequestReceivedWithNoActorAndAReferenceNotTheName() {
+        when(repository.save(any())).thenAnswer(invocation -> {
+            ContactRequest request = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(request, "id", 5L);
+            return request;
+        });
         service.submit(new Submission("Lucía", "lucia@example.com", ContactChannel.EMAIL,
                 Set.of(ContactMethod.NONE), null, null, "Quiero probarla."), Locale.forLanguageTag("es"));
 
-        verify(recorder).record(null, null, AuditAction.REQUEST_RECEIVED, "Lucía");
+        verify(recorder).record(null, null, AuditAction.REQUEST_RECEIVED, "request:5");
     }
 
     @Test
     void aFailingAuditNeverLosesTheRequest() {
+        when(repository.save(any())).thenAnswer(invocation -> {
+            ContactRequest request = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(request, "id", 5L);
+            return request;
+        });
         org.mockito.Mockito.doThrow(new IllegalStateException("audit down")).when(recorder)
                 .record(any(), any(), any(), any());
 

@@ -12,7 +12,7 @@
 -- Never exported: the password hash, the encrypted AI key, token hashes and remember-me
 -- series/tokens (credentials, not information about the person), and other users' data
 -- (in audit entries about the account only the action and its time are kept, not which administrator
--- performed it; the entries the person caused themselves also carry their short detail).
+-- performed it; the entries the person caused themselves also carry their reference, an id and a code such as invitation:12, never a name).
 \set ON_ERROR_STOP on
 \set QUIET on
 \pset tuples_only on
@@ -98,7 +98,7 @@ SELECT json_build_object(
         FROM account_token k JOIN target t ON k.user_id = t.id), '[]'::json),
     -- Activity entries about this account: what administrators did to it (what and when, not which
     -- administrator) and what the person did themselves (registering with an invitation, using a reset
-    -- link; as_actor is true and the short detail, such as the invitation's note, is included).
+    -- link; as_actor is true and the reference in detail is included: ids only, names are not stored in the log).
     'account_audit', COALESCE((
         SELECT json_agg(json_build_object(
                    'action', a.action,

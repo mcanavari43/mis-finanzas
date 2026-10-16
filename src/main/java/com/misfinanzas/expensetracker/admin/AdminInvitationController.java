@@ -84,7 +84,8 @@ public class AdminInvitationController {
     /**
      * The page reports a click on the WhatsApp, mail or share button of the link card (app.js, fire and forget,
      * with the CSRF token of the page). Only the invitation's id and the channel travel: never the token or the link.
-     * 400 for an unknown channel, 404 for an unknown invitation, 204 when recorded.
+     * 400 for an unknown channel, 404 for an unknown invitation, 409 for one that is no longer pending (used,
+     * revoked or expired), 204 when recorded.
      */
     @PostMapping("/{id}/shared")
     public ResponseEntity<Void> shared(@CurrentUserId long adminId, @PathVariable("id") long id,
@@ -93,8 +94,11 @@ public class AdminInvitationController {
         if (parsed.isEmpty()) {
             return ResponseEntity.badRequest().build();
         }
-        return accounts.recordInvitationShared(adminId, id, parsed.get())
-                ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+        return switch (accounts.recordInvitationShared(adminId, id, parsed.get())) {
+            case RECORDED -> ResponseEntity.noContent().build();
+            case NOT_FOUND -> ResponseEntity.notFound().build();
+            case NOT_PENDING -> ResponseEntity.status(HttpStatus.CONFLICT).build();
+        };
     }
 
     private String page(Model model) {

@@ -201,12 +201,13 @@ public class ServiceConfig {
     @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
                                                    AccountAuditRepository audit, AccountAuditRecorder recorder,
+                                                   ContactRequestService contactRequests,
                                                    SessionRevoker sessionRevoker,
                                                    PlatformTransactionManager transactionManager,
                                                    Environment environment,
                                                    @Value("${app.public-base-url:}") String publicBaseUrl) {
         boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        return new AdminAccountService(users, tokens, audit, recorder, sessionRevoker, transactionManager,
-                publicBaseUrl, prod);
+        return new AdminAccountService(users, tokens, audit, recorder, contactRequests, sessionRevoker,
+                transactionManager, publicBaseUrl, prod);
     }
 }

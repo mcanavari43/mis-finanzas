@@ -280,70 +280,115 @@ class AdminControllerIT {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
-    @Test
-    void theActivityPageSaysInSpanishWhatHappenedUsingTheDetail() throws Exception {
-        audit(boss, null, "INVITATION_ISSUED", "Ana");
-        audit(boss, null, "INVITATION_REVOKED", "Ben");
-        audit(ana, null, "INVITATION_USED", "Ana");
-        audit(ana, null, "RESET_USED", null);
-        audit(null, null, "REQUEST_RECEIVED", "Lucía");
-        audit(boss, null, "INVITATION_SHARED", "WHATSAPP: Ana");
-        audit(boss, null, "INVITATION_SHARED", "EMAIL: Ana");
-        audit(boss, null, "INVITATION_SHARED", "SHARE");
-
-        String body = activityPage("es");
-
-        assertThat(body).contains("Invitaste a Ana", "Revocaste la invitación de Ben",
-                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con tu enlace",
-                "Llegó una solicitud de Lucía", "Compartiste la invitación de Ana por WhatsApp",
-                "Compartiste la invitación de Ana por correo", "Compartiste una invitación (copiar o compartir)");
-        assertThat(body).doesNotContain("??").doesNotContain("null");
+    private long issueInvitation(String label) throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", label));
+        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
     }
 
     @Test
-    void theActivityPageSaysInItalianWhatHappenedUsingTheDetail() throws Exception {
-        audit(boss, null, "INVITATION_ISSUED", "Ana");
-        audit(ana, null, "INVITATION_USED", "Ana");
-        audit(null, null, "REQUEST_RECEIVED", "Lucía");
-        audit(boss, null, "INVITATION_SHARED", "WHATSAPP: Ana");
+    void theActivityPageSaysInSpanishWhatHappenedResolvingTheNamesFromTheLiveRows() throws Exception {
+        long inviteAna = issueInvitation("Ana");   // also audits INVITATION_ISSUED
+        long inviteBen = issueInvitation("Ben");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(boss, null, "INVITATION_REVOKED", "invitation:" + inviteBen);
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+        audit(ana, null, "RESET_USED", null);
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        for (String channel : new String[] {"WHATSAPP", "EMAIL", "SHARE", "COPY"}) {
+            audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":" + channel);
+        }
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Invitaste a Ana", "Invitaste a Ben", "Revocaste la invitación de Ben",
+                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con tu enlace",
+                "Llegó una solicitud de Lucía", "Compartiste la invitación de Ana por WhatsApp",
+                "Compartiste la invitación de Ana por correo",
+                "Compartiste la invitación de Ana con el menú de compartir",
+                "Compartiste la invitación de Ana copiando el enlace");
+        assertThat(body).doesNotContain("??").doesNotContain("null").doesNotContain("copiar o compartir");
+    }
+
+    @Test
+    void theActivityPageSaysInItalianWhatHappenedResolvingTheNamesFromTheLiveRows() throws Exception {
+        long inviteAna = issueInvitation("Ana");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":WHATSAPP");
+        audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":COPY");
 
         String body = activityPage("it");
 
         assertThat(body).contains("Hai invitato Ana", "Ana ha creato l&#39;account con il tuo invito",
-                "È arrivata una richiesta di Lucía", "Hai condiviso l&#39;invito di Ana su WhatsApp");
+                "È arrivata una richiesta di Lucía", "Hai condiviso l&#39;invito di Ana su WhatsApp",
+                "Hai condiviso l&#39;invito di Ana copiando il link");
         assertThat(body).doesNotContain("??").doesNotContain("null");
     }
 
     @Test
-    void anEntryWithoutAActorShowsNoActorAndAPersonsOwnEventIsNotLabelledAdmin() throws Exception {
-        audit(null, null, "REQUEST_RECEIVED", "Lucía");
-        audit(ana, null, "INVITATION_USED", "Ana");
+    void deletingARequestTurnsItsActivityRowIntoADeletedOneWithoutTheName() throws Exception {
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        assertThat(activityPage("es")).contains("Llegó una solicitud de Lucía");
+
+        mockMvc.perform(post("/admin/requests/delete").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(request)));
+
+        String es = activityPage("es");
+        assertThat(es).contains("Llegó una solicitud eliminada").doesNotContain("Lucía");
+        assertThat(activityPage("it")).contains("È arrivata una richiesta eliminata").doesNotContain("Lucía");
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class))
+                .containsExactly("request:" + request);
+    }
+
+    @Test
+    void aDeletedInvitationReadsAsDeletedAndOneWithoutANoteAsWithoutANote() throws Exception {
+        long gone = issueInvitation("Ben");
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()));
+        jdbc.update("DELETE FROM account_token WHERE id = ?", gone);
 
         String body = activityPage("es");
 
-        String request = body.substring(body.indexOf("Llegó una solicitud de Lucía"));
-        request = request.substring(0, request.indexOf("</li>"));
-        assertThat(request).doesNotContain("Administrador").doesNotContain("Persona");
+        assertThat(body).contains("Creaste una invitación eliminada").contains("Creaste una invitación sin nota")
+                .doesNotContain("Ben");
+    }
+
+    @Test
+    void anEntryWithoutAActorShowsNoActorAndAPersonsOwnEventIsNotLabelledAdmin() throws Exception {
+        long inviteAna = issueInvitation("Ana");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+
+        String body = activityPage("es");
+
+        String received = body.substring(body.indexOf("Llegó una solicitud de Lucía"));
+        received = received.substring(0, received.indexOf("</li>"));
+        assertThat(received).doesNotContain("Administrador").doesNotContain("Persona");
         String used = body.substring(body.indexOf("Ana se registró con tu invitación"));
         used = used.substring(0, used.indexOf("</li>"));
         assertThat(used).contains("Persona").contains("ana@example.com").doesNotContain("Administrador");
     }
 
     @Test
-    void anOldEntryWithoutADetailKeepsItsPlainTitle() throws Exception {
+    void anOldEntryWithoutAReferenceKeepsItsPlainTitleAndShowsNoFreeText() throws Exception {
         audit(boss, null, "INVITATION_ISSUED", null);
         audit(ana, null, "INVITATION_USED", null);
         audit(boss, null, "INVITATION_SHARED", null);
+        audit(null, null, "REQUEST_RECEIVED", "Lucía");
 
         String body = activityPage("es");
 
-        assertThat(body).contains("Invitación creada", "Registro con una invitación", "Invitación compartida");
-        assertThat(body).doesNotContain("Invitaste a").doesNotContain("null");
+        assertThat(body).contains("Invitación creada", "Registro con una invitación", "Invitación compartida",
+                "Solicitud recibida");
+        assertThat(body).doesNotContain("Invitaste a").doesNotContain("Lucía").doesNotContain("null");
     }
 
     @Test
-    void theActivityDetailIsEscaped() throws Exception {
-        audit(null, null, "REQUEST_RECEIVED", "<script>alert(1)</script>");
+    void theNamesShownInTheActivityAreEscaped() throws Exception {
+        long request = contactRequest("<script>alert(1)</script>", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
 
         String body = activityPage("es");
 
@@ -352,11 +397,6 @@ class AdminControllerIT {
 
     // ---- the share channel report ---------------------------------------------------------
 
-    private long issueInvitation(String label) throws Exception {
-        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", label));
-        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
-    }
-
     private String shareDetails() {
         return String.join("|", jdbc.queryForList(
                 "SELECT actor_user_id || ':' || detail FROM account_audit WHERE action = 'INVITATION_SHARED'",
@@ -364,17 +404,19 @@ class AdminControllerIT {
     }
 
     @Test
-    void anAdminsShareClickIsRecordedWithTheChannelAndTheNoteAndAnswers204() throws Exception {
+    void anAdminsShareClickIsRecordedAsAReferenceWithTheChannelAndAnswers204() throws Exception {
         long id = issueInvitation("Ana");
 
-        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
-                        .param("ch", "WHATSAPP"))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
-                        .param("ch", "SHARE"))
-                .andExpect(status().isNoContent());
+        for (String channel : new String[] {"WHATSAPP", "SHARE", "COPY", "EMAIL"}) {
+            mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                            .param("ch", channel))
+                    .andExpect(status().isNoContent());
+        }
 
-        assertThat(shareDetails()).isEqualTo(boss + ":WHATSAPP: Ana|" + boss + ":SHARE: Ana");
+        assertThat(shareDetails()).isEqualTo(String.join("|", boss + ":invitation:" + id + ":WHATSAPP",
+                boss + ":invitation:" + id + ":SHARE", boss + ":invitation:" + id + ":COPY",
+                boss + ":invitation:" + id + ":EMAIL"));
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class)).noneMatch(d -> d.contains("Ana"));
         assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit WHERE action = 'INVITATION_SHARED'",
                 Long.class)).containsOnlyNulls();
     }
@@ -436,7 +478,26 @@ class AdminControllerIT {
     }
 
     @Test
-    void theIssuedCardCarriesTheShareDataAndNeverTheTokenInAnAttribute() throws Exception {
+    void anInvitationThatIsUsedRevokedOrExpiredCannotBeSharedAnymore() throws Exception {
+        long used = issueInvitation("Used");
+        long revoked = issueInvitation("Revoked");
+        long expired = issueInvitation("Expired");
+        jdbc.update("UPDATE account_token SET used_at = NOW() WHERE id = ?", used);
+        jdbc.update("UPDATE account_token SET revoked_at = NOW() WHERE id = ?", revoked);
+        jdbc.update("UPDATE account_token SET expires_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), expired);
+
+        for (long id : new long[] {used, revoked, expired}) {
+            mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                            .param("ch", "WHATSAPP"))
+                    .andExpect(status().isConflict());
+        }
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void theIssuedInvitationCardCarriesTheShareDataAndNeverTheTokenInAnAttribute() throws Exception {
         String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
                         .param("label", "Ana"))
                 .andReturn().getResponse().getContentAsString();
@@ -446,12 +507,24 @@ class AdminControllerIT {
         assertThat(body).contains("data-share-url=\"/admin/invitations/" + id + "/shared\"")
                 .containsPattern("data-csrf=\"[^\"]+\"")
                 .contains("data-share-channel=\"WHATSAPP\"").contains("data-share-channel=\"SHARE\"")
-                .doesNotContainPattern("\son[a-z]+=\"").doesNotContainPattern("<script(?![^>]*\ssrc=)[^>]*>");
+                .contains("data-share-channel=\"COPY\"")
+                .doesNotContainPattern("\\son[a-z]+=\"").doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
         // The link is in the textarea and in the share text by design; no data attribute of the page holds it.
         assertThat(java.util.regex.Pattern.compile("data-[a-z-]+=\"[^\"]*\"").matcher(body).results()
                 .map(java.util.regex.MatchResult::group)).noneMatch(attribute -> attribute.contains(raw)
                 && !attribute.startsWith("data-share-text="));
         assertThat(body).doesNotContain("/shared?").doesNotContain("shared/" + raw);
+    }
+
+    @Test
+    void theIssuedResetCardHasNoShareReportAttributes() throws Exception {
+        String body = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(rawTokenIn(body, "reset")).isNotBlank();
+        assertThat(body).contains("class=\"issued-actions\"").doesNotContain("data-share-url")
+                .doesNotContain("data-share-channel").doesNotContain("data-csrf").doesNotContain("/shared");
     }
 
     @Test
@@ -466,7 +539,7 @@ class AdminControllerIT {
 
         long invitation = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'Ana'", Long.class);
         assertThat(body).contains("data-share-url=\"/admin/invitations/" + invitation + "/shared\"")
-                .contains("data-share-channel=\"EMAIL\"");
+                .contains("data-share-channel=\"EMAIL\"").contains("data-share-channel=\"COPY\"");
     }
 
     @Test

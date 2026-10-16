@@ -28,7 +28,7 @@
     <ul class="admin-list" th:unless="${activity.isEmpty()}">
         <li class="card admin-item" th:each="a : ${activity}">
             <div class="admin-main">
-                <strong th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()})}">Account disabled</strong>
+                <strong th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()},#{${a.channelKey()}})}">Account disabled</strong>
             </div>
             <p class="muted admin-meta">
                 <th:block th:if="${a.actorEmail() != null}">

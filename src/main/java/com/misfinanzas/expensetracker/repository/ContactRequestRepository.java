@@ -23,6 +23,9 @@ public interface ContactRequestRepository extends Repository<ContactRequest, Lon
 
     Optional<ContactRequest> findById(Long id);
 
+    /** The requests with these ids, in one query (the Activity page resolves names from them). */
+    List<ContactRequest> findByIdIn(java.util.Collection<Long> ids);
+
     /** Every request, newest first, bounded so a flood of requests cannot make the admin page unbounded. */
     List<ContactRequest> findTop200ByOrderByCreatedAtDescIdDesc();
 

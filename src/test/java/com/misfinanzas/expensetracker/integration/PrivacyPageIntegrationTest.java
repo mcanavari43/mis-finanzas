@@ -75,11 +75,13 @@ class PrivacyPageIntegrationTest {
         assertThat(page(get("/privacidad")))
                 .contains("registro de actividad de las cuentas")
                 .contains("alguien se registre con una invitación")
-                .contains("la nota de la invitación o el nombre de quien envió la solicitud")
-                .contains("pero nunca contraseñas ni enlaces");
+                .contains("guarda solo una referencia a la invitación o a la solicitud, no una copia de ningún nombre")
+                .contains("al borrar esa solicitud o esa cuenta el nombre desaparece también de la actividad")
+                .contains("Nunca se guardan contraseñas ni enlaces");
         assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
                 .contains("registro di attività degli account")
-                .contains("la nota dell&#39;invito o il nome di chi ha inviato la richiesta");
+                .contains("conserva solo un riferimento all&#39;invito o alla richiesta, non una copia di alcun nome")
+                .contains("il nome sparisce anche dall&#39;attività");
     }
 
     @Test

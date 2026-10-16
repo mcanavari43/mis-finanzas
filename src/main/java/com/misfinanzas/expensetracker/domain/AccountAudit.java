@@ -15,8 +15,8 @@ import java.time.Instant;
 
 /**
  * One audited event on the accounts: who (actor, absent when a visitor with no account acted), to whom
- * (target, absent for invitations), what and when, plus an optional short {@code detail} such as the note of an
- * invitation or the name on a contact request. It is an append-only record of metadata and deliberately has no
+ * (target, absent for invitations), what and when, plus an optional {@code detail}: a reference such as
+ * {@code request:12} or {@code invitation:7}, never a copy of a name or a note. It is an append-only record of metadata and deliberately has no
  * field that could hold a token, a link or a password.
  */
 @Entity

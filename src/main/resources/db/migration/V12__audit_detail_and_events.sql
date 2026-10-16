@@ -1,8 +1,9 @@
 -- The Activity list learns more than admin clicks.
 --
--- 1. detail: one short free-text line that says "about whom or what": the note of an invitation, the name on a
---    contact request, the channel an invitation was shared through. Never a token, a link or a password: the
---    application writes labels and names the admin or the visitor typed, cut to this length.
+-- 1. detail: a short reference that says "about which row": request:<id> (a contact request),
+--    invitation:<id> or invitation:<id>:<CHANNEL> (an invitation, and how it was shared). References only, never a
+--    copy of a name or a note: the Activity page reads those from the live rows, so deleting a request or an
+--    account also removes the name from Activity. Never a token, a link or a password.
 -- 2. actor_user_id may be NULL: a contact request is sent by a visitor with no account. The foreign key stays,
 --    so a non-NULL actor must still be a real user. For the new "used" events the actor is the person who acted
 --    (the new account that redeemed an invitation, the user whose reset link was used).

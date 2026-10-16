@@ -89,9 +89,10 @@ public class RegistrationService {
                 User user = users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
                 categories.seedDefaults(user.getId(), locale);
                 // Same transaction: the entry exists only if the account does. The actor is the new user and the
-                // detail the invitation's note (who the admin meant it for).
-                String note = tokens.find(rawToken).map(AccountToken::getLabel).orElse(null);
-                audit.record(user.getId(), null, AuditAction.INVITATION_USED, note);
+                // detail a reference to the invitation (its note is read from the invitation, not copied).
+                String invitation = tokens.find(rawToken).map(AccountToken::getId)
+                        .map(AccountAuditRecorder::invitationRef).orElse(null);
+                audit.record(user.getId(), null, AuditAction.INVITATION_USED, invitation);
             });
         } catch (DataIntegrityViolationException e) {
             // uk_users_email: the transaction has rolled back, so the invitation was not consumed.

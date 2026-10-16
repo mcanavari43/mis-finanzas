@@ -29,8 +29,8 @@
 --                                               target (as for invitations).
 --   account_audit, actor_user_id = account      DELETED: actor_user_id is a foreign key, and setting it
 --                                               to NULL (V12 allows that for visitors) would turn a
---                                               person's action into an anonymous one that still
---                                               carries their detail (an invitation note, a name).
+--                                               person's action into an anonymous one (the detail is
+--                                               only a reference such as invitation:7, never a name).
 --                                               These are that admin's actions, or the person's own
 --                                               "registered with an invitation" and "used a reset
 --                                               link" events.

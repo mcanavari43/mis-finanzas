@@ -153,20 +153,26 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void registeringAuditsInvitationUsedWithTheNewUserAsActorAndTheInvitationNoteAsDetail() {
-        registration.register(issueNoted("Ana"), "ana@example.com", PASSWORD);
+    void registeringAuditsInvitationUsedWithTheNewUserAsActorAndAReferenceToTheInvitation() {
+        String raw = issueNoted("Ana");
+        long invitation = tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId();
+
+        registration.register(raw, "ana@example.com", PASSWORD);
 
         long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
         assertThat(jdbc.queryForList("SELECT action || '|' || actor_user_id || '|' || detail FROM account_audit",
-                String.class)).containsExactly("INVITATION_USED|" + ana + "|Ana");
+                String.class)).containsExactly("INVITATION_USED|" + ana + "|invitation:" + invitation);
         assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnlyNulls();
     }
 
     @Test
-    void anInvitationWithoutANoteIsAuditedWithoutDetail() {
-        registration.register(issue(), "ana@example.com", PASSWORD);
+    void theNoteIsNeverCopiedIntoTheAuditEntry() {
+        String raw = issueNoted("Ana");
+        long invitation = tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId();
+        registration.register(raw, "ana@example.com", PASSWORD);
 
-        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class)).containsOnlyNulls();
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class))
+                .containsExactly("invitation:" + invitation);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE action = 'INVITATION_USED'",
                 Integer.class)).isEqualTo(1);
     }

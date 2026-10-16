@@ -11,6 +11,7 @@ import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AccountTokenService.IssuedToken;
+import com.misfinanzas.expensetracker.service.ContactRequestService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -20,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -63,39 +65,45 @@ public class AdminAccountService {
     }
 
     /**
-     * One line of the Activity list: who did what to whom and when, with the entry's short detail. No token or
+     * One line of the Activity list: who did what to whom and when. The entry's {@code detail} is a reference (see
+     * {@link AccountAuditRecorder}); {@code name} is what it points to, read from the live row when the page is built
+     * (the invitation's note or the requester's name), and {@code gone} says the row no longer exists. No token or
      * link is ever recorded. {@code actorEmail} is null for a visitor with no account (a contact request).
      */
-    public record ActivityView(String actorEmail, String targetEmail, AuditAction action, String detail,
-                               Instant createdAt) {
+    public record ActivityView(String actorEmail, String targetEmail, AuditAction action, String detail, String name,
+                               boolean gone, Instant createdAt) {
 
-        /** The invitation's note or the requester's name the text is about; null when none was recorded. */
+        /** The name the sentence is about; null when the row has no name (an invitation without a note) or is gone. */
         public String subject() {
-            return action == AuditAction.INVITATION_SHARED ? AccountAuditRecorder.shareLabel(detail) : detail;
+            return name;
         }
 
         /**
-         * The message key of the sentence for this entry. An entry that needs a name but has none (an event from
-         * before details were recorded) falls back to the plain action title.
+         * The message key of the sentence for this entry: the full sentence when the name is known, {@code .nolabel}
+         * for an invitation without a note, {@code .gone} when the row was deleted. An entry without a usable
+         * reference (an event from before references were recorded) falls back to the plain action title.
          */
         public String textKey() {
+            String plain = "admin.activity.action." + action.name();
+            String text = "admin.activity.text." + action.name();
             return switch (action) {
-                case INVITATION_ISSUED, INVITATION_REVOKED, INVITATION_USED, REQUEST_RECEIVED ->
-                        detail != null ? "admin.activity.text." + action.name() : "admin.activity.action." + action.name();
-                case INVITATION_SHARED -> sharedKey();
-                case RESET_USED -> "admin.activity.text.RESET_USED";
-                default -> "admin.activity.action." + action.name();
+                case RESET_USED -> text;
+                case INVITATION_ISSUED, INVITATION_REVOKED, INVITATION_USED, REQUEST_RECEIVED, INVITATION_SHARED -> {
+                    if (AccountAuditRecorder.parse(detail).isEmpty()) {
+                        yield plain;
+                    }
+                    yield gone ? text + ".gone" : name == null ? text + ".nolabel" : text;
+                }
+                default -> plain;
             };
         }
 
-        private String sharedKey() {
-            String channel = AccountAuditRecorder.shareChannel(detail);
-            boolean known = "WHATSAPP".equals(channel) || "EMAIL".equals(channel) || "SHARE".equals(channel);
-            String base = "admin.activity.text.INVITATION_SHARED";
-            if (!known) {
-                return "admin.activity.action.INVITATION_SHARED";
-            }
-            return subject() == null ? base + "." + channel + ".nolabel" : base + "." + channel;
+        /** The message key of the "how it was shared" phrase; {@code none} (empty text) for every other entry. */
+        public String channelKey() {
+            String channel = AccountAuditRecorder.parse(detail).map(AccountAuditRecorder.Reference::channel)
+                    .orElse(null);
+            boolean known = channel != null && ShareChannel.parse(channel).isPresent();
+            return "admin.activity.channel." + (known && action == AuditAction.INVITATION_SHARED ? channel : "none");
         }
     }
 
@@ -106,18 +114,20 @@ public class AdminAccountService {
     private final AccountTokenService tokens;
     private final AccountAuditRepository audit;
     private final AccountAuditRecorder recorder;
+    private final ContactRequestService contactRequests;
     private final SessionRevoker sessionRevoker;
     private final TransactionTemplate transaction;
     private final String baseUrl;
 
     public AdminAccountService(UserRepository users, AccountTokenService tokens, AccountAuditRepository audit,
-                               AccountAuditRecorder recorder, SessionRevoker sessionRevoker,
-                               PlatformTransactionManager transactionManager, String publicBaseUrl,
-                               boolean requireHttps) {
+                               AccountAuditRecorder recorder, ContactRequestService contactRequests,
+                               SessionRevoker sessionRevoker, PlatformTransactionManager transactionManager,
+                               String publicBaseUrl, boolean requireHttps) {
         this.users = users;
         this.tokens = tokens;
         this.audit = audit;
         this.recorder = recorder;
+        this.contactRequests = contactRequests;
         this.sessionRevoker = sessionRevoker;
         this.transaction = new TransactionTemplate(transactionManager);
         this.baseUrl = normalizeBaseUrl(publicBaseUrl, requireHttps);
@@ -208,7 +218,7 @@ public class AdminAccountService {
     public IssuedLink issueInvitation(long adminId, String label) {
         IssuedToken issued = transaction.execute(status -> {
             IssuedToken token = tokens.issueInvitation(adminId, label);
-            record(adminId, null, AuditAction.INVITATION_ISSUED, label);
+            record(adminId, null, AuditAction.INVITATION_ISSUED, AccountAuditRecorder.invitationRef(token.id()));
             return token;
         });
         return link(issued, REGISTER_PATH);
@@ -224,12 +234,9 @@ public class AdminAccountService {
     /** False when the invitation is unknown, already used or already revoked. */
     public boolean revokeInvitation(long adminId, long invitationId) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
-            // The note comes from the pending list: only a pending invitation can be revoked anyway.
-            String label = tokens.pendingInvitations().stream().filter(token -> token.getId().equals(invitationId))
-                    .findFirst().map(AccountToken::getLabel).orElse(null);
             boolean revoked = tokens.revokeInvitation(invitationId);
             if (revoked) {
-                record(adminId, null, AuditAction.INVITATION_REVOKED, label);
+                record(adminId, null, AuditAction.INVITATION_REVOKED, AccountAuditRecorder.invitationRef(invitationId));
             }
             return revoked;
         }));
@@ -249,26 +256,38 @@ public class AdminAccountService {
             if (pending == null || !tokens.revokeInvitation(invitationId)) {
                 return null;
             }
-            record(adminId, null, AuditAction.INVITATION_REVOKED, pending.getLabel());
+            record(adminId, null, AuditAction.INVITATION_REVOKED, AccountAuditRecorder.invitationRef(invitationId));
             IssuedToken token = tokens.issueInvitation(adminId, pending.getLabel());
-            record(adminId, null, AuditAction.INVITATION_ISSUED, pending.getLabel());
+            record(adminId, null, AuditAction.INVITATION_ISSUED, AccountAuditRecorder.invitationRef(token.id()));
             return token;
         });
         return Optional.ofNullable(issued).map(token -> link(token, REGISTER_PATH));
     }
 
+    /** What {@link #recordInvitationShared} did. */
+    public enum ShareOutcome {
+        RECORDED,
+        /** No such invitation (or the id belongs to another kind of link). */
+        NOT_FOUND,
+        /** The invitation exists but is used, revoked or expired: there is nothing left to share. */
+        NOT_PENDING
+    }
+
     /**
-     * Records that the admin handed the invitation on through {@code channel}: the entry's detail is the channel and
-     * the invitation's note. Nothing about the link itself is read or stored (only the hash exists).
-     *
-     * @return false when there is no such invitation; nothing is recorded then
+     * Records that the admin handed a pending invitation on through {@code channel}; the entry's detail is a
+     * reference to the invitation plus the channel. Nothing about the link itself is read or stored (only the hash
+     * exists).
      */
-    public boolean recordInvitationShared(long adminId, long invitationId, ShareChannel channel) {
-        return tokens.findInvitation(invitationId).map(invitation -> {
-            recorder.record(adminId, null, AuditAction.INVITATION_SHARED,
-                    AccountAuditRecorder.shareDetail(channel.name(), invitation.getLabel()));
-            return true;
-        }).orElse(false);
+    public ShareOutcome recordInvitationShared(long adminId, long invitationId, ShareChannel channel) {
+        if (tokens.findInvitation(invitationId).isEmpty()) {
+            return ShareOutcome.NOT_FOUND;
+        }
+        if (tokens.pendingInvitations().stream().noneMatch(token -> token.getId().equals(invitationId))) {
+            return ShareOutcome.NOT_PENDING;
+        }
+        recorder.record(adminId, null, AuditAction.INVITATION_SHARED,
+                AccountAuditRecorder.sharedRef(invitationId, channel.name()));
+        return ShareOutcome.RECORDED;
     }
 
     // ---- password-reset links -------------------------------------------------------------
@@ -398,11 +417,39 @@ public class AdminAccountService {
                 .flatMap(entry -> Stream.of(entry.getActorUserId(), entry.getTargetUserId()))
                 .filter(Objects::nonNull).distinct().toList();
         users.findAllById(ids).forEach(user -> emails.put(user.getId(), user.getEmail()));
-        return latest.stream()
-                .map(entry -> new ActivityView(emails.get(entry.getActorUserId()),
-                        entry.getTargetUserId() == null ? null : emails.get(entry.getTargetUserId()),
-                        entry.getAction(), entry.getDetail(), entry.getCreatedAt()))
-                .toList();
+        return withNames(latest, emails);
+    }
+
+    /**
+     * Resolves what the details point to with one query per kind (at most 50 entries per page), so the page never
+     * runs a query per row. A name is read from the live row: when it is gone the entry says so instead.
+     */
+    private List<ActivityView> withNames(List<AccountAudit> latest, Map<Long, String> emails) {
+        List<Long> invitationIds = new ArrayList<>();
+        List<Long> requestIds = new ArrayList<>();
+        for (AccountAudit entry : latest) {
+            AccountAuditRecorder.parse(entry.getDetail()).ifPresent(ref -> (ref.isRequest() ? requestIds : invitationIds)
+                    .add(ref.id()));
+        }
+        Map<Long, String> notes = new HashMap<>();
+        tokens.findInvitations(invitationIds.stream().distinct().toList())
+                .forEach(invitation -> notes.put(invitation.getId(), invitation.getLabel()));
+        Map<Long, String> names = contactRequests.namesOf(requestIds.stream().distinct().toList());
+        return latest.stream().map(entry -> {
+            var ref = AccountAuditRecorder.parse(entry.getDetail());
+            String name = null;
+            boolean gone = false;
+            if (ref.isPresent() && ref.get().isRequest()) {
+                name = names.get(ref.get().id());
+                gone = name == null;
+            } else if (ref.isPresent()) {
+                gone = !notes.containsKey(ref.get().id());
+                name = notes.get(ref.get().id());
+            }
+            return new ActivityView(emails.get(entry.getActorUserId()),
+                    entry.getTargetUserId() == null ? null : emails.get(entry.getTargetUserId()), entry.getAction(),
+                    entry.getDetail(), name, gone, entry.getCreatedAt());
+        }).toList();
     }
 
     private void record(long adminId, Long targetUserId, AuditAction action) {
