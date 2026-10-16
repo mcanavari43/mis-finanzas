@@ -50,7 +50,7 @@ class RegistrationServiceTest {
     @Autowired
     private UserRepository users;
 
-    @org.springframework.boot.test.mock.mockito.SpyBean
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private PasswordEncoder encoder;
 
     @Autowired
