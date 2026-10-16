@@ -29,7 +29,7 @@
             </div>
             <p class="muted admin-meta">
                 <span th:text="#{admin.requests.received}">Received</span>:
-                <span th:text="${dateTime.format(r.createdAt)}">2026-10-14 10:00 UTC</span>
+                <time th:datetime="${dateTime.iso(r.createdAt)}" th:title="${dateTime.absolute(r.createdAt)}" th:text="${dateTime.format(r.createdAt)}">hace 5 min</time>
                 &middot;
                 <span th:text="#{admin.requests.language}">Language</span>:
                 <span th:text="#{'locale.' + ${r.locale}}">ES</span>

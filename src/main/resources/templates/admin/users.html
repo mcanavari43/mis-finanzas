@@ -24,10 +24,10 @@
             </div>
             <p class="muted admin-meta">
                 <span th:text="#{admin.users.created}">Created</span>:
-                <span th:text="${dateTime.format(a.createdAt)}">2026-10-01 08:00 UTC</span>
+                <time th:datetime="${dateTime.iso(a.createdAt)}" th:title="${dateTime.absolute(a.createdAt)}" th:text="${dateTime.format(a.createdAt)}">hace 5 min</time>
                 &middot;
                 <span th:text="#{admin.users.lastLogin}">Last login</span>:
-                <span th:text="${a.lastLoginAt != null} ? ${dateTime.format(a.lastLoginAt)} : #{admin.users.never}">Never</span>
+                <time th:if="${a.lastLoginAt != null}" th:datetime="${dateTime.iso(a.lastLoginAt)}" th:title="${dateTime.absolute(a.lastLoginAt)}" th:text="${dateTime.format(a.lastLoginAt)}">hace 5 min</time><span th:unless="${a.lastLoginAt != null}" th:text="#{admin.users.never}">Never</span>
             </p>
             <div class="admin-actions">
                 <form th:action="@{/admin/users/disable}" method="post" th:if="${a.enabled}"
@@ -61,7 +61,7 @@
             </div>
             <p class="muted admin-meta">
                 <span th:text="#{admin.resets.expires}">Expires</span>:
-                <span th:text="${dateTime.format(r.expiresAt)}">2026-10-11 08:00 UTC</span>
+                <time th:datetime="${dateTime.iso(r.expiresAt)}" th:title="${dateTime.absolute(r.expiresAt)}" th:text="${dateTime.format(r.expiresAt)}">hace 5 min</time>
             </p>
             <div class="admin-actions">
                 <form th:action="@{/admin/resets/regenerate}" method="post"

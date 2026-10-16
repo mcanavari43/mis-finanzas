@@ -1,5 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
+import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.AuditAction;
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
@@ -37,10 +39,11 @@ public class RegistrationService {
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final CategoryNormalizer categories;
+    private final AccountAuditRecorder audit;
 
     public RegistrationService(AccountTokenService tokens, UserRepository users, PasswordEncoder encoder,
                                PasswordPolicy policy, PlatformTransactionManager transactionManager, Clock clock,
-                               CategoryNormalizer categories) {
+                               CategoryNormalizer categories, AccountAuditRecorder audit) {
         this.tokens = tokens;
         this.users = users;
         this.encoder = encoder;
@@ -48,6 +51,7 @@ public class RegistrationService {
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.categories = categories;
+        this.audit = audit;
     }
 
     /** Registers a USER account for the invitation, with the default categories of the default language. */
@@ -84,6 +88,11 @@ public class RegistrationService {
                 }
                 User user = users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
                 categories.seedDefaults(user.getId(), locale);
+                // Same transaction: the entry exists only if the account does. The actor is the new user and the
+                // detail a reference to the invitation (its note is read from the invitation, not copied).
+                String invitation = tokens.find(rawToken).map(AccountToken::getId)
+                        .map(AccountAuditRecorder::invitationRef).orElse(null);
+                audit.record(user.getId(), null, AuditAction.INVITATION_USED, invitation);
             });
         } catch (DataIntegrityViolationException e) {
             // uk_users_email: the transaction has rolled back, so the invitation was not consumed.

@@ -51,12 +51,37 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-10-14")
+                .contains("2026-10-16")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")
                 .contains("<code>tone</code>")
+                .contains("<code>tz</code>")
                 .contains("Garante per la protezione dei dati personali");
+    }
+
+    @Test
+    void theNoticeListsTheTimeZoneCookieAsTechnicalWithItsContentAndLifetime() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("<code>tz</code>: <span>recuerda la zona horaria de tu navegador (solo su nombre")
+                .contains("no guarda nada más; dura 1 año.");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("<code>tz</code>: <span>ricorda il fuso orario del tuo browser (solo il suo nome")
+                .contains("non salva altro; dura 1 anno.");
+    }
+
+    @Test
+    void theNoticeDescribesTheAuditDetailsTheActivityLogKeeps() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("registro de actividad de las cuentas")
+                .contains("alguien se registre con una invitación")
+                .contains("guarda solo una referencia a la invitación o a la solicitud, no una copia de ningún nombre")
+                .contains("al borrar esa solicitud o esa cuenta el nombre desaparece también de la actividad")
+                .contains("Nunca se guardan contraseñas ni enlaces");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("registro di attività degli account")
+                .contains("conserva solo un riferimento all&#39;invito o alla richiesta, non una copia di alcun nome")
+                .contains("il nome sparisce anche dall&#39;attività");
     }
 
     @Test

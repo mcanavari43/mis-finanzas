@@ -37,10 +37,10 @@
             </div>
             <p class="muted admin-meta">
                 <span th:text="#{admin.invitations.created}">Created</span>:
-                <span th:text="${dateTime.format(i.createdAt)}">2026-10-01 08:00 UTC</span>
+                <time th:datetime="${dateTime.iso(i.createdAt)}" th:title="${dateTime.absolute(i.createdAt)}" th:text="${dateTime.format(i.createdAt)}">hace 5 min</time>
                 &middot;
                 <span th:text="#{admin.invitations.expires}">Expires</span>:
-                <span th:text="${dateTime.format(i.expiresAt)}">2026-10-08 08:00 UTC</span>
+                <time th:datetime="${dateTime.iso(i.expiresAt)}" th:title="${dateTime.absolute(i.expiresAt)}" th:text="${dateTime.format(i.expiresAt)}">hace 5 min</time>
             </p>
             <div class="admin-actions">
                 <form th:action="@{/admin/invitations/regenerate}" method="post"

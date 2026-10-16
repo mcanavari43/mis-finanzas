@@ -66,6 +66,7 @@ class RegistrationServiceTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM categories");
         jdbc.update("DELETE FROM users");
@@ -80,6 +81,13 @@ class RegistrationServiceTest {
 
     private String issue() {
         return issue(Instant.now().plusSeconds(3600));
+    }
+
+    private String issueNoted(String label) {
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.invitation(TokenCodec.hash(raw), admin, label, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600)));
+        return raw;
     }
 
     private boolean redeemable(String raw) {
@@ -142,6 +150,45 @@ class RegistrationServiceTest {
         rejection(() -> registration.register(raw, "ben@example.com", PASSWORD, java.util.Locale.ITALIAN));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories", Integer.class)).isEqualTo(12);
+    }
+
+    @Test
+    void registeringAuditsInvitationUsedWithTheNewUserAsActorAndAReferenceToTheInvitation() {
+        String raw = issueNoted("Ana");
+        long invitation = tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId();
+
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
+        assertThat(jdbc.queryForList("SELECT action || '|' || actor_user_id || '|' || detail FROM account_audit",
+                String.class)).containsExactly("INVITATION_USED|" + ana + "|invitation:" + invitation);
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit", Long.class)).containsOnlyNulls();
+    }
+
+    @Test
+    void theNoteIsNeverCopiedIntoTheAuditEntry() {
+        String raw = issueNoted("Ana");
+        long invitation = tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getId();
+        registration.register(raw, "ana@example.com", PASSWORD);
+
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class))
+                .containsExactly("invitation:" + invitation);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE action = 'INVITATION_USED'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void aRejectedRegistrationAuditsNothing() {
+        String raw = issueNoted("Ana");
+        registration.register(raw, "ana@example.com", PASSWORD);
+        jdbc.update("DELETE FROM account_audit");
+        String spare = issueNoted("Ben");
+
+        rejection(() -> registration.register(spare, "ana@example.com", PASSWORD));
+        rejection(() -> registration.register(raw, "ben@example.com", PASSWORD));
+        rejection(() -> registration.register(spare, "not-an-email", PASSWORD));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isZero();
     }
 
     @Test

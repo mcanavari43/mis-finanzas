@@ -86,6 +86,7 @@ class PasswordResetServiceTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM persistent_logins");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM users");
@@ -129,6 +130,25 @@ class PasswordResetServiceTest {
         assertThat(encoder.matches(OLD, storedHash(ana))).isFalse();
         assertThat(redeemable(raw)).isFalse();
         assertThat(tokens.findByTokenHash(TokenCodec.hash(raw)).orElseThrow().getUsedAt()).isNotNull();
+    }
+
+    @Test
+    void usingALinkAuditsResetUsedWithTheUserAsActor() {
+        service.reset(link(ana), NEW);
+
+        assertThat(jdbc.queryForList("SELECT action || '|' || actor_user_id FROM account_audit", String.class))
+                .containsExactly("RESET_USED|" + ana);
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class)).containsOnlyNulls();
+    }
+
+    @Test
+    void aRejectedResetAuditsNothing() {
+        String raw = link(ana);
+
+        rejection(() -> service.reset(raw, "short"));
+        rejection(() -> service.reset("not-a-link", NEW));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isZero();
     }
 
     @Test

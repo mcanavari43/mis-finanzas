@@ -209,6 +209,68 @@ class GdprScriptsPostgresIT {
     }
 
     @Test
+    void theExportAlsoHoldsTheEntriesThePersonCausedThemselvesWithTheirDetail() throws Exception {
+        sql("""
+                INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)
+                VALUES (2, NULL, 'INVITATION_USED', 'invitation:11', now() - interval '2 days'),
+                       (2, NULL, 'RESET_USED', NULL, now() - interval '1 day'),
+                       (3, NULL, 'INVITATION_USED', 'invitation:12', now());
+                """);
+
+        JsonNode json = new ObjectMapper().readTree(export("a@example.org").getStdout());
+
+        // The 3 entries by the administrator about A, plus the 2 A caused; none of B's.
+        JsonNode audit = json.path("account_audit");
+        assertThat(audit).hasSize(5);
+        assertThat(audit.get(0).path("action").asText()).isEqualTo("INVITATION_USED");
+        assertThat(audit.get(0).path("as_actor").asBoolean()).isTrue();
+        // A reference, never a copy of a name: the export stays correct however the invitation's note changes.
+        assertThat(audit.get(0).path("detail").asText()).isEqualTo("invitation:11");
+        assertThat(audit.get(1).path("action").asText()).isEqualTo("RESET_USED");
+        assertThat(audit.get(1).path("detail").isNull()).isTrue();
+        for (int i = 2; i < 5; i++) {
+            assertThat(audit.get(i).path("as_actor").asBoolean()).isFalse();
+            assertThat(audit.get(i).path("detail").isNull()).isTrue();
+        }
+        assertThat(audit.toString()).doesNotContain("invitation:12");
+    }
+
+    @Test
+    void theDeletionStillRemovesTheEntriesThePersonCausedAndKeepsOthers() throws Exception {
+        sql("""
+                INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)
+                VALUES (2, NULL, 'INVITATION_USED', 'invitation:11', now()),
+                       (3, NULL, 'INVITATION_USED', 'invitation:12', now());
+                """);
+
+        ExecResult result = delete("a@example.org", "a@example.org");
+
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        assertThat(result.getStderr()).contains("deleted account_audit (actions by this account): 1",
+                "anonymised account_audit (actions on this account): 3");
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE detail = 'invitation:11'")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE detail = 'invitation:12'")).isEqualTo(1);
+    }
+
+    @Test
+    void erasingAnAccountLeavesNoNameInTheActivityLog() throws Exception {
+        // The log keeps references only, so no name can outlive the account: what remains is ids and codes.
+        sql("""
+                INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)
+                VALUES (2, NULL, 'INVITATION_USED', 'invitation:11', now()),
+                       (1, NULL, 'INVITATION_SHARED', 'invitation:11:WHATSAPP', now()),
+                       (NULL, NULL, 'REQUEST_RECEIVED', 'request:5', now());
+                """);
+
+        ExecResult result = delete("a@example.org", "a@example.org");
+
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE actor_user_id = 2")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM account_audit WHERE detail IS NOT NULL"
+                + " AND detail !~ '^(invitation|request):[0-9]+(:[A-Z]+)?$'")).isZero();
+    }
+
+    @Test
     void theDeletionRemovesEveryRowOfTheAccountAndNoRowOfAnotherAccount() throws Exception {
         Map<String, Long> bBefore = rowsOf(B, "b@example.org");
         Map<String, Long> ownerBefore = rowsOf(OWNER, "owner@example.org");

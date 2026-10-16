@@ -11,7 +11,8 @@
 --
 -- Never exported: the password hash, the encrypted AI key, token hashes and remember-me
 -- series/tokens (credentials, not information about the person), and other users' data
--- (in audit entries only the action and its time are kept, not who performed it).
+-- (in audit entries about the account only the action and its time are kept, not which administrator
+-- performed it; the entries the person caused themselves also carry their reference, an id and a code such as invitation:12, never a name).
 \set ON_ERROR_STOP on
 \set QUIET on
 \pset tuples_only on
@@ -95,12 +96,16 @@ SELECT json_build_object(
                    'used_at', k.used_at,
                    'revoked_at', k.revoked_at) ORDER BY k.created_at)
         FROM account_token k JOIN target t ON k.user_id = t.id), '[]'::json),
-    -- Administrator actions on this account: what and when, not which administrator.
+    -- Activity entries about this account: what administrators did to it (what and when, not which
+    -- administrator) and what the person did themselves (registering with an invitation, using a reset
+    -- link; as_actor is true and the reference in detail is included: ids only, names are not stored in the log).
     'account_audit', COALESCE((
         SELECT json_agg(json_build_object(
                    'action', a.action,
-                   'created_at', a.created_at) ORDER BY a.created_at, a.id)
-        FROM account_audit a JOIN target t ON a.target_user_id = t.id), '[]'::json)
+                   'created_at', a.created_at,
+                   'as_actor', a.actor_user_id = t.id,
+                   'detail', CASE WHEN a.actor_user_id = t.id THEN a.detail END) ORDER BY a.created_at, a.id)
+        FROM account_audit a JOIN target t ON a.target_user_id = t.id OR a.actor_user_id = t.id), '[]'::json)
 );
 
 COMMIT;

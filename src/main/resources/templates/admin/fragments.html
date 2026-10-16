@@ -42,27 +42,29 @@
          sheet. That button stays hidden unless app.js finds navigator.share.
          A page may pass its own text and links (the contact requests page writes in the person's language,
          opens their WhatsApp chat when the contact is a number, and adds an email when it holds an address). -->
+    <!-- Only an invitation card reports shares (data-share-*): a reset link (section "users") has no share log. -->
     <div class="issued-actions"
-         th:with="shareText=${issuedShareText != null} ? ${issuedShareText} : (${section == 'users'} ? #{admin.issued.share.reset(${issued.url()})} : #{admin.issued.share.invitation(${issued.url()})})">
+         th:attr="data-share-url=${invitationCard} ? @{/admin/invitations/{id}/shared(id=${issued.id()})},data-csrf=${invitationCard and _csrf != null} ? ${_csrf.token}"
+         th:with="invitationCard=${section != 'users'},shareText=${issuedShareText != null} ? ${issuedShareText} : (${section == 'users'} ? #{admin.issued.share.reset(${issued.url()})} : #{admin.issued.share.invitation(${issued.url()})})">
         <button class="button button-secondary" type="button" data-copy-target="issuedLink"
-                th:attr="data-copied-message=#{admin.issued.copied},data-copy-failed-message=#{admin.issued.copyFailed}"
+                th:attr="data-copied-message=#{admin.issued.copied},data-copy-failed-message=#{admin.issued.copyFailed},data-share-channel=${invitationCard} ? 'COPY'"
                 th:text="#{admin.issued.copy}">Copy link</button>
         <a class="button button-secondary" th:unless="${issuedChannel == 'EMAIL'}"
            th:href="${issuedWhatsApp != null} ? ${issuedWhatsApp} : @{https://wa.me/(text=${shareText})}"
-           target="_blank" rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
+           th:attr="data-share-channel=${invitationCard} ? 'WHATSAPP'" target="_blank" rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
         <span class="muted issued-recipient" th:if="${issuedWhatsAppTo != null}"><span
                 th:text="#{admin.issued.to}">to</span> <span th:text="${issuedWhatsAppTo}">+393331234567</span></span>
-        <a class="button button-secondary" th:if="${issuedMailto != null}" th:href="${issuedMailto}"
+        <a class="button button-secondary" th:if="${issuedMailto != null}" th:href="${issuedMailto}" th:attr="data-share-channel=${invitationCard} ? 'EMAIL'"
            th:text="#{admin.issued.email}">Send by email</a>
         <span class="muted issued-recipient" th:if="${issuedMailtoTo != null}"><span
                 th:text="#{admin.issued.to}">to</span> <span th:text="${issuedMailtoTo}">ana@example.com</span></span>
-        <button class="button button-secondary" type="button" hidden th:attr="data-share-text=${shareText}"
+        <button class="button button-secondary" type="button" hidden th:attr="data-share-text=${shareText},data-share-channel=${invitationCard} ? 'SHARE'"
                 th:text="#{admin.issued.share}">Share...</button>
         <span class="muted" role="status" aria-live="polite" data-copy-status></span>
     </div>
     <p class="muted">
         <span th:text="#{admin.issued.expires}">Expires</span>:
-        <span th:text="${dateTime.format(issued.expiresAt())}">2026-10-17 08:00 UTC</span>
+        <time th:datetime="${dateTime.iso(issued.expiresAt())}" th:title="${dateTime.absolute(issued.expiresAt())}" th:text="${dateTime.format(issued.expiresAt())}">hace 5 min</time>
     </p>
 </section>
 </body>

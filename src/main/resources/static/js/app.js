@@ -306,6 +306,31 @@
         });
     }
 
+    // Which way the admin handed an invitation on: a click on a button marked data-share-channel (WhatsApp, mail,
+    // the share sheet) inside a card marked data-share-url tells the server, fire and forget. The links stay
+    // direct and are never delayed. Only the channel and the CSRF token of the page are sent; the invitation id
+    // is in the URL, and neither the token nor the link ever leaves the page this way.
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest ? event.target.closest('[data-share-channel]') : null;
+        var card = button && button.closest('[data-share-url]');
+        if (!card || typeof window.fetch !== 'function') {
+            return;
+        }
+        var body = 'ch=' + encodeURIComponent(button.getAttribute('data-share-channel'))
+            + '&_csrf=' + encodeURIComponent(card.getAttribute('data-csrf') || '');
+        try {
+            window.fetch(card.getAttribute('data-share-url'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body,
+                credentials: 'same-origin',
+                keepalive: true
+            }).catch(function () {});
+        } catch (e) {
+            // Nothing to report: the share itself already happened.
+        }
+    });
+
     // The "+" menu of the tab bar is a plain <details> and works without this. Escape and a tap
     // elsewhere close it, and so does coming back to the page from the back-forward cache.
     function closeAddMenus(except) {
@@ -329,6 +354,38 @@
         closeAddMenus(null);
     });
 
+    // The viewer's time zone, for the dates the server prints: the browser's IANA name in a "tz" cookie
+    // (technical, one year, no HttpOnly needed). It is written only when it differs from the current
+    // value, so a normal visit sets nothing. The server validates it and falls back to its default.
+    var TZ_COOKIE = 'tz';
+    var TZ_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
+
+    function readCookie(name) {
+        var parts = document.cookie ? document.cookie.split('; ') : [];
+        for (var i = 0; i < parts.length; i++) {
+            var separator = parts[i].indexOf('=');
+            if (separator > 0 && parts[i].substring(0, separator) === name) {
+                return parts[i].substring(separator + 1);
+            }
+        }
+        return '';
+    }
+
+    function syncTimeZoneCookie() {
+        var zone = '';
+        try {
+            zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        } catch (e) {
+            return;
+        }
+        if (!zone || zone === readCookie(TZ_COOKIE)) {
+            return;
+        }
+        document.cookie = TZ_COOKIE + '=' + zone + '; Path=/; Max-Age=' + TZ_MAX_AGE_SECONDS + '; SameSite=Lax'
+            + (window.location.protocol === 'https:' ? '; Secure' : '');
+    }
+
+    document.addEventListener('DOMContentLoaded', syncTimeZoneCookie);
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
     document.addEventListener('DOMContentLoaded', initCategorySelects);

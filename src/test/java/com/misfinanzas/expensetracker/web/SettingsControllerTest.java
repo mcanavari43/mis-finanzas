@@ -7,6 +7,7 @@ import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import org.springframework.mock.web.MockHttpSession;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(SettingsController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@org.springframework.context.annotation.Import(PinnedClockConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
 class SettingsControllerTest {
 
@@ -350,12 +352,13 @@ class SettingsControllerTest {
     @Test
     void settingsShowsTheAdminResetNoticeOnlyToTheUserItBelongsTo() throws Exception {
         when(aiSettings.find(anyLong())).thenReturn(Optional.empty());
-        when(resetNotice.noticeFor(1L)).thenReturn(Optional.of(java.time.LocalDateTime.of(2026, 10, 10, 8, 30)));
+        java.time.Instant resetAt = PinnedClockConfig.clockAt(PinnedClockConfig.TODAY).instant().minusSeconds(3 * 3600);
+        when(resetNotice.noticeFor(1L)).thenReturn(Optional.of(resetAt));
 
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
-                .andExpect(model().attribute("adminResetNotice", java.time.LocalDateTime.of(2026, 10, 10, 8, 30)))
+                .andExpect(model().attribute("adminResetNotice", resetAt))
                 .andExpect(content().string(containsString("enlace emitido por el administrador")))
-                .andExpect(content().string(containsString("10 oct 2026 08:30")));
+                .andExpect(content().string(containsString("(hace 3 h)")));
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(2))))
                 .andExpect(model().attributeDoesNotExist("adminResetNotice"))
                 .andExpect(content().string(not(containsString("enlace emitido por el administrador"))));

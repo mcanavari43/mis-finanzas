@@ -14,6 +14,7 @@ import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SecretCipher;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
@@ -107,6 +108,13 @@ public class ServiceConfig {
         return new AiSettingsService(repository, cipher, clock);
     }
 
+    /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
+    @Bean
+    @Profile("!demo")
+    public AccountAuditRecorder accountAuditRecorder(AccountAuditRepository audit, Clock clock) {
+        return new AccountAuditRecorder(audit, clock);
+    }
+
     @Bean
     @Profile("!demo")
     public TokenCodec tokenCodec() {
@@ -138,8 +146,10 @@ public class ServiceConfig {
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock,
-                                                   CategoryNormalizer categoryNormalizer) {
-        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer);
+                                                   CategoryNormalizer categoryNormalizer,
+                                                   AccountAuditRecorder audit) {
+        return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer,
+                audit);
     }
 
     /**
@@ -167,16 +177,18 @@ public class ServiceConfig {
     @Bean
     @Profile("!demo")
     public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
-                                                     PasswordChangeService passwordChange) {
-        return new PasswordResetService(tokens, users, passwordChange);
+                                                     PasswordChangeService passwordChange,
+                                                     AccountAuditRecorder audit) {
+        return new PasswordResetService(tokens, users, passwordChange, audit);
     }
 
     /** The "Quiero usarla" requests. Not in the demo, which has no landing page and no admin panel. */
     @Bean
     @Profile("!demo")
     public ContactRequestService contactRequestService(ContactRequestRepository requests,
-                                                       AccountTokenRepository tokens, Clock clock) {
-        return new ContactRequestService(requests, tokens, clock);
+                                                       AccountTokenRepository tokens, AccountAuditRecorder audit,
+                                                       Clock clock) {
+        return new ContactRequestService(requests, tokens, audit, clock);
     }
 
     /**
@@ -188,12 +200,14 @@ public class ServiceConfig {
     @Bean
     @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
-                                                   AccountAuditRepository audit, SessionRevoker sessionRevoker,
-                                                   PlatformTransactionManager transactionManager, Clock clock,
+                                                   AccountAuditRepository audit, AccountAuditRecorder recorder,
+                                                   ContactRequestService contactRequests,
+                                                   SessionRevoker sessionRevoker,
+                                                   PlatformTransactionManager transactionManager,
                                                    Environment environment,
                                                    @Value("${app.public-base-url:}") String publicBaseUrl) {
         boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        return new AdminAccountService(users, tokens, audit, sessionRevoker, transactionManager, clock, publicBaseUrl,
-                prod);
+        return new AdminAccountService(users, tokens, audit, recorder, contactRequests, sessionRevoker,
+                transactionManager, publicBaseUrl, prod);
     }
 }

@@ -82,6 +82,19 @@ public class AccountTokenService {
         return new IssuedToken(saved.getId(), raw, expiresAt);
     }
 
+    /** An invitation by id in any state (pending, used, revoked or expired); empty for another purpose or none. */
+    public Optional<AccountToken> findInvitation(long id) {
+        return findInvitations(List.of(id)).stream().findFirst();
+    }
+
+    /** The invitations with these ids in any state, in one query; ids of other purposes or of nothing are skipped. */
+    public List<AccountToken> findInvitations(java.util.Collection<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return tokens.findByIdIn(ids).stream().filter(t -> t.getPurpose() == TokenPurpose.INVITATION).toList();
+    }
+
     /** Invitations that could still be redeemed, newest first. */
     public List<AccountToken> pendingInvitations() {
         return tokens.findPending(TokenPurpose.INVITATION, clock.instant());
@@ -106,6 +119,14 @@ public class AccountTokenService {
             return Optional.empty();
         }
         return tokens.findByTokenHash(TokenCodec.hash(rawToken)).map(AccountToken::getUserId);
+    }
+
+    /**
+     * The stored token behind a raw one, whatever its state (used, revoked or expired included), for reading its
+     * note or purpose. Empty when the raw value is implausible or unknown.
+     */
+    public Optional<AccountToken> find(String rawToken) {
+        return plausible(rawToken) ? tokens.findByTokenHash(TokenCodec.hash(rawToken)) : Optional.empty();
     }
 
     /** True when this call consumed the token; false when it is unknown, used, revoked, expired or of another purpose. */

@@ -39,6 +39,8 @@ class AdminIsolationArchTest {
             ROOT + ".repository.AccountTokenRepository",
             ROOT + ".repository.AccountAuditRepository",
             ROOT + ".service.AccountTokenService",
+            // The one writer of the audit trail; registration, reset and the contact form use it too.
+            ROOT + ".service.AccountAuditRecorder",
             ROOT + ".security.SessionRevoker",
             // The "Quiero usarla" requests: sent by visitors without an account, so nobody's financial data.
             ROOT + ".domain.ContactRequest",

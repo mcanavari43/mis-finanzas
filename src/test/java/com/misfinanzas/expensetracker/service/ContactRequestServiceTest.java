@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.AccountToken;
+import com.misfinanzas.expensetracker.domain.AuditAction;
 import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
@@ -39,6 +40,7 @@ class ContactRequestServiceTest {
 
     private ContactRequestRepository repository;
     private AccountTokenRepository tokens;
+    private AccountAuditRecorder recorder;
     private ContactRequestService service;
 
     @BeforeEach
@@ -46,7 +48,8 @@ class ContactRequestServiceTest {
         repository = mock(ContactRequestRepository.class);
         tokens = mock(AccountTokenRepository.class);
         when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        service = new ContactRequestService(repository, tokens, Clock.fixed(NOW, ZoneOffset.UTC));
+        recorder = mock(AccountAuditRecorder.class);
+        service = new ContactRequestService(repository, tokens, recorder, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static AccountToken invitation(long id, Instant expiresAt, Instant usedAt, Instant revokedAt) {
@@ -71,6 +74,36 @@ class ContactRequestServiceTest {
         ArgumentCaptor<ContactRequest> captor = ArgumentCaptor.forClass(ContactRequest.class);
         verify(repository).save(captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    void aSubmissionIsAuditedAsRequestReceivedWithNoActorAndAReferenceNotTheName() {
+        when(repository.save(any())).thenAnswer(invocation -> {
+            ContactRequest request = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(request, "id", 5L);
+            return request;
+        });
+        service.submit(new Submission("Lucía", "lucia@example.com", ContactChannel.EMAIL,
+                Set.of(ContactMethod.NONE), null, null, "Quiero probarla."), Locale.forLanguageTag("es"));
+
+        verify(recorder).record(null, null, AuditAction.REQUEST_RECEIVED, "request:5");
+    }
+
+    @Test
+    void aFailingAuditNeverLosesTheRequest() {
+        when(repository.save(any())).thenAnswer(invocation -> {
+            ContactRequest request = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(request, "id", 5L);
+            return request;
+        });
+        org.mockito.Mockito.doThrow(new IllegalStateException("audit down")).when(recorder)
+                .record(any(), any(), any(), any());
+
+        ContactRequest saved = service.submit(new Submission("Lucía", "lucia@example.com", ContactChannel.EMAIL,
+                Set.of(ContactMethod.NONE), null, null, "Quiero probarla."), Locale.forLanguageTag("es"));
+
+        assertThat(saved.getName()).isEqualTo("Lucía");
+        verify(repository).save(any());
     }
 
     @Test

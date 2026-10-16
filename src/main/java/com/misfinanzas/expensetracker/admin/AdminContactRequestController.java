@@ -127,7 +127,6 @@ public class AdminContactRequestController {
     private String page(boolean all, Model model) {
         model.addAttribute("rows", requests.list(all));
         model.addAttribute("all", all);
-        model.addAttribute("dateTime", AdminDates.FORMAT);
         model.addAttribute("section", "requests");
         return "admin/requests";
     }

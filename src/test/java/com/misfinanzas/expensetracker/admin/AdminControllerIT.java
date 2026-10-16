@@ -230,8 +230,10 @@ class AdminControllerIT {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).contains("boss@example.com", "ana@example.com", "Cuenta desactivada", "Enlace de restablecimiento generado",
-                "Invitación creada");
-        assertThat(body).doesNotContain(invitation).doesNotContain(reset).doesNotContain("for Ben");
+                "Invitaste a for Ben");
+        // The note the admin typed is shown (it is the point of the detail); the link and the token never are.
+        assertThat(body).contains("Invitaste a for Ben");
+        assertThat(body).doesNotContain(invitation).doesNotContain(reset);
         assertThat(jdbc.queryForList("SELECT action FROM account_audit ORDER BY id", String.class))
                 .containsExactly("INVITATION_ISSUED", "RESET_ISSUED", "USER_DISABLED");
     }
@@ -265,6 +267,279 @@ class AdminControllerIT {
     void aNormalUserGetsNotFoundOnTheActivitySearchToo() throws Exception {
         mockMvc.perform(get("/admin/activity").param("q", "ana").with(user(TestUsers.principal(ana))))
                 .andExpect(status().isNotFound());
+    }
+
+    private void audit(Long actor, Long target, String action, String detail) {
+        jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
+                + " VALUES (?, ?, ?, ?, NOW())", actor, target, action, detail);
+    }
+
+    private String activityPage(String language) throws Exception {
+        return mockMvc.perform(get("/admin/activity").cookie(new jakarta.servlet.http.Cookie("lang", language))
+                        .with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private long issueInvitation(String label) throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", label));
+        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
+    }
+
+    @Test
+    void theActivityPageSaysInSpanishWhatHappenedResolvingTheNamesFromTheLiveRows() throws Exception {
+        long inviteAna = issueInvitation("Ana");   // also audits INVITATION_ISSUED
+        long inviteBen = issueInvitation("Ben");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(boss, null, "INVITATION_REVOKED", "invitation:" + inviteBen);
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+        audit(ana, null, "RESET_USED", null);
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        for (String channel : new String[] {"WHATSAPP", "EMAIL", "SHARE", "COPY"}) {
+            audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":" + channel);
+        }
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Invitaste a Ana", "Invitaste a Ben", "Revocaste la invitación de Ben",
+                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con tu enlace",
+                "Llegó una solicitud de Lucía", "Compartiste la invitación de Ana por WhatsApp",
+                "Compartiste la invitación de Ana por correo",
+                "Compartiste la invitación de Ana con el menú de compartir",
+                "Compartiste la invitación de Ana copiando el enlace");
+        assertThat(body).doesNotContain("??").doesNotContain("null").doesNotContain("copiar o compartir");
+    }
+
+    @Test
+    void theActivityPageSaysInItalianWhatHappenedResolvingTheNamesFromTheLiveRows() throws Exception {
+        long inviteAna = issueInvitation("Ana");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":WHATSAPP");
+        audit(boss, null, "INVITATION_SHARED", "invitation:" + inviteAna + ":COPY");
+
+        String body = activityPage("it");
+
+        assertThat(body).contains("Hai invitato Ana", "Ana ha creato l&#39;account con il tuo invito",
+                "È arrivata una richiesta di Lucía", "Hai condiviso l&#39;invito di Ana su WhatsApp",
+                "Hai condiviso l&#39;invito di Ana copiando il link");
+        assertThat(body).doesNotContain("??").doesNotContain("null");
+    }
+
+    @Test
+    void deletingARequestTurnsItsActivityRowIntoADeletedOneWithoutTheName() throws Exception {
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        assertThat(activityPage("es")).contains("Llegó una solicitud de Lucía");
+
+        mockMvc.perform(post("/admin/requests/delete").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(request)));
+
+        String es = activityPage("es");
+        assertThat(es).contains("Llegó una solicitud eliminada").doesNotContain("Lucía");
+        assertThat(activityPage("it")).contains("È arrivata una richiesta eliminata").doesNotContain("Lucía");
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class))
+                .containsExactly("request:" + request);
+    }
+
+    @Test
+    void aDeletedInvitationReadsAsDeletedAndOneWithoutANoteAsWithoutANote() throws Exception {
+        long gone = issueInvitation("Ben");
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()));
+        jdbc.update("DELETE FROM account_token WHERE id = ?", gone);
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Creaste una invitación eliminada").contains("Creaste una invitación sin nota")
+                .doesNotContain("Ben");
+    }
+
+    @Test
+    void anEntryWithoutAActorShowsNoActorAndAPersonsOwnEventIsNotLabelledAdmin() throws Exception {
+        long inviteAna = issueInvitation("Ana");
+        long request = contactRequest("Lucía", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+        audit(ana, null, "INVITATION_USED", "invitation:" + inviteAna);
+
+        String body = activityPage("es");
+
+        String received = body.substring(body.indexOf("Llegó una solicitud de Lucía"));
+        received = received.substring(0, received.indexOf("</li>"));
+        assertThat(received).doesNotContain("Administrador").doesNotContain("Persona");
+        String used = body.substring(body.indexOf("Ana se registró con tu invitación"));
+        used = used.substring(0, used.indexOf("</li>"));
+        assertThat(used).contains("Persona").contains("ana@example.com").doesNotContain("Administrador");
+    }
+
+    @Test
+    void anOldEntryWithoutAReferenceKeepsItsPlainTitleAndShowsNoFreeText() throws Exception {
+        audit(boss, null, "INVITATION_ISSUED", null);
+        audit(ana, null, "INVITATION_USED", null);
+        audit(boss, null, "INVITATION_SHARED", null);
+        audit(null, null, "REQUEST_RECEIVED", "Lucía");
+
+        String body = activityPage("es");
+
+        assertThat(body).contains("Invitación creada", "Registro con una invitación", "Invitación compartida",
+                "Solicitud recibida");
+        assertThat(body).doesNotContain("Invitaste a").doesNotContain("Lucía").doesNotContain("null");
+    }
+
+    @Test
+    void theNamesShownInTheActivityAreEscaped() throws Exception {
+        long request = contactRequest("<script>alert(1)</script>", Instant.parse("2026-10-12T09:00:00Z"));
+        audit(null, null, "REQUEST_RECEIVED", "request:" + request);
+
+        String body = activityPage("es");
+
+        assertThat(body).doesNotContain("<script>alert(1)").contains("&lt;script&gt;alert(1)&lt;/script&gt;");
+    }
+
+    // ---- the share channel report ---------------------------------------------------------
+
+    private String shareDetails() {
+        return String.join("|", jdbc.queryForList(
+                "SELECT actor_user_id || ':' || detail FROM account_audit WHERE action = 'INVITATION_SHARED'",
+                String.class));
+    }
+
+    @Test
+    void anAdminsShareClickIsRecordedAsAReferenceWithTheChannelAndAnswers204() throws Exception {
+        long id = issueInvitation("Ana");
+
+        for (String channel : new String[] {"WHATSAPP", "SHARE", "COPY", "EMAIL"}) {
+            mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                            .param("ch", channel))
+                    .andExpect(status().isNoContent());
+        }
+
+        assertThat(shareDetails()).isEqualTo(String.join("|", boss + ":invitation:" + id + ":WHATSAPP",
+                boss + ":invitation:" + id + ":SHARE", boss + ":invitation:" + id + ":COPY",
+                boss + ":invitation:" + id + ":EMAIL"));
+        assertThat(jdbc.queryForList("SELECT detail FROM account_audit", String.class)).noneMatch(d -> d.contains("Ana"));
+        assertThat(jdbc.queryForList("SELECT target_user_id FROM account_audit WHERE action = 'INVITATION_SHARED'",
+                Long.class)).containsOnlyNulls();
+    }
+
+    @Test
+    void theShareReportNeedsACsrfToken() throws Exception {
+        long id = issueInvitation("Ana");
+
+        mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal))
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isForbidden());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void anonymousVisitorsAndNormalUsersGetNotFoundOnTheShareReportAndNothingIsRecorded() throws Exception {
+        long id = issueInvitation("Ana");
+        String path = "/admin/invitations/" + id + "/shared";
+
+        mockMvc.perform(post(path).param("ch", "EMAIL")).andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(csrf()).param("ch", "EMAIL")).andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).with(csrf()).param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(path).with(user(adminPrincipal))).andExpect(status().isMethodNotAllowed());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void anUnknownOrMissingChannelIsABadRequestAndAnUnknownInvitationIsNotFound() throws Exception {
+        long id = issueInvitation("Ana");
+        String path = "/admin/invitations/" + id + "/shared";
+
+        for (String channel : new String[] {"SMS", "whatsapp", "COPY_SHARE", ""}) {
+            mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf()).param("ch", channel))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf())).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/admin/invitations/987654/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void aResetLinkIsNotAnInvitationToShare() throws Exception {
+        mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana)));
+        long resetId = jdbc.queryForObject("SELECT id FROM account_token WHERE purpose = 'PASSWORD_RESET'",
+                Long.class);
+
+        mockMvc.perform(post("/admin/invitations/" + resetId + "/shared").with(user(adminPrincipal)).with(csrf())
+                        .param("ch", "EMAIL"))
+                .andExpect(status().isNotFound());
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void anInvitationThatIsUsedRevokedOrExpiredCannotBeSharedAnymore() throws Exception {
+        long used = issueInvitation("Used");
+        long revoked = issueInvitation("Revoked");
+        long expired = issueInvitation("Expired");
+        jdbc.update("UPDATE account_token SET used_at = NOW() WHERE id = ?", used);
+        jdbc.update("UPDATE account_token SET revoked_at = NOW() WHERE id = ?", revoked);
+        jdbc.update("UPDATE account_token SET expires_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(60)), expired);
+
+        for (long id : new long[] {used, revoked, expired}) {
+            mockMvc.perform(post("/admin/invitations/" + id + "/shared").with(user(adminPrincipal)).with(csrf())
+                            .param("ch", "WHATSAPP"))
+                    .andExpect(status().isConflict());
+        }
+
+        assertThat(shareDetails()).isEmpty();
+    }
+
+    @Test
+    void theIssuedInvitationCardCarriesTheShareDataAndNeverTheTokenInAnAttribute() throws Exception {
+        String body = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .param("label", "Ana"))
+                .andReturn().getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'Ana'", Long.class);
+
+        assertThat(body).contains("data-share-url=\"/admin/invitations/" + id + "/shared\"")
+                .containsPattern("data-csrf=\"[^\"]+\"")
+                .contains("data-share-channel=\"WHATSAPP\"").contains("data-share-channel=\"SHARE\"")
+                .contains("data-share-channel=\"COPY\"")
+                .doesNotContainPattern("\\son[a-z]+=\"").doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
+        // The link is in the textarea and in the share text by design; no data attribute of the page holds it.
+        assertThat(java.util.regex.Pattern.compile("data-[a-z-]+=\"[^\"]*\"").matcher(body).results()
+                .map(java.util.regex.MatchResult::group)).noneMatch(attribute -> attribute.contains(raw)
+                && !attribute.startsWith("data-share-text="));
+        assertThat(body).doesNotContain("/shared?").doesNotContain("shared/" + raw);
+    }
+
+    @Test
+    void theIssuedResetCardHasNoShareReportAttributes() throws Exception {
+        String body = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(rawTokenIn(body, "reset")).isNotBlank();
+        assertThat(body).contains("class=\"issued-actions\"").doesNotContain("data-share-url")
+                .doesNotContain("data-share-channel").doesNotContain("data-csrf").doesNotContain("/shared");
+    }
+
+    @Test
+    void theContactRequestInviteCardOffersTheSameShareReport() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        jdbc.update("UPDATE contact_request SET contact = 'ana@example.org', contact_channel = 'EMAIL' WHERE id = ?",
+                request);
+
+        String body = mockMvc.perform(post("/admin/requests/invite").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)))
+                .andReturn().getResponse().getContentAsString();
+
+        long invitation = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'Ana'", Long.class);
+        assertThat(body).contains("data-share-url=\"/admin/invitations/" + invitation + "/shared\"")
+                .contains("data-share-channel=\"EMAIL\"").contains("data-share-channel=\"COPY\"");
     }
 
     @Test
@@ -327,7 +602,7 @@ class AdminControllerIT {
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(body).contains("boss@example.com", "ana@example.com", "2026-10-01 08:00", "2026-10-09 12:34");
+        assertThat(body).contains("boss@example.com", "ana@example.com", "datetime=\"2026-10-01T08:00:00Z\"", "datetime=\"2026-10-09T12:34:00Z\"");
         assertThat(body).doesNotContain("secret-hash-marker", "987654", "Ana-private-concept", "Supermercado");
     }
 
@@ -749,7 +1024,7 @@ class AdminControllerIT {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(body).contains("ana@example.org", "Otra app", "Fintonic", "Too many ads.\nAnd slow.",
-                "Wish of Ana", "2026-10-12 09:00 UTC", "2026-10-13 18:30 UTC", "Sin responder", "Respondida",
+                "Wish of Ana", "datetime=\"2026-10-12T09:00:00Z\"", "datetime=\"2026-10-13T18:30:00Z\"", "Sin responder", "Respondida",
                 "Marcar como respondida", "Marcar como sin responder", "IT");
         assertThat(body.indexOf("Wish of Ben")).isLessThan(body.indexOf("Wish of Ana"));
         assertThat(body).containsPattern("<span class=\"pill admin-count\">1</span>");

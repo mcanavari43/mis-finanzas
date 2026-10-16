@@ -122,8 +122,12 @@ class IdorIT {
                     "/customize/budgets", "/customize/budgets", "currency", "EUR", "limits[{own}]", "5.00",
                     "limits[{cat}]", "5.00"));
 
-    /** Routes with a path variable that is not a resource id (a language code), so nothing to attack by id. */
-    static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}");
+    /**
+     * Routes with a path variable that is not a tenant resource id, so nothing to attack by id: a language code,
+     * and an invitation id on an admin-only route (invitations belong to no user; {@code AdminControllerIT} proves
+     * that everyone but an admin gets 404 there).
+     */
+    static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}", "/admin/invitations/{id}/shared");
 
     static Stream<Probe> idRouteProbes() {
         return PROBES.stream();
