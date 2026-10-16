@@ -1170,6 +1170,27 @@ input[type="month"]:focus {
     fill: var(--expense);
 }
 
+/* The 404 page's empty wallet (line art; geometry and stroke width are SVG attributes). */
+.error-wallet {
+    width: 72px;
+    height: 72px;
+    fill: none;
+    stroke: var(--accent);
+}
+
+.error-wallet-clasp {
+    fill: var(--accent-soft);
+}
+
+.error-wallet-dot {
+    fill: var(--accent);
+    stroke: none;
+}
+
+.error-wallet-dust {
+    stroke: var(--text-muted);
+}
+
 /* ---------- Wide screens ---------- */
 @media (min-width: 600px) {
     .summary {

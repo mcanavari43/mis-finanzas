@@ -27,7 +27,11 @@
 <body>
 <!-- App chrome: top bar plus primary navigation. "active" is one of
      dashboard | ledger | upload | expense | income | insights | customize | none. -->
-<th:block th:fragment="appChrome(active)">
+<!-- Every page with this chrome is signed-in only, except the error page, which an anonymous visitor reaches on a
+     public path (/landing/nope, a hidden admin page): they get the logo pointing home and the language switch, no
+     tab bar of pages they cannot open. The demo signs every visitor in, also on its error pages. -->
+<th:block th:fragment="appChrome(active)"
+          th:with="signedIn=${demoMode == true or #authorization.expression('isAuthenticated()')}">
     <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
     <div class="demo-banner" role="note" th:if="${demoMode}">
         <span th:text="#{demo.banner}">Demo with fictitious data. Everything resets every night.</span>
@@ -35,7 +39,7 @@
            th:text="#{demo.repoLink}">Source code</a>
     </div>
     <header class="topbar">
-        <a class="brand" th:href="@{/dashboard}">
+        <a class="brand" th:href="${signedIn} ? @{/dashboard} : @{/}">
             <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
             <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
         </a>
@@ -62,7 +66,7 @@
             </form>
         </div>
     </header>
-    <nav class="tabbar" th:aria-label="#{nav.main}">
+    <nav class="tabbar" th:if="${signedIn}" th:aria-label="#{nav.main}">
         <a class="tab" th:href="@{/dashboard}" th:classappend="${active == 'dashboard'} ? 'is-active'"
            th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>
