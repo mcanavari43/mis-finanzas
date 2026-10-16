@@ -1890,17 +1890,12 @@ input[type="month"]:focus {
 }
 
 /* The channel choice: radio, label, radio, label, then both inputs. Siblings, so :checked reveals one. */
-.contact-channel {
+/* Safari does not lay out flex on a <fieldset> reliably, so the two options get their own row. */
+.contact-channel-options {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     column-gap: var(--space-2);
-}
-
-.contact-channel > legend,
-.contact-channel > p,
-.contact-channel-error {
-    flex: 0 0 100%;
 }
 
 .contact-channel-radio {
@@ -1920,11 +1915,10 @@ input[type="month"]:focus {
 
 .contact-channel-input {
     display: none;
-    flex: 0 0 100%;
 }
 
-#contactChannelWhatsapp:checked ~ .contact-channel-whatsapp,
-#contactChannelEmail:checked ~ .contact-channel-email {
+.contact-channel:has(#contactChannelWhatsapp:checked) .contact-channel-whatsapp,
+.contact-channel:has(#contactChannelEmail:checked) .contact-channel-email {
     display: grid;
 }
 

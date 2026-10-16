@@ -45,11 +45,12 @@
                 <span class="fieldError" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">Error</span>
             </div>
 
-            <!-- One channel, one input: the radios and the inputs are siblings, so CSS alone (:checked and ~)
-                 shows the input of the chosen channel. No script is needed. -->
+            <!-- One channel, one input: the two options sit on one row, and CSS alone (:has(:checked)) shows the
+                 input of the chosen channel. No script is needed. -->
             <fieldset class="field contact-channel" th:classappend="${#fields.hasErrors('contactChannel')} ? 'has-error'">
                 <legend class="field-label" th:text="#{contact.channel}">How should I write to you?</legend>
                 <p class="muted" id="contactChannelHint" th:text="#{contact.channel.hint}">I will write only through it.</p>
+                <div class="contact-channel-options">
                 <input id="contactChannelWhatsapp" class="contact-channel-radio" type="radio" name="contactChannel"
                        value="WHATSAPP" th:checked="${form.contactChannel == 'WHATSAPP'}"
                        aria-describedby="contactChannelHint" required/>
@@ -60,6 +61,7 @@
                        aria-describedby="contactChannelHint" required/>
                 <label class="contact-channel-label" for="contactChannelEmail"
                        th:text="#{contact.channel.EMAIL}">Email</label>
+                </div>
                 <span class="fieldError contact-channel-error" th:if="${#fields.hasErrors('contactChannel')}"
                       th:errors="*{contactChannel}">Error</span>
 
