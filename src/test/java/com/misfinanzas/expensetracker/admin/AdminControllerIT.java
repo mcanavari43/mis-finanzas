@@ -104,6 +104,7 @@ class AdminControllerIT {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM contact_request");
         jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM transactions");
@@ -122,6 +123,17 @@ class AdminControllerIT {
         return jdbc.queryForObject("SELECT enabled FROM users WHERE id = ?", Boolean.class, id);
     }
 
+    private long contactRequest(String name, Instant createdAt) {
+        jdbc.update("INSERT INTO contact_request (name, contact, current_method, other_app, other_apps_feedback, wish,"
+                + " locale, created_at) VALUES (?, ?, 'OTHER_APP', 'Fintonic', 'Too many ads.\nAnd slow.', ?, 'it', ?)",
+                name, name.toLowerCase() + "@example.org", "Wish of " + name, java.sql.Timestamp.from(createdAt));
+        return jdbc.queryForObject("SELECT id FROM contact_request WHERE name = ?", Long.class, name);
+    }
+
+    private int contactRequestCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM contact_request", Integer.class);
+    }
+
     private int tokenCount() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class);
     }
@@ -136,7 +148,7 @@ class AdminControllerIT {
     // ---- who may open the panel -----------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity", "/admin/requests"})
     void anonymousVisitorsGetNotFoundNotALoginRedirect(String path) throws Exception {
         mockMvc.perform(get(path))
                 .andExpect(status().isNotFound())
@@ -145,7 +157,8 @@ class AdminControllerIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
-            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
+            "/admin/requests/handled", "/admin/requests/delete"})
     void anonymousPostsGetNotFoundWithOrWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).param("id", "1")).andExpect(status().isNotFound());
         mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
@@ -154,7 +167,7 @@ class AdminControllerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity"})
+    @ValueSource(strings = {"/admin", "/admin/users", "/admin/invitations", "/admin/activity", "/admin/requests"})
     void aSignedInNormalUserGetsNotFound(String path) throws Exception {
         mockMvc.perform(get(path).with(user(TestUsers.principal(ana))))
                 .andExpect(status().isNotFound());
@@ -162,7 +175,8 @@ class AdminControllerIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
-            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
+            "/admin/requests/handled", "/admin/requests/delete"})
     void aSignedInNormalUserCannotPostAnythingEvenWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).param("id", String.valueOf(boss)))
                 .andExpect(status().isNotFound());
@@ -174,7 +188,8 @@ class AdminControllerIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
-            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate"})
+            "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
+            "/admin/requests/handled", "/admin/requests/delete"})
     void everyAdminPostWithoutACsrfTokenIsForbidden(String path) throws Exception {
         mockMvc.perform(post(path).with(user(adminPrincipal)).param("id", String.valueOf(ana)))
                 .andExpect(status().isForbidden());
@@ -709,7 +724,8 @@ class AdminControllerIT {
         mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).session(session).cookie(lang)
                 .param("label", "x"));
 
-        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
+        contactRequest("Ben", Instant.parse("2026-10-12T09:00:00Z"));
+        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity", "/admin/requests"}) {
             String body = mockMvc.perform(get(page).session(session).cookie(lang).with(user(adminPrincipal)))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(body).as("%s in %s has no missing message keys", page, language).doesNotContain("??");
@@ -717,5 +733,96 @@ class AdminControllerIT {
         String issued = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
                 .session(session).cookie(lang).param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString();
         assertThat(issued).doesNotContain("??");
+    }
+
+    // ---- contact requests -------------------------------------------------------------------
+
+    @Test
+    void theRequestsPageListsEveryAnswerNewestFirstAndTheTabCountsTheOpenOnes() throws Exception {
+        contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        long ben = contactRequest("Ben", Instant.parse("2026-10-13T18:30:00Z"));
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+
+        String body = mockMvc.perform(get("/admin/requests").with(user(adminPrincipal)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(body).contains("ana@example.org", "Otra app", "Fintonic", "Too many ads.\nAnd slow.",
+                "Wish of Ana", "2026-10-12 09:00 UTC", "2026-10-13 18:30 UTC", "Sin responder", "Respondida",
+                "Marcar como respondida", "Marcar como sin responder", "IT");
+        assertThat(body.indexOf("Wish of Ben")).isLessThan(body.indexOf("Wish of Ana"));
+        assertThat(body).containsPattern("<span class=\"pill admin-count\">1</span>");
+        assertThat(body).containsPattern("<form action=\"/admin/requests/delete\" method=\"post\"\\s+"
+                + "data-confirm=\"¿Borrar esta solicitud\\? No se puede deshacer.\"><input type=\"hidden\" name=\"_csrf\"");
+    }
+
+    @Test
+    void theOtherAdminPagesShowTheOpenCountToo() throws Exception {
+        contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+
+        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
+            assertThat(mockMvc.perform(get(page).with(user(adminPrincipal))).andReturn().getResponse()
+                    .getContentAsString()).as(page).containsPattern("<span class=\"pill admin-count\">1</span>");
+        }
+    }
+
+    @Test
+    void withNoOpenRequestsTheTabShowsNoCount() throws Exception {
+        assertThat(mockMvc.perform(get("/admin/requests").with(user(adminPrincipal))).andReturn().getResponse()
+                .getContentAsString()).contains("Todavía no hay solicitudes.").doesNotContain("admin-count");
+    }
+
+    @Test
+    void markingARequestAnsweredTogglesItAndRedirectsWithANotice() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+
+        mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)))
+                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(flash().attribute("notice", "admin.requests.handledNotice"));
+        assertThat(jdbc.queryForObject("SELECT handled_at IS NOT NULL FROM contact_request", Boolean.class)).isTrue();
+
+        mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)))
+                .andExpect(flash().attribute("notice", "admin.requests.openNotice"));
+        assertThat(jdbc.queryForObject("SELECT handled_at IS NULL FROM contact_request", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void deletingARequestRemovesItForGood() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        contactRequest("Ben", Instant.parse("2026-10-13T09:00:00Z"));
+
+        mockMvc.perform(post("/admin/requests/delete").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)))
+                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(flash().attribute("notice", "admin.requests.deletedNotice"));
+
+        assertThat(jdbc.queryForList("SELECT name FROM contact_request", String.class)).containsExactly("Ben");
+    }
+
+    @Test
+    void anUnknownRequestGetsTheNotFoundFlash() throws Exception {
+        for (String path : new String[] {"/admin/requests/handled", "/admin/requests/delete"}) {
+            mockMvc.perform(post(path).with(user(adminPrincipal)).with(csrf()).param("id", "999999"))
+                    .andExpect(redirectedUrl("/admin/requests"))
+                    .andExpect(flash().attribute("error", "admin.requests.notFound"));
+        }
+    }
+
+    @Test
+    void nobodyButTheAdminCanTouchARequest() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        for (String path : new String[] {"/admin/requests/handled", "/admin/requests/delete"}) {
+            mockMvc.perform(post(path).with(csrf()).param("id", String.valueOf(request)))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).with(csrf())
+                    .param("id", String.valueOf(request))).andExpect(status().isNotFound());
+            mockMvc.perform(post(path).with(user(adminPrincipal)).param("id", String.valueOf(request)))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(contactRequestCount()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT handled_at IS NULL FROM contact_request", Boolean.class)).isTrue();
     }
 }

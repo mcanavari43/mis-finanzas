@@ -39,7 +39,11 @@ class AdminIsolationArchTest {
             ROOT + ".repository.AccountTokenRepository",
             ROOT + ".repository.AccountAuditRepository",
             ROOT + ".service.AccountTokenService",
-            ROOT + ".security.SessionRevoker");
+            ROOT + ".security.SessionRevoker",
+            // The "Quiero usarla" requests: sent by visitors without an account, so nobody's financial data.
+            ROOT + ".domain.ContactRequest",
+            ROOT + ".domain.ContactMethod",
+            ROOT + ".service.ContactRequestService");
 
     private static final Set<String> GUARDED_PACKAGES = Set.of(
             ROOT + ".domain", ROOT + ".repository", ROOT + ".service", ROOT + ".extraction", ROOT + ".demo");
@@ -78,7 +82,8 @@ class AdminIsolationArchTest {
     void theAdminPackageExistsSoTheRuleIsNotVacuous() {
         assertThat(classes.stream().filter(c -> c.getPackageName().equals(ROOT + ".admin")))
                 .extracting(JavaClass::getSimpleName)
-                .contains("AdminAccountService", "AdminUserController", "AdminInvitationController");
+                .contains("AdminAccountService", "AdminUserController", "AdminInvitationController",
+                        "AdminContactRequestController");
     }
 
     @Test

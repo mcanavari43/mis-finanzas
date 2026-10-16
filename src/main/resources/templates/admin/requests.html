@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{admin.title}">Administration</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
+<main id="main" class="page">
+    <h1 class="page-title" th:text="#{admin.title}">Administration</h1>
+    <th:block th:replace="~{admin/fragments :: tabs(${section})}"></th:block>
+    <th:block th:replace="~{admin/fragments :: messages}"></th:block>
+
+    <p class="muted" th:text="#{admin.requests.intro}">Requests sent from the contact form, newest first.</p>
+
+    <p class="muted" th:if="${requests.isEmpty()}" th:text="#{admin.requests.none}">No requests yet.</p>
+    <ul class="admin-list" th:unless="${requests.isEmpty()}">
+        <li class="card admin-item" th:each="r : ${requests}">
+            <div class="admin-main">
+                <strong class="admin-email" th:text="${r.name}">Ana</strong>
+                <span class="pill" th:text="${r.handled} ? #{admin.requests.handled} : #{admin.requests.open}">Open</span>
+            </div>
+            <p class="muted admin-meta">
+                <span th:text="#{admin.requests.received}">Received</span>:
+                <span th:text="${dateTime.format(r.createdAt)}">2026-10-14 10:00 UTC</span>
+                &middot;
+                <span th:text="#{admin.requests.language}">Language</span>:
+                <span th:text="#{'locale.' + ${r.locale}}">ES</span>
+            </p>
+            <dl class="admin-request">
+                <dt th:text="#{admin.requests.contact}">Contact</dt>
+                <dd th:text="${r.contact}">ana@example.com</dd>
+                <dt th:text="#{admin.requests.method}">Tracks spending with</dt>
+                <dd>
+                    <span th:text="#{'contact.method.' + ${r.currentMethod.name()}}">Other app</span><th:block
+                        th:if="${r.otherApp != null}">: <span th:text="${r.otherApp}">Fintonic</span></th:block>
+                </dd>
+                <th:block th:if="${r.otherAppsFeedback != null}">
+                    <dt th:text="#{admin.requests.feedback}">What other apps got wrong</dt>
+                    <dd th:text="${r.otherAppsFeedback}">Too many ads.</dd>
+                </th:block>
+                <dt th:text="#{admin.requests.wish}">What the app should do</dt>
+                <dd th:text="${r.wish}">Scan receipts.</dd>
+            </dl>
+            <div class="admin-actions">
+                <form th:action="@{/admin/requests/handled}" method="post">
+                    <input type="hidden" name="id" th:value="${r.id}"/>
+                    <button class="button button-secondary button-small" type="submit"
+                            th:text="${r.handled} ? #{admin.requests.markOpen} : #{admin.requests.markHandled}">
+                        Mark as answered</button>
+                </form>
+                <form th:action="@{/admin/requests/delete}" method="post"
+                      th:attr="data-confirm=#{admin.requests.deleteConfirm}">
+                    <input type="hidden" name="id" th:value="${r.id}"/>
+                    <button class="button button-danger-ghost button-small" type="submit"
+                            th:text="#{admin.requests.delete}">Delete</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+</main>
+</body>
+</html>
