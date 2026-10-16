@@ -67,7 +67,13 @@ public class AdminContactRequestController {
         }
         ContactRequest request = row.get().request();
         IssuedLink issued = accounts.issueInvitation(adminId, request.getName());
-        requests.linkInvitation(id, issued.id());
+        if (!requests.linkInvitation(id, request.getInvitationId(), issued.id())) {
+            // Deleted, or invited from another tab, while this invitation was being created: take it back.
+            accounts.revokeInvitation(adminId, issued.id());
+            redirect.addFlashAttribute("error", requests.find(id).isPresent()
+                    ? "admin.requests.invite.notNeeded" : "admin.requests.notFound");
+            return REQUESTS;
+        }
 
         Locale language = Locale.forLanguageTag(request.getLocale());
         String text = messages.getMessage("admin.issued.share.invitation", new Object[] {issued.url()}, language);
@@ -76,8 +82,12 @@ public class AdminContactRequestController {
         model.addAttribute("issuedFor", id);
         model.addAttribute("issuedShareText", text);
         model.addAttribute("issuedWhatsApp", InvitationShareLinks.whatsApp(request.getContact(), text));
+        // Who the links go to, shown next to them so the admin sees the recipient before sending.
+        model.addAttribute("issuedWhatsAppTo", InvitationShareLinks.phoneDigits(request.getContact())
+                .map(digits -> "+" + digits).orElse(null));
         model.addAttribute("issuedMailto", InvitationShareLinks.mailto(request.getContact(), subject, text)
                 .orElse(null));
+        model.addAttribute("issuedMailtoTo", InvitationShareLinks.email(request.getContact()).orElse(null));
         model.addAttribute("notice", "admin.requests.invite.issuedNotice");
         return page(false, model);
     }

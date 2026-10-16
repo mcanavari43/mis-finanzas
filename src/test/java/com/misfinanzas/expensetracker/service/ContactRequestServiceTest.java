@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -216,13 +217,26 @@ class ContactRequestServiceTest {
     }
 
     @Test
-    void linkingAnInvitationReplacesTheEarlierOne() {
-        ContactRequest request = request("Ana", 3L);
-        when(repository.findById(5L)).thenReturn(Optional.of(request));
+    void aFirstInvitationIsLinkedOnlyToARequestWithoutOne() {
+        when(repository.linkFirstInvitation(5, 9)).thenReturn(1);
 
-        service.linkInvitation(5, 9);
+        assertThat(service.linkInvitation(5, null, 9)).isTrue();
+        verify(repository, never()).replaceInvitation(anyLong(), anyLong(), anyLong());
+    }
 
-        assertThat(request.getInvitationId()).isEqualTo(9L);
-        verify(repository).save(request);
+    @Test
+    void aNewInvitationReplacesOnlyTheOneTheAdminSaw() {
+        when(repository.replaceInvitation(5, 3, 9)).thenReturn(1);
+
+        assertThat(service.linkInvitation(5, 3L, 9)).isTrue();
+    }
+
+    @Test
+    void linkingFailsWhenTheRequestIsGoneOrWasLinkedMeanwhile() {
+        when(repository.linkFirstInvitation(anyLong(), anyLong())).thenReturn(0);
+        when(repository.replaceInvitation(anyLong(), anyLong(), anyLong())).thenReturn(0);
+
+        assertThat(service.linkInvitation(5, null, 9)).isFalse();
+        assertThat(service.linkInvitation(5, 3L, 9)).isFalse();
     }
 }

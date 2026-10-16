@@ -49,8 +49,12 @@
                 th:text="#{admin.issued.copy}">Copy link</button>
         <a class="button button-secondary" th:href="${issuedWhatsApp != null} ? ${issuedWhatsApp} : @{https://wa.me/(text=${shareText})}"
            target="_blank" rel="noopener noreferrer" th:text="#{admin.issued.whatsapp}">Send via WhatsApp</a>
+        <span class="muted issued-recipient" th:if="${issuedWhatsAppTo != null}"><span
+                th:text="#{admin.issued.to}">to</span> <span th:text="${issuedWhatsAppTo}">+393331234567</span></span>
         <a class="button button-secondary" th:if="${issuedMailto != null}" th:href="${issuedMailto}"
            th:text="#{admin.issued.email}">Send by email</a>
+        <span class="muted issued-recipient" th:if="${issuedMailtoTo != null}"><span
+                th:text="#{admin.issued.to}">to</span> <span th:text="${issuedMailtoTo}">ana@example.com</span></span>
         <button class="button button-secondary" type="button" hidden th:attr="data-share-text=${shareText}"
                 th:text="#{admin.issued.share}">Share...</button>
         <span class="muted" role="status" aria-live="polite" data-copy-status></span>

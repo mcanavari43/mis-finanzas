@@ -133,11 +133,16 @@ public class ContactRequestService {
         return requests.countOpen();
     }
 
-    /** Records that the invitation {@code invitationId} was sent in reply to the request. */
-    public void linkInvitation(long requestId, long invitationId) {
-        ContactRequest request = requests.findById(requestId).orElseThrow();
-        request.linkInvitation(invitationId);
-        requests.save(request);
+    /**
+     * Records that the invitation {@code invitationId} was sent in reply to the request, in one conditional
+     * UPDATE: only if the request still exists and still points to {@code previousInvitationId} (null for a
+     * first invitation). False when it was deleted or another invitation was linked meanwhile; the caller then
+     * revokes the new invitation so no unclaimed link is left behind.
+     */
+    public boolean linkInvitation(long requestId, Long previousInvitationId, long invitationId) {
+        int changed = previousInvitationId == null ? requests.linkFirstInvitation(requestId, invitationId)
+                : requests.replaceInvitation(requestId, previousInvitationId, invitationId);
+        return changed == 1;
     }
 
     /**

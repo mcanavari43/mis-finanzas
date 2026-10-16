@@ -8,9 +8,11 @@ import com.misfinanzas.expensetracker.support.TestUsers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -19,6 +21,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,6 +58,10 @@ class AdminContactInvitationIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    /** The real service; a test can make something happen while it is creating the invitation. */
+    @SpyBean
+    private AdminAccountService accounts;
+
     private long boss;
     private AppUserPrincipal admin;
 
@@ -66,6 +75,7 @@ class AdminContactInvitationIT {
 
     @AfterEach
     void cleanUp() {
+        Mockito.reset(accounts);
         jdbc.update("DELETE FROM contact_request");
         jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
@@ -125,7 +135,8 @@ class AdminContactInvitationIT {
                 .contains("Invitación enviada · vence en 47 h")
                 .contains("href=\"https://wa.me/393331234567?text=%C2%A1Hola%21%20Te%20invito%20a%20Mis%20Finanzas")
                 .contains("register%3Ftoken%3D" + token)
-                .doesNotContain("mailto:");
+                .doesNotContain("mailto:")
+                .containsPattern("<span[^>]*>para</span> <span>\\+393331234567</span>");
         // Shown once: the list afterwards has the countdown but no link.
         assertThat(requestsPage()).doesNotContain(token).contains("Invitación enviada · vence en 47 h")
                 .doesNotContain("Reenviar invitación");
@@ -146,7 +157,9 @@ class AdminContactInvitationIT {
                         + "Ciao%21%20Ti%20invito%20su%20Mis%20Finanzas")
                 .contains("register%3Ftoken%3D" + token)
                 .contains("href=\"https://wa.me/?text=Ciao%21")
-                .contains("Enviar por correo");
+                .contains("Enviar por correo")
+                .containsPattern("<span[^>]*>para</span> <span>luca@example.it</span>")
+                .doesNotContainPattern("<span[^>]*>para</span> <span>\\+");
     }
 
     @Test
@@ -161,6 +174,46 @@ class AdminContactInvitationIT {
 
         assertThat(invitationOf(ana)).isEqualTo(first);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void aRequestDeletedWhileTheInvitationIsCreatedGetsNotFoundAndLeavesNoUsableLink() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        doAnswer(invocation -> {
+            jdbc.update("DELETE FROM contact_request WHERE id = ?", ana); // deleted from another tab meanwhile
+            return invocation.callRealMethod();
+        }).when(accounts).issueInvitation(anyLong(), anyString());
+
+        mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(flash().attribute("error", "admin.requests.notFound"));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token WHERE revoked_at IS NULL", Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void aDoubleSubmitKeepsTheFirstInvitationAndRevokesTheSecond() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        // The second click arrives while the first one is still creating its invitation: the first one wins.
+        doAnswer(invocation -> {
+            Object winner = invocation.callRealMethod();
+            jdbc.update("UPDATE contact_request SET invitation_id = ? WHERE id = ?",
+                    ((AdminAccountService.IssuedLink) winner).id(), ana);
+            return invocation.callRealMethod();
+        }).when(accounts).issueInvitation(anyLong(), anyString());
+
+        mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(flash().attribute("error", "admin.requests.invite.notNeeded"));
+
+        Long linked = invitationOf(ana);
+        assertThat(jdbc.queryForObject("SELECT revoked_at IS NULL FROM account_token WHERE id = ?", Boolean.class,
+                linked)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token WHERE revoked_at IS NOT NULL",
+                Integer.class)).isEqualTo(1);
     }
 
     @Test

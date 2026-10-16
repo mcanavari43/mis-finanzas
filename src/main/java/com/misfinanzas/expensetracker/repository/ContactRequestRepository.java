@@ -2,8 +2,11 @@ package com.misfinanzas.expensetracker.repository;
 
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +41,21 @@ public interface ContactRequestRepository extends Repository<ContactRequest, Lon
               AND NOT EXISTS (SELECT t FROM AccountToken t WHERE t.id = r.invitationId AND t.usedAt IS NOT NULL)
             """)
     long countOpen();
+
+    /** Links an invitation to a request that has none yet; 0 when the request is gone or already has one. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ContactRequest r SET r.invitationId = :invitation WHERE r.id = :id AND r.invitationId IS NULL")
+    int linkFirstInvitation(@Param("id") long id, @Param("invitation") long invitation);
+
+    /**
+     * Replaces the invitation of a request, only if it still points to {@code previous} (the expired or revoked
+     * one the admin saw); 0 when the request is gone or someone linked another invitation meanwhile.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ContactRequest r SET r.invitationId = :invitation WHERE r.id = :id AND r.invitationId = :previous")
+    int replaceInvitation(@Param("id") long id, @Param("previous") long previous, @Param("invitation") long invitation);
 
     void delete(ContactRequest request);
 }
