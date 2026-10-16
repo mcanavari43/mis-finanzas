@@ -193,6 +193,127 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completa los datos manualmente.")));
     }
 
+    private static final String CONCEPT_MISSING_ES =
+            "No pude encontrar la descripción en el ticket. Podés escribirla vos o dejarla vacía.";
+    private static final String CONCEPT_MISSING_IT =
+            "Non sono riuscito a trovare la descrizione nello scontrino. Puoi scriverla tu o lasciarla vuota.";
+
+    private void scanWithoutMerchant() {
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult(null,
+                new BigDecimal("42.50"), LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true));
+    }
+
+    @Test
+    void postUpload_leavesTheDescriptionEmptyWithANotice_whenTheScanFoundNone() throws Exception {
+        scanWithoutMerchant();
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1))).header("Accept-Language", "es"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input id=\"concept\"[^>]*name=\"concept\" value=\"\".*")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("value=\"null\""))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(CONCEPT_MISSING_ES)));
+    }
+
+    @Test
+    void postUpload_showsTheMissingDescriptionNoticeInItalian() throws Exception {
+        scanWithoutMerchant();
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1)))
+                        .locale(java.util.Locale.ITALIAN).header("Accept-Language", "it"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input id=\"concept\"[^>]*name=\"concept\" value=\"\".*")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(CONCEPT_MISSING_IT)));
+    }
+
+    @Test
+    void postUpload_showsNoMissingDescriptionNotice_whenTheScanFoundOne() throws Exception {
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult("Mercadona",
+                new BigDecimal("42.50"), LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true));
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString(CONCEPT_MISSING_ES))));
+    }
+
+    @Test
+    void postUpload_carriesTheMissingDescriptionFlagInAHiddenField() throws Exception {
+        scanWithoutMerchant();
+
+        mockMvc.perform(multipart("/upload").file(new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG))
+                        .with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input type=\"hidden\"[^>]*name=\"conceptMissing\" value=\"true\".*")));
+    }
+
+    @Test
+    void postConfirm_showsTheMissingDescriptionNoticeAgain_whenValidationFails() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "es")
+                        .param("currency", "EUR").param("date", "2026-06-10").param("concept", "")
+                        .param("categoryId", "12").param("conceptMissing", "true"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(CONCEPT_MISSING_ES)))
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*name=\"conceptMissing\" value=\"true\".*")));
+
+        verify(transactionService, never()).save(anyLong(), any(), any());
+    }
+
+    @Test
+    void postConfirm_showsNoMissingDescriptionNotice_whenValidationFailsForAScanThatHadOne() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "es")
+                        .param("currency", "EUR").param("date", "2026-06-10").param("concept", "Mercadona")
+                        .param("categoryId", "12"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString(CONCEPT_MISSING_ES))));
+    }
+
+    @Test
+    void postConfirm_ignoresANewCategoryNamedNull_andUsesTheSelectedCategory() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Mercadona").param("categoryId", "12").param("newCategory", "Null"))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "Mercadona", 12L, "")));
+    }
+
+    @Test
+    void postConfirm_withOnlyANewCategoryNamedNull_requiresACategory() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "es")
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "Mercadona").param("newCategory", "null"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "La categoría es obligatoria para un gasto.")));
+
+        verify(transactionService, never()).save(anyLong(), any(), any());
+    }
+
+    @Test
+    void postConfirm_withTheLiteralNullDescription_savesAnEmptyOne() throws Exception {
+        mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                        .param("concept", "null").param("categoryId", "12").param("newCategory", ""))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        verify(transactionService).save(eq(1L), eq(TransactionType.EXPENSE), eq(new TransactionCommand(
+                new BigDecimal("42.50"), "EUR", LocalDate.of(2026, 6, 10), "", 12L, "")));
+    }
+
     @Test
     void postConfirm_persistsAsExpense_onlyOnExplicitConfirm() throws Exception {
         mockMvc.perform(post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))

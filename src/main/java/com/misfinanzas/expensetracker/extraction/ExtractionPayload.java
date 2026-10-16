@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Provider-neutral JSON payload every vision adapter asks its model to reply
@@ -23,6 +25,8 @@ record ExtractionPayload(
 
     static final double READABLE_CONFIDENCE_THRESHOLD = 0.5;
     private static final String DEFAULT_CURRENCY = "EUR";
+    /** Words a model writes for a field it could not read; they mean "no value", never the value itself. */
+    private static final Set<String> PLACEHOLDERS = Set.of("null", "none", "n/a", "undefined");
 
     static String prompt(List<String> knownCategories) {
         return "You are extracting structured data from a receipt photo. Reply with ONLY a JSON "
@@ -47,13 +51,28 @@ record ExtractionPayload(
      * @throws java.time.format.DateTimeParseException if {@code date} is not ISO
      */
     ExtractionResult toReadableResult() {
+        String totalText = present(total);
+        String dateText = present(date);
+        String currencyText = present(currency);
         return new ExtractionResult(
-                merchant,
-                total != null ? new BigDecimal(total) : null,
-                date != null ? LocalDate.parse(date) : null,
-                category,
-                currency != null ? currency : DEFAULT_CURRENCY,
+                present(merchant),
+                totalText != null ? new BigDecimal(totalText) : null,
+                dateText != null ? LocalDate.parse(dateText) : null,
+                present(category),
+                currencyText != null ? currencyText : DEFAULT_CURRENCY,
                 confidenceOrZero(),
                 true);
+    }
+
+    /**
+     * The trimmed value, or {@code null} when the model left it out: JSON null, blank, or a placeholder
+     * such as "null" or "N/A" (case-insensitive). Keeps the text "null" out of the confirm form and the DB.
+     */
+    static String present(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() || PLACEHOLDERS.contains(trimmed.toLowerCase(Locale.ROOT)) ? null : trimmed;
     }
 }

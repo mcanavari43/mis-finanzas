@@ -345,6 +345,35 @@ class TransactionControllerTest {
     }
 
     @Test
+    void create_treatsANewCategoryNamedNullAsBlank_andShowsTheCategoryRequiredError() throws Exception {
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "es")
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona").param("newCategory", " NULL "))
+                .andExpect(status().isOk())
+                .andExpect(view().name("confirm"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "La categoría es obligatoria para un gasto.")))
+                .andExpect(content().string(org.hamcrest.Matchers.matchesRegex(
+                        "(?s).*<input[^>]*name=\"newCategory\" value=\"\".*")));
+
+        verify(transactionService, never()).save(anyLong(), any(), any());
+    }
+
+    @Test
+    void create_ignoresANewCategoryNamedNull_andUsesTheSelectedCategory() throws Exception {
+        mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona")
+                        .param("categoryId", "12").param("newCategory", "null"))
+                .andExpect(status().is3xxRedirection());
+
+        verify(transactionService).save(eq(1L), eq(com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE),
+                eq(new com.misfinanzas.expensetracker.service.TransactionCommand(new java.math.BigDecimal("25.00"),
+                        "EUR", java.time.LocalDate.of(2026, 6, 15), "Mercadona", 12L, "")));
+    }
+
+    @Test
     void editForm_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
         when(transactionService.find(1L, 999L)).thenThrow(new java.util.NoSuchElementException("Transaction not found: 999"));
 
