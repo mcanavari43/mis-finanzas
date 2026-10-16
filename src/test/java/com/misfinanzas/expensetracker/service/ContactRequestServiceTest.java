@@ -1,21 +1,31 @@
 package com.misfinanzas.expensetracker.service;
 
+import com.misfinanzas.expensetracker.domain.AccountToken;
 import com.misfinanzas.expensetracker.domain.ContactMethod;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
+import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
+import com.misfinanzas.expensetracker.service.ContactRequestService.InvitationState;
+import com.misfinanzas.expensetracker.service.ContactRequestService.Remaining;
+import com.misfinanzas.expensetracker.service.ContactRequestService.Row;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Submission;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,13 +36,32 @@ class ContactRequestServiceTest {
     private static final Instant NOW = Instant.parse("2026-10-14T10:00:00Z");
 
     private ContactRequestRepository repository;
+    private AccountTokenRepository tokens;
     private ContactRequestService service;
 
     @BeforeEach
     void setUp() {
         repository = mock(ContactRequestRepository.class);
+        tokens = mock(AccountTokenRepository.class);
         when(repository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        service = new ContactRequestService(repository, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new ContactRequestService(repository, tokens, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private static AccountToken invitation(long id, Instant expiresAt, Instant usedAt, Instant revokedAt) {
+        AccountToken token = mock(AccountToken.class);
+        when(token.getId()).thenReturn(id);
+        when(token.getExpiresAt()).thenReturn(expiresAt);
+        when(token.getUsedAt()).thenReturn(usedAt);
+        when(token.getRevokedAt()).thenReturn(revokedAt);
+        return token;
+    }
+
+    private static ContactRequest request(String name, Long invitationId) {
+        ContactRequest request = new ContactRequest(name, "x", ContactMethod.NONE, null, null, "y", "es", NOW);
+        if (invitationId != null) {
+            request.linkInvitation(invitationId);
+        }
+        return request;
     }
 
     private ContactRequest stored(Submission submission, Locale locale) {
@@ -116,5 +145,98 @@ class ContactRequestServiceTest {
 
         assertThat(submission.toString() + request).doesNotContain("Ana").doesNotContain("ana@example.com")
                 .doesNotContain("deseo");
+    }
+
+    // ---- invitations ------------------------------------------------------------------------------
+
+    @Test
+    void theInvitationStateComesFromTheInvitationItself() {
+        Instant later = NOW.plusSeconds(3600);
+        assertThat(ContactRequestService.stateOf(null, NOW)).isEqualTo(InvitationState.NONE);
+        assertThat(ContactRequestService.stateOf(invitation(1, later, null, null), NOW))
+                .isEqualTo(InvitationState.PENDING);
+        assertThat(ContactRequestService.stateOf(invitation(1, NOW, null, null), NOW))
+                .isEqualTo(InvitationState.EXPIRED);
+        assertThat(ContactRequestService.stateOf(invitation(1, later, null, NOW), NOW))
+                .isEqualTo(InvitationState.REVOKED);
+        assertThat(ContactRequestService.stateOf(invitation(1, NOW.minusSeconds(60), NOW.minusSeconds(120), null),
+                NOW)).isEqualTo(InvitationState.ACCEPTED);
+    }
+
+    @Test
+    void onlyARequestWithoutALiveOrAcceptedInvitationCanBeInvited() {
+        assertThat(InvitationState.NONE.canInvite()).isTrue();
+        assertThat(InvitationState.EXPIRED.canInvite()).isTrue();
+        assertThat(InvitationState.REVOKED.canInvite()).isTrue();
+        assertThat(InvitationState.PENDING.canInvite()).isFalse();
+        assertThat(InvitationState.ACCEPTED.canInvite()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PT48H, 48, false",
+            "PT31H59M, 31, false",
+            "PT1H, 1, false",
+            "PT59M59S, 60, true",
+            "PT12M, 12, true",
+            "PT11M1S, 12, true",
+            "PT1S, 1, true"})
+    void theTimeLeftIsWholeHoursOrMinutesRoundedUpUnderAnHour(String left, long amount, boolean minutes) {
+        assertThat(Remaining.between(NOW, NOW.plus(Duration.parse(left))))
+                .isEqualTo(new Remaining(amount, minutes));
+    }
+
+    @Test
+    void theListLooksUpTheLinkedInvitationsInOneQueryAndCountsDown() {
+        ContactRequest pending = request("Ana", 7L);
+        ContactRequest none = request("Ben", null);
+        when(repository.findNotAccepted(any())).thenReturn(List.of(pending, none));
+        AccountToken token = invitation(7, NOW.plusSeconds(31 * 3600 + 5), null, null);
+        when(tokens.findByIdIn(List.of(7L))).thenReturn(List.of(token));
+
+        List<Row> rows = service.list(false);
+
+        assertThat(rows).extracting(Row::invitation).containsExactly(InvitationState.PENDING, InvitationState.NONE);
+        assertThat(rows.get(0).remaining()).isEqualTo(new Remaining(31, false));
+        assertThat(rows.get(1).remaining()).isNull();
+        verify(repository, never()).findTop200ByOrderByCreatedAtDescIdDesc();
+    }
+
+    @Test
+    void anAcceptedInvitationMakesTheRequestHandledAndTheFullListIncludesIt() {
+        ContactRequest accepted = request("Ana", 7L);
+        when(repository.findTop200ByOrderByCreatedAtDescIdDesc()).thenReturn(List.of(accepted));
+        AccountToken token = invitation(7, NOW, NOW.minusSeconds(5), null);
+        when(tokens.findByIdIn(List.of(7L))).thenReturn(List.of(token));
+
+        Row row = service.list(true).get(0);
+
+        assertThat(row.invitation()).isEqualTo(InvitationState.ACCEPTED);
+        assertThat(row.handled()).isTrue();
+        assertThat(accepted.isHandled()).isFalse(); // derived, nothing was written
+    }
+
+    @Test
+    void aFirstInvitationIsLinkedOnlyToARequestWithoutOne() {
+        when(repository.linkFirstInvitation(5, 9)).thenReturn(1);
+
+        assertThat(service.linkInvitation(5, null, 9)).isTrue();
+        verify(repository, never()).replaceInvitation(anyLong(), anyLong(), anyLong());
+    }
+
+    @Test
+    void aNewInvitationReplacesOnlyTheOneTheAdminSaw() {
+        when(repository.replaceInvitation(5, 3, 9)).thenReturn(1);
+
+        assertThat(service.linkInvitation(5, 3L, 9)).isTrue();
+    }
+
+    @Test
+    void linkingFailsWhenTheRequestIsGoneOrWasLinkedMeanwhile() {
+        when(repository.linkFirstInvitation(anyLong(), anyLong())).thenReturn(0);
+        when(repository.replaceInvitation(anyLong(), anyLong(), anyLong())).thenReturn(0);
+
+        assertThat(service.linkInvitation(5, null, 9)).isFalse();
+        assertThat(service.linkInvitation(5, 3L, 9)).isFalse();
     }
 }

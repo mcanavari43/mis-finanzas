@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +24,9 @@ public interface AccountTokenRepository extends Repository<AccountToken, Long> {
     AccountToken save(AccountToken token);
 
     Optional<AccountToken> findByTokenHash(String tokenHash);
+
+    /** The tokens with these ids (for example the invitations linked to contact requests). */
+    List<AccountToken> findByIdIn(Collection<Long> ids);
 
     /** Read-only twin of {@link #redeem}'s conditions; does not consume the token. */
     @Query("select count(t) > 0 from AccountToken t where t.tokenHash = :hash and t.purpose = :purpose"

@@ -58,6 +58,9 @@ public class ContactRequest {
 
     private Instant handledAt;
 
+    /** The invitation the admin sent in reply, if any (account_token.id; set to NULL if it is deleted). */
+    private Long invitationId;
+
     protected ContactRequest() {
         // JPA
     }
@@ -121,6 +124,15 @@ public class ContactRequest {
     /** Marks the request as answered at {@code when}, or back to open with {@code null}. */
     public void setHandledAt(Instant when) {
         this.handledAt = when;
+    }
+
+    public Long getInvitationId() {
+        return invitationId;
+    }
+
+    /** Points the request to the invitation sent in reply, replacing an earlier one. */
+    public void linkInvitation(long invitationId) {
+        this.invitationId = invitationId;
     }
 
     /** Ids and state only: what a visitor wrote never reaches a log line. */

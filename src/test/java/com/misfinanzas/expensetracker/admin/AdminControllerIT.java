@@ -158,7 +158,7 @@ class AdminControllerIT {
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
             "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
-            "/admin/requests/handled", "/admin/requests/delete"})
+            "/admin/requests/handled", "/admin/requests/delete", "/admin/requests/invite"})
     void anonymousPostsGetNotFoundWithOrWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).param("id", "1")).andExpect(status().isNotFound());
         mockMvc.perform(post(path).with(csrf()).param("id", "1")).andExpect(status().isNotFound());
@@ -176,7 +176,7 @@ class AdminControllerIT {
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
             "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
-            "/admin/requests/handled", "/admin/requests/delete"})
+            "/admin/requests/handled", "/admin/requests/delete", "/admin/requests/invite"})
     void aSignedInNormalUserCannotPostAnythingEvenWithoutACsrfToken(String path) throws Exception {
         mockMvc.perform(post(path).with(user(TestUsers.principal(ana))).param("id", String.valueOf(boss)))
                 .andExpect(status().isNotFound());
@@ -189,7 +189,7 @@ class AdminControllerIT {
     @ParameterizedTest
     @ValueSource(strings = {"/admin/users/enable", "/admin/users/disable", "/admin/users/reset", "/admin/resets/revoke", "/admin/resets/regenerate",
             "/admin/invitations", "/admin/invitations/revoke", "/admin/invitations/regenerate",
-            "/admin/requests/handled", "/admin/requests/delete"})
+            "/admin/requests/handled", "/admin/requests/delete", "/admin/requests/invite"})
     void everyAdminPostWithoutACsrfTokenIsForbidden(String path) throws Exception {
         mockMvc.perform(post(path).with(user(adminPrincipal)).param("id", String.valueOf(ana)))
                 .andExpect(status().isForbidden());

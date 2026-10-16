@@ -68,7 +68,8 @@ class PrivacyPageIntegrationTest {
                 .contains("El responsable borra cada solicitud cuando ya no hace falta, o antes si lo pides")
                 .contains("protege los formularios, como el de contacto")
                 .contains("limitar los intentos de inicio de sesión y los envíos de formularios")
-                .contains("la dirección también queda en los registros del servidor");
+                .contains("la dirección también queda en los registros del servidor")
+                .contains("Nada se envía de forma automática.");
     }
 
     @Test

@@ -174,8 +174,9 @@ public class ServiceConfig {
     /** The "Quiero usarla" requests. Not in the demo, which has no landing page and no admin panel. */
     @Bean
     @Profile("!demo")
-    public ContactRequestService contactRequestService(ContactRequestRepository requests, Clock clock) {
-        return new ContactRequestService(requests, clock);
+    public ContactRequestService contactRequestService(ContactRequestRepository requests,
+                                                       AccountTokenRepository tokens, Clock clock) {
+        return new ContactRequestService(requests, tokens, clock);
     }
 
     /**
