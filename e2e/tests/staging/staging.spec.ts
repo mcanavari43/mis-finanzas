@@ -177,6 +177,56 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Cuenta desactivada' })).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: invitee.email })).toContainText('Desactivada');
   });
+
+  test('a visitor sends the "Quiero usarla" form and the admin sees and deletes it', async ({
+    page,
+    isolatedContext,
+  }) => {
+    // The app keeps 5 requests per hour per address: one browser project is enough.
+    test.skip(test.info().project.name !== 'desktop-chromium', 'runs in one project to stay under the hourly limit');
+    const name = `E2E ${runTag(test.info())}`;
+    const request = page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+
+    try {
+      // 1. An anonymous visitor reaches the form from the landing page.
+      const visitor = await isolatedContext.newPage();
+      await visitor.goto('/');
+      await visitor.getByRole('link', { name: 'Quiero usarla' }).click();
+      await expect(visitor).toHaveURL(/\/contacto$/);
+      await expect(visitor.getByRole('heading', { name: '¡Gracias por el interés!', level: 1 })).toBeVisible();
+
+      await visitor.getByLabel('¿Cómo te llamás?').fill(name);
+      await visitor.getByLabel('¿Cómo te contacto?').fill('e2e@example.test');
+      await visitor.getByLabel('Otra app').check();
+      await visitor.getByLabel('¿Cuál?').fill('E2E app');
+      await visitor.getByLabel('¿Qué te gustaría que esta app haga por vos?').fill('Que el E2E pase.');
+      // Submissions faster than the minimum fill time (3 s) are treated as bots and silently dropped.
+      await visitor.waitForTimeout(3_500);
+      await visitor.getByRole('button', { name: 'Enviar' }).click();
+
+      await expect(visitor).toHaveURL(/\/contacto\?sent$/);
+      await expect(visitor.getByRole('status')).toHaveText('¡Gracias! Te escribo pronto, de persona a persona.');
+
+      // 2. The admin finds it under Solicitudes, unanswered, and marks it as answered.
+      await page.goto('/admin/requests');
+      await expect(page.getByRole('heading', { name: 'Administración', level: 1 })).toBeVisible();
+      await expect(request).toContainText('Sin responder');
+      await expect(request).toContainText('E2E app');
+      await expect(request).toContainText('Que el E2E pase.');
+      await request.getByRole('button', { name: 'Marcar como respondida' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Solicitud marcada como respondida.' })).toBeVisible();
+      await expect(request).toContainText('Respondida');
+    } finally {
+      // 3. Leave nothing behind: delete it (the form asks window.confirm() first).
+      await page.goto('/admin/requests');
+      if ((await request.count()) > 0) {
+        page.once('dialog', (dialog) => dialog.accept());
+        await request.getByRole('button', { name: 'Borrar' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Solicitud borrada.' })).toBeVisible();
+      }
+      await expect(request).toHaveCount(0);
+    }
+  });
 });
 
 test.describe('staging: anonymous', () => {
