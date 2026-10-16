@@ -89,10 +89,15 @@ class PrivacyPageIntegrationTest {
     }
 
     @Test
-    void withoutAContactLinkTheNoticePointsToTheAdministrator() throws Exception {
+    void requestsGoThroughTheContactForm() throws Exception {
         assertThat(page(get("/privacidad")))
+                .containsPattern("<a href=\"/contacto\">formulario de contacto</a>")
+                .doesNotContainIgnoringCase("telegram")
                 .doesNotContain("t.me")
-                .contains("contacta con el administrador que te invitó");
+                .doesNotContain("administrador que te invitó");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .containsPattern("<a href=\"/contacto\">modulo di contatto</a>")
+                .doesNotContain("amministratore che ti ha invitato");
     }
 
     @Test

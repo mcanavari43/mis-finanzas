@@ -2095,8 +2095,7 @@ body.landing {
     margin-top: var(--space-2);
 }
 
-.landing-actions .button,
-.landing-contact-button {
+.landing-actions .button {
     min-height: 48px;
     padding: 0 var(--space-5);
     font-size: 1rem;
@@ -2374,36 +2373,6 @@ body.landing {
     .tour-text {
         font-size: 1.0625rem;
     }
-}
-
-/* ----- Closing CTA ----- */
-.landing-contact {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-4);
-    width: 100%;
-    max-width: 640px;
-    margin: 0 auto;
-    padding: var(--landing-gap) var(--space-5);
-    background: linear-gradient(160deg, var(--accent-soft), var(--surface) 70%);
-    text-align: center;
-}
-
-.landing-contact-text {
-    max-width: 60ch;
-    color: var(--text-muted);
-    font-size: 1.0625rem;
-}
-
-.landing-contact-button {
-    margin-top: var(--space-2);
-}
-
-.button-icon {
-    width: 20px;
-    height: 20px;
-    fill: currentColor;
 }
 
 /* ----- Footer ----- */

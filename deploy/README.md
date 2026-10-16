@@ -1022,7 +1022,7 @@ APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 - A reset link is redeemed at `/reset?token=...`; the user lands on the login
   page afterwards and is not signed in automatically.
 
-### 13.12 Landing page and the Telegram contact button (APP_CONTACT_TELEGRAM_URL)
+### 13.12 Landing page and the "Quiero usarla" contact form
 
 An anonymous visitor to `/` sees a public landing page: what the app does, a
 "Beta" notice, a six-step guided tour with screenshots and a link to the
@@ -1030,22 +1030,23 @@ sign-in page. A signed-in user going to `/` is still sent to `/dashboard`, and
 the demo (which signs every visitor in) is unchanged. The page has no form and
 collects nothing; it sets no cookie of its own.
 
-The page can show an optional **"Escribime por Telegram"** button. Its link
-comes from `APP_CONTACT_TELEGRAM_URL`:
+Its **"Quiero usarla"** button leads to `/contacto`, a public form (production
+and staging only; it does not exist in the demo) where a visitor leaves a name,
+a way to be contacted, how they track spending today, what other apps got wrong
+and what they would like the app to do:
 
-```
-APP_CONTACT_TELEGRAM_URL=https://t.me/<your_bot_or_username>
-```
-
-- **Empty (the default) hides the button entirely.** Nothing else changes.
-- Otherwise it must be a plain `https://t.me/<name>` link (a username, a bot,
-  or a `+` invite link), with no query string or fragment. Anything else stops
-  the app at startup with a message that names `app.contact-telegram-url` and
-  this section (it never echoes the value).
-- **`deploy/prod/.env.example` does not list it yet**: the owner adds the line
-  there (commented out, empty by default), and to `deploy/prod/.env` (and
-  `deploy/staging/.env` if staging should show it) once the Telegram bot or
-  account exists. Recreate the app container after changing it.
+- Requests are stored in the `contact_request` table (Flyway V10). They belong
+  to no account and hold no IP address. The admin reads them under
+  **Administration > Solicitudes**, marks them as answered and deletes them
+  once they are no longer needed (the privacy notice promises that, and
+  deletion on request).
+- Anti-spam with no captcha or third party: a honeypot field hidden by CSS, a
+  minimum fill time (`APP_CONTACT_MIN_FILL_SECONDS`, default 3: faster
+  submissions, or a POST that never loaded the form, are thanked but not
+  stored) and at most 5 stored requests per hour per client address, using the
+  same in-memory limiter and forwarded address as the login throttle (13.9).
+- The page needs a session for its CSRF token; the landing page and
+  `/privacidad` still open none.
 - The screenshots live in `src/main/resources/static/landing/` (WebP, light and
   dark). They come from the public demo (fictitious data only) and are
   regenerated with `cd e2e && node scripts/capture-landing-screenshots.cjs`.

@@ -17,16 +17,9 @@ public class PrivacyController {
     /** Exactly this path is public; it is linked from the landing, sign-in, sign-up and settings pages. */
     public static final String PATH = "/privacidad";
 
-    private final ContactLinks contactLinks;
-
-    public PrivacyController(ContactLinks contactLinks) {
-        this.contactLinks = contactLinks;
-    }
-
     /** {@code principal} is null for an anonymous visitor (Spring Security hides the anonymous token). */
     @GetMapping(PATH)
     public String privacy(Principal principal, Model model) {
-        model.addAttribute("telegramUrl", contactLinks.telegramUrl());
         model.addAttribute("signedIn", principal != null);
         return "privacy";
     }
