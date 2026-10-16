@@ -234,6 +234,40 @@ class AdminAccountLifecycleIT {
     }
 
     @Test
+    void inEveryToneTheAdminAreaStillLooksExactlyLikeAnyUnknownPage() throws Exception {
+        Map<String, String> ana = login(ANA, false);
+        String unknown = "/definitely-not-a-route";
+        Map<String, String> lines = Map.of(
+                "passive", "No pasa nada, a todos se nos pierde algo. Hasta una página.",
+                "normal", "Esta página no figura en tus movimientos. Ni en los de nadie.",
+                "angry", "¿Otra vez gastando clics en páginas que no existen? Te invito a volver al panel.");
+
+        for (Map.Entry<String, String> tone : lines.entrySet()) {
+            users.updateTone(idOf(ANA), tone.getKey());
+            Reply missing = get(unknown, ana);
+            Reply hidden = get("/admin/users", ana);
+
+            assertThat(missing.body()).as(tone.getKey()).contains(tone.getValue());
+            assertThat(comparableBody(hidden, "/admin/users")).as(tone.getKey())
+                    .isEqualTo(comparableBody(missing, unknown));
+        }
+    }
+
+    @Test
+    void forAnAnonymousVisitorTheAdminAreaLooksExactlyLikeAnUnknownPublicPage() throws Exception {
+        // Unknown paths outside the public area send a visitor to the login; an unknown public one is a 404.
+        String unknown = "/landing/definitely-not-a-file";
+        Map<String, String> angry = Map.of("tone", "angry");
+        Reply missing = get(unknown, angry);
+        assertThat(missing.status()).isEqualTo(404);
+
+        Reply hidden = get("/admin/users", angry);
+
+        assertThat(hidden.status()).isEqualTo(missing.status());
+        assertThat(comparableBody(hidden, "/admin/users")).isEqualTo(comparableBody(missing, unknown));
+    }
+
+    @Test
     void thePostsToTheAdminAreaAlsoLookLikeAnyUnknownPostForANormalUser() throws Exception {
         Map<String, String> ana = login(ANA, false);
         String csrf = get("/dashboard", ana).csrf();

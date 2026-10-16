@@ -53,4 +53,18 @@ class DemoPagesOverHttpIntegrationTest {
 
         assertThat(body).contains("class=\"insight-summary-line\"", "class=\"tone-switch\"");
     }
+
+    @Test
+    void anUnknownPageSpeaksInTheToneCookieAndKeepsTheSignedInChrome() throws Exception {
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/no-such-page"))
+                        .header("Accept", "text/html").header("Cookie", "tone=passive").build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body().replaceAll(";jsessionid=[0-9A-F]+", "")).contains(
+                "No pasa nada, a todos se nos pierde algo. Hasta una página.", "<nav class=\"tabbar\"",
+                "href=\"/dashboard\">Volver al panel</a>");
+        assertThat(response.body().stripTrailing()).endsWith("</html>");
+    }
 }
