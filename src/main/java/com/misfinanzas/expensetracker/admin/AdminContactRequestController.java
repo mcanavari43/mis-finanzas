@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
+import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
@@ -27,7 +28,9 @@ import java.util.Optional;
  * <p>"Invitar" issues an ordinary invitation (same lifetime, audit entry and pending list as the Invitations
  * tab) with the person's name as its note, and links it to the request. Like there, the link is rendered in
  * the response of that POST only, together with a WhatsApp link to the person's number and a {@code mailto:}
- * link to their address when the contact holds one, both written in the language the person used.
+ * link to their address when the contact holds one, both written in the language the person used. When the
+ * person chose a channel on the form, only that channel's link is built; requests from before the choice
+ * existed (no channel) keep the detection on their free text.
  */
 @Controller
 @Profile("!demo")
@@ -81,13 +84,20 @@ public class AdminContactRequestController {
         model.addAttribute("issued", issued);
         model.addAttribute("issuedFor", id);
         model.addAttribute("issuedShareText", text);
-        model.addAttribute("issuedWhatsApp", InvitationShareLinks.whatsApp(request.getContact(), text));
-        // Who the links go to, shown next to them so the admin sees the recipient before sending.
-        model.addAttribute("issuedWhatsAppTo", InvitationShareLinks.phoneDigits(request.getContact())
-                .map(digits -> "+" + digits).orElse(null));
-        model.addAttribute("issuedMailto", InvitationShareLinks.mailto(request.getContact(), subject, text)
-                .orElse(null));
-        model.addAttribute("issuedMailtoTo", InvitationShareLinks.email(request.getContact()).orElse(null));
+        // The chosen channel gets its link only; an older request (no channel) gets whatever its text holds.
+        ContactChannel channel = request.getContactChannel();
+        model.addAttribute("issuedChannel", channel == null ? null : channel.name());
+        if (channel != ContactChannel.EMAIL) {
+            model.addAttribute("issuedWhatsApp", InvitationShareLinks.whatsApp(request.getContact(), text));
+            // Who the links go to, shown next to them so the admin sees the recipient before sending.
+            model.addAttribute("issuedWhatsAppTo", InvitationShareLinks.phoneDigits(request.getContact())
+                    .map(digits -> "+" + digits).orElse(null));
+        }
+        if (channel != ContactChannel.WHATSAPP) {
+            model.addAttribute("issuedMailto", InvitationShareLinks.mailto(request.getContact(), subject, text)
+                    .orElse(null));
+            model.addAttribute("issuedMailtoTo", InvitationShareLinks.email(request.getContact()).orElse(null));
+        }
         model.addAttribute("notice", "admin.requests.invite.issuedNotice");
         return page(false, model);
     }

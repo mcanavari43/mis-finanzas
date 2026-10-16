@@ -36,7 +36,11 @@
             </p>
             <dl class="admin-request">
                 <dt th:text="#{admin.requests.contact}">Contact</dt>
-                <dd th:text="${r.contact}">ana@example.com</dd>
+                <dd>
+                    <th:block th:if="${r.contactChannel != null}"><strong
+                            th:text="#{'admin.requests.channel.' + ${r.contactChannel.name()}}">WhatsApp</strong>
+                        &middot; </th:block><span th:text="${r.contact}">ana@example.com</span>
+                </dd>
                 <dt th:text="#{admin.requests.method}">Tracks spending with</dt>
                 <dd>
                     <span th:text="#{'contact.method.' + ${r.currentMethod.name()}}">Other app</span><th:block
@@ -69,7 +73,9 @@
                 <form th:action="@{/admin/requests/invite}" method="post" th:if="${row.invitation().canInvite()}">
                     <input type="hidden" name="id" th:value="${r.id}"/>
                     <button class="button button-primary button-small" type="submit"
-                            th:text="${state == 'NONE'} ? #{admin.requests.invite} : #{admin.requests.invite.resend}">
+                            th:text="${state != 'NONE'} ? #{admin.requests.invite.resend}
+                                    : (${r.contactChannel == null} ? #{admin.requests.invite}
+                                    : #{'admin.requests.invite.' + ${r.contactChannel.name() == 'EMAIL' ? 'mail' : 'whatsapp'}})">
                         Invite</button>
                 </form>
                 <form th:action="@{/admin/requests/handled}" method="post" th:unless="${state == 'ACCEPTED'}">

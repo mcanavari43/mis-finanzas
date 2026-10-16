@@ -90,6 +90,12 @@ class AdminContactInvitationIT {
         return jdbc.queryForObject("SELECT id FROM contact_request WHERE name = ?", Long.class, name);
     }
 
+    private long request(String name, String contact, String locale, String channel) {
+        long id = request(name, contact, locale);
+        jdbc.update("UPDATE contact_request SET contact_channel = ? WHERE id = ?", channel, id);
+        return id;
+    }
+
     private Long invitationOf(long request) {
         return jdbc.queryForObject("SELECT invitation_id FROM contact_request WHERE id = ?", Long.class, request);
     }
@@ -160,6 +166,38 @@ class AdminContactInvitationIT {
                 .contains("Enviar por correo")
                 .containsPattern("<span[^>]*>para</span> <span>luca@example.it</span>")
                 .doesNotContainPattern("<span[^>]*>para</span> <span>\\+");
+    }
+
+    @Test
+    void aWhatsAppRequestShowsItsChannelAndOnlyGetsTheWhatsAppLink() throws Exception {
+        long ana = request("Ana", "+393331234567", "es", "WHATSAPP");
+
+        assertThat(requestsPage()).contains("WhatsApp</strong>").contains("+393331234567")
+                .contains("Invitar por WhatsApp").doesNotContain("Invitar por mail");
+        String page = invite(ana);
+
+        assertThat(page).contains("href=\"https://wa.me/393331234567?text=")
+                .doesNotContain("mailto:").doesNotContain("Enviar por correo");
+    }
+
+    @Test
+    void anEmailRequestShowsItsChannelAndOnlyGetsTheMailLink() throws Exception {
+        long luca = request("Luca", "luca@example.it", "it", "EMAIL");
+
+        assertThat(requestsPage()).contains("Email</strong>").contains("luca@example.it")
+                .contains("Invitar por mail").doesNotContain("Invitar por WhatsApp");
+        String page = invite(luca);
+
+        assertThat(page).contains("href=\"mailto:luca@example.it?subject=").contains("Enviar por correo")
+                .doesNotContain("https://wa.me").doesNotContain("Enviar por WhatsApp");
+    }
+
+    @Test
+    void aRequestFromBeforeTheChannelExistedKeepsTheDetectionAndThePlainInviteLabel() throws Exception {
+        request("Ana", "ana@example.com", "es");
+
+        assertThat(requestsPage()).contains("ana@example.com").contains("Invitar")
+                .doesNotContain("Invitar por");
     }
 
     @Test
