@@ -75,8 +75,9 @@ public class ServiceConfig {
 
     @Bean
     public BudgetService budgetService(CategoryBudgetRepository budgetRepository,
-                                       CategoryRepository categoryRepository) {
-        return new BudgetService(budgetRepository, categoryRepository);
+                                       CategoryRepository categoryRepository,
+                                       PlatformTransactionManager transactionManager) {
+        return new BudgetService(budgetRepository, categoryRepository, transactionManager);
     }
 
     /**

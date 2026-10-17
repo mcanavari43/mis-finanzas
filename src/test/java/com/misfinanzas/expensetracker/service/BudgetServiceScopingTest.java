@@ -8,7 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -18,10 +20,13 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.Mockito.when;
 
 /**
@@ -41,6 +46,13 @@ class BudgetServiceScopingTest {
     @Mock
     private CategoryRepository categoryRepository;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
+    private BudgetService service() {
+        return new BudgetService(budgetRepository, categoryRepository, transactionManager);
+    }
+
     private static Category category(long id) {
         Category category = new Category(USER, "Ocio", "ocio");
         ReflectionTestUtils.setField(category, "id", id);
@@ -55,7 +67,7 @@ class BudgetServiceScopingTest {
                 LocalDate.of(2026, 11, 1))).thenReturn(Optional.empty());
         when(budgetRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        new BudgetService(budgetRepository, categoryRepository).save(USER, 3L, "EUR", NOVEMBER, BigDecimal.TEN);
+        service().save(USER, 3L, "EUR", NOVEMBER, BigDecimal.TEN);
 
         verify(categoryRepository).findByUserIdOrderByDisplayNameAsc(USER);
         verify(budgetRepository).findInForce(USER, "EUR", LocalDate.of(2026, 11, 1));
@@ -67,7 +79,7 @@ class BudgetServiceScopingTest {
     @Test
     void aCategoryThatIsNotTheCallersNeverReachesSave() {
         when(categoryRepository.findByUserIdOrderByDisplayNameAsc(USER)).thenReturn(List.of(category(3L)));
-        BudgetService service = new BudgetService(budgetRepository, categoryRepository);
+        BudgetService service = service();
 
         assertThatThrownBy(() -> service.save(USER, 9L, "EUR", NOVEMBER, BigDecimal.TEN))
                 .isInstanceOf(NoSuchElementException.class);
@@ -81,8 +93,43 @@ class BudgetServiceScopingTest {
     void limitsInForce_readsWithTheCallersId() {
         when(budgetRepository.findInForce(USER, "EUR", LocalDate.of(2026, 11, 1))).thenReturn(List.of());
 
-        new BudgetService(budgetRepository, categoryRepository).limitsInForce(USER, "EUR", NOVEMBER);
+        service().limitsInForce(USER, "EUR", NOVEMBER);
 
         verify(budgetRepository).findInForce(USER, "EUR", LocalDate.of(2026, 11, 1));
+    }
+
+    @Test
+    void aSaveThatLosesTheRaceOnTheUniqueKeyIsRetriedOnceAndUpdatesTheWinnersRowInPlace() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        Category ocio = category(3L);
+        CategoryBudget winner = new CategoryBudget(USER, ocio, "EUR", from, new BigDecimal("50.00"));
+        when(categoryRepository.findByUserIdOrderByDisplayNameAsc(USER)).thenReturn(List.of(ocio));
+        when(budgetRepository.findInForce(USER, "EUR", from)).thenReturn(List.of());
+        when(budgetRepository.findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(USER, 3L, "EUR", from))
+                .thenReturn(Optional.empty(), Optional.of(winner));
+        when(budgetRepository.save(any()))
+                .thenThrow(new DataIntegrityViolationException("uk_category_budgets_user_category_currency_month"))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        service().save(USER, 3L, "EUR", NOVEMBER, new BigDecimal("10"));
+
+        org.mockito.ArgumentCaptor<CategoryBudget> saved = forClass(CategoryBudget.class);
+        verify(budgetRepository, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues().get(1)).as("the second attempt updates the row that won").isSameAs(winner);
+        assertThat(winner.getMonthlyLimit()).as("the user's save wins").isEqualByComparingTo("10.00");
+    }
+
+    @Test
+    void aFailureThatIsNotTheRaceIsNotRetriedTwice() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        when(categoryRepository.findByUserIdOrderByDisplayNameAsc(USER)).thenReturn(List.of(category(3L)));
+        when(budgetRepository.findInForce(USER, "EUR", from)).thenReturn(List.of());
+        when(budgetRepository.findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(USER, 3L, "EUR", from))
+                .thenReturn(Optional.empty());
+        when(budgetRepository.save(any())).thenThrow(new DataIntegrityViolationException("still failing"));
+
+        assertThatThrownBy(() -> service().save(USER, 3L, "EUR", NOVEMBER, BigDecimal.TEN))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        verify(budgetRepository, times(2)).save(any());
     }
 }

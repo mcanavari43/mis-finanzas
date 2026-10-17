@@ -9,7 +9,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
@@ -56,13 +55,13 @@ public class CategoryService {
         Map<Long, Long> counts = transactions.countPerCategory(userId).stream()
                 .collect(Collectors.toMap(TransactionRepository.CategoryCount::getCategoryId,
                         TransactionRepository.CategoryCount::getCount));
+        // One query for every currency; the version in force is picked per currency, tombstones do not count.
         Set<Long> budgeted = new HashSet<>();
-        LocalDate thisMonth = YearMonth.now(clock).atDay(1);
-        for (String currency : budgets.findAllOrdered(userId).stream().map(CategoryBudget::getCurrency).distinct().toList()) {
-            BudgetVersions.inForce(budgets.findInForce(userId, currency, thisMonth)).values().stream()
-                    .filter(version -> !version.isTombstone())
-                    .forEach(version -> budgeted.add(version.getCategory().getId()));
-        }
+        budgets.findStartedBy(userId, YearMonth.now(clock).atDay(1)).stream()
+                .collect(Collectors.groupingBy(CategoryBudget::getCurrency))
+                .values().forEach(versions -> BudgetVersions.inForce(versions).values().stream()
+                        .filter(version -> !version.isTombstone())
+                        .forEach(version -> budgeted.add(version.getCategory().getId())));
         return categories.findByUserIdOrderByDisplayNameAsc(userId).stream()
                 .map(category -> new CategoryOverview(category, counts.getOrDefault(category.getId(), 0L),
                         budgeted.contains(category.getId())))
@@ -98,9 +97,11 @@ public class CategoryService {
 
     /**
      * Merges {@code sourceId} into {@code targetId}, in one transaction: every transaction moves to the target;
-     * per currency, the budget versions (see {@link BudgetService}) of a currency only the source has move to
-     * the target, and when both have budgets in a currency the target's are kept and the source's dropped; then
-     * the source is deleted. The target keeps its colour. Returns the target.
+     * per currency, all the budget versions (see {@link BudgetService}) of the source move to the target unless
+     * the target already has a budget in that currency, meaning at least one version with a limit: then the
+     * target's versions are kept and the source's dropped. A target that has only "no budget" versions
+     * (tombstones) in a currency has no budget there: its tombstones are deleted and the source's versions
+     * move; then the source is deleted. The target keeps its colour. Returns the target.
      */
     public Category merge(long userId, Long sourceId, Long targetId) {
         if (targetId == null) {
@@ -112,14 +113,27 @@ public class CategoryService {
             throw new CategoryRejectedException("categories.merge.same", source.getDisplayName());
         }
         transaction.executeWithoutResult(status -> {
-            Set<String> targetCurrencies = budgets.findByUserIdAndCategoryId(userId, target.getId()).stream()
-                    .map(CategoryBudget::getCurrency)
-                    .collect(Collectors.toSet());
-            // Every version of the source: all of a currency's versions move together or are dropped together.
+            // A currency counts as budgeted in the target only when it has a version with a limit.
+            Set<String> targetCurrencies = new HashSet<>();
+            Set<String> targetOnlyTombstones = new HashSet<>();
+            for (CategoryBudget version : budgets.findByUserIdAndCategoryId(userId, target.getId())) {
+                if (version.isTombstone()) {
+                    targetOnlyTombstones.add(version.getCurrency());
+                } else {
+                    targetCurrencies.add(version.getCurrency());
+                }
+            }
+            targetOnlyTombstones.removeAll(targetCurrencies);
             for (CategoryBudget budget : budgets.findByUserIdAndCategoryId(userId, source.getId())) {
-                if (targetCurrencies.contains(budget.getCurrency())) {
+                String currency = budget.getCurrency();
+                if (targetCurrencies.contains(currency)) {
                     budgets.delete(budget);
                 } else {
+                    if (targetOnlyTombstones.remove(currency)) {
+                        // Executes at once (after flushing), so a moved version cannot meet a tombstone of
+                        // the same month on the unique key.
+                        budgets.deleteTombstones(userId, target.getId(), currency);
+                    }
                     budget.setCategory(target);
                     budgets.save(budget);
                 }

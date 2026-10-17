@@ -41,6 +41,14 @@ public class CustomizeController {
 
     static final String DEFAULT_CURRENCY = DashboardController.DEFAULT_CURRENCY;
 
+    /**
+     * A budget version is written for the month the user is editing, and a typo or a hand-made request must not
+     * leave rows decades away that nobody will ever look at (or scatter versions that make the history hard to
+     * read). Ten years back covers any ledger the app can hold; two years ahead lets the user plan, no more.
+     */
+    static final int MONTHS_BACK_ALLOWED = 10 * 12;
+    static final int MONTHS_AHEAD_ALLOWED = 2 * 12;
+
     private static final Logger log = LoggerFactory.getLogger(CustomizeController.class);
 
     private final CategoryService categoryService;
@@ -58,8 +66,11 @@ public class CustomizeController {
                        @RequestParam(required = false) String month, Model model) {
         String normalized = BudgetLimitsForm.normalizeCurrency(currency);
         String chosen = BudgetLimitsForm.isValidCurrency(normalized) ? normalized : DEFAULT_CURRENCY;
-        // Same rules as Insights: a malformed or out-of-range month is the current month.
+        // Same rules as Insights (a malformed month is the current month), narrowed to the editable window.
         YearMonth chosenMonth = YearMonth.from(PeriodResolver.resolve(month, clock).from());
+        if (!isEditable(chosenMonth)) {
+            chosenMonth = YearMonth.now(clock);
+        }
         if (!model.containsAttribute("limits")) {
             Map<Long, String> limits = new HashMap<>();
             budgetService.limitsInForce(userId, chosen, chosenMonth)
@@ -69,8 +80,11 @@ public class CustomizeController {
         model.addAttribute("currency", chosen);
         model.addAttribute("month", chosenMonth.toString());
         model.addAttribute("monthStart", chosenMonth.atDay(1));
-        model.addAttribute("previousMonth", chosenMonth.minusMonths(1).toString());
-        model.addAttribute("nextMonth", chosenMonth.plusMonths(1).toString());
+        // No link past the window: the page would only land on the current month again.
+        model.addAttribute("previousMonth", isEditable(chosenMonth.minusMonths(1))
+                ? chosenMonth.minusMonths(1).toString() : null);
+        model.addAttribute("nextMonth", isEditable(chosenMonth.plusMonths(1))
+                ? chosenMonth.plusMonths(1).toString() : null);
         model.addAttribute("rows", categoryService.overview(userId));
         model.addAttribute("otherCurrencies", budgetService.findAll(userId).stream()
                 .map(CategoryBudget::getCurrency)
@@ -94,16 +108,13 @@ public class CustomizeController {
             // Only a hand-made request has a key that is not a category id.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        String currency = form.getCurrency();
+        String currency = BudgetLimitsForm.isValidCurrency(form.getCurrency()) ? form.getCurrency() : null;
         // A form rendered before months existed has no month: it means the current one.
         YearMonth month = parseMonth(form.getMonth());
-        if (month == null) {
-            redirect.addFlashAttribute("error", "customize.monthInvalid");
-            return "redirect:/customize";
-        }
-        if (!BudgetLimitsForm.isValidCurrency(currency)) {
-            redirect.addFlashAttribute("error", "customize.currencyInvalid");
-            return backTo(DEFAULT_CURRENCY, month, redirect);
+        if (month == null || currency == null) {
+            // Whichever part is valid is kept, so the user lands where they were.
+            redirect.addFlashAttribute("error", month == null ? "customize.monthInvalid" : "customize.currencyInvalid");
+            return backTo(currency, month, redirect);
         }
         Map<Long, BigDecimal> limits = new HashMap<>();
         Set<Long> invalid = new HashSet<>();
@@ -133,23 +144,30 @@ public class CustomizeController {
         return backTo(currency, month, redirect);
     }
 
-    /** The month of a posted form: blank is the current month, anything unparseable or out of range is null. */
+    private boolean isEditable(YearMonth month) {
+        YearMonth now = YearMonth.now(clock);
+        return !month.isBefore(now.minusMonths(MONTHS_BACK_ALLOWED)) && !month.isAfter(now.plusMonths(MONTHS_AHEAD_ALLOWED));
+    }
+
+    /** The month of a posted form: blank is the current month, anything unparseable or outside the window is null. */
     private YearMonth parseMonth(String typed) {
         if (typed == null || typed.isBlank()) {
             return YearMonth.now(clock);
         }
         try {
             YearMonth parsed = YearMonth.parse(typed.trim());
-            return PeriodResolver.isSupportedYear(parsed.getYear()) ? parsed : null;
+            return PeriodResolver.isSupportedYear(parsed.getYear()) && isEditable(parsed) ? parsed : null;
         } catch (DateTimeException e) {
             return null;
         }
     }
 
-    /** The page again, in the month and currency that were being edited. */
+    /** The page again, in the month and currency that were being edited (either may be unknown: null). */
     private static String backTo(String currency, YearMonth month, RedirectAttributes redirect) {
-        redirect.addAttribute("month", month.toString());
-        if (!DEFAULT_CURRENCY.equals(currency)) {
+        if (month != null) {
+            redirect.addAttribute("month", month.toString());
+        }
+        if (currency != null && !DEFAULT_CURRENCY.equals(currency)) {
             redirect.addAttribute("currency", currency);
         }
         return "redirect:/customize";

@@ -39,6 +39,9 @@ class BudgetServiceTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     private BudgetService service;
     private long userId;
     private long otherUserId;
@@ -46,7 +49,7 @@ class BudgetServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BudgetService(budgetRepository, categoryRepository);
+        service = new BudgetService(budgetRepository, categoryRepository, transactionManager);
         userId = Owners.create(userRepository, "a@example.com");
         otherUserId = Owners.create(userRepository, "b@example.com");
         ocio = categoryRepository.save(new Category(userId, "Ocio", "ocio"));

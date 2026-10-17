@@ -208,6 +208,18 @@ class CustomizeControllerTest {
     }
 
     @Test
+    void theMonthIsBoundedToTenYearsBackAndTwoAhead_andTheLinksDisappearAtTheEdges() throws Exception {
+        twoCategoriesWithAnEuroBudgetOnOcio();
+
+        assertThat(page("/customize?month=2016-10")).contains("octubre 2016")
+                .doesNotContain("month=2016-09").contains("month=2016-11");
+        assertThat(page("/customize?month=2028-10")).contains("octubre 2028")
+                .doesNotContain("month=2028-11").contains("month=2028-09");
+        assertThat(page("/customize?month=2016-09")).as("one month too far back").contains("octubre 2026");
+        assertThat(page("/customize?month=2028-11")).as("one month too far ahead").contains("octubre 2026");
+    }
+
+    @Test
     void aMalformedOrOutOfRangeMonthFallsBackToTheCurrentOne() throws Exception {
         twoCategoriesWithAnEuroBudgetOnOcio();
 
@@ -240,8 +252,33 @@ class CustomizeControllerTest {
     }
 
     @Test
+    void theLimitsOfTheWindowAreAcceptedWhenPosted() throws Exception {
+        for (String edge : new String[] {"2016-10", "2028-10"}) {
+            mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                            .param("currency", "EUR").param("month", edge).param("limits[3]", "10"))
+                    .andExpect(redirectedUrl("/customize?month=" + edge))
+                    .andExpect(flash().attribute("notice", "customize.budgetsSaved"));
+        }
+    }
+
+    @Test
+    void aFailedPostKeepsWhicheverOfMonthAndCurrencyWasValid() throws Exception {
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "USD").param("month", "nope").param("limits[3]", "10"))
+                .andExpect(redirectedUrl("/customize?currency=USD"))
+                .andExpect(flash().attribute("error", "customize.monthInvalid"));
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "EURO").param("month", "2026-11").param("limits[3]", "10"))
+                .andExpect(redirectedUrl("/customize?month=2026-11"))
+                .andExpect(flash().attribute("error", "customize.currencyInvalid"));
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "EURO").param("month", "nope").param("limits[3]", "10"))
+                .andExpect(redirectedUrl("/customize"));
+    }
+
+    @Test
     void aMalformedPostedMonthSavesNothing() throws Exception {
-        for (String bad : new String[] {"nope", "2026-13", "1500-01", "2026-11-05"}) {
+        for (String bad : new String[] {"nope", "2026-13", "1500-01", "2026-11-05", "2016-09", "2028-11"}) {
             mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
                             .param("currency", "EUR").param("month", bad).param("limits[3]", "10"))
                     .andExpect(redirectedUrl("/customize"))

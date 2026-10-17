@@ -24,15 +24,19 @@
     <section class="card form" th:unless="${rows.isEmpty()}">
         <h2 class="card-title" th:text="#{customize.budget(${currency})}">Monthly budget (EUR)</h2>
         <div class="period-bar">
-            <a class="icon-button" th:href="@{/customize(month=${previousMonth},currency=${currency})}"
+            <a class="icon-button" th:if="${previousMonth != null}"
+               th:href="@{/customize(month=${previousMonth},currency=${currency})}"
                th:aria-label="#{dashboard.previousMonth}" th:title="#{dashboard.previousMonth}">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
             </a>
-            <span class="period-label period-picker" th:text="${monthLabel}">June 2026</span>
-            <a class="icon-button" th:href="@{/customize(month=${nextMonth},currency=${currency})}"
+            <span class="icon-button-spacer" th:unless="${previousMonth != null}" aria-hidden="true"></span>
+            <span class="period-label month-label" th:text="${monthLabel}">June 2026</span>
+            <a class="icon-button" th:if="${nextMonth != null}"
+               th:href="@{/customize(month=${nextMonth},currency=${currency})}"
                th:aria-label="#{dashboard.nextMonth}" th:title="#{dashboard.nextMonth}">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
             </a>
+            <span class="icon-button-spacer" th:unless="${nextMonth != null}" aria-hidden="true"></span>
         </div>
         <p class="muted" th:text="#{customize.budgets.effective(${monthLabel})}">
             Applies from June 2026 until you change it. Earlier months are not touched.</p>

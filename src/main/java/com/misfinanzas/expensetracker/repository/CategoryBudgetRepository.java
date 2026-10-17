@@ -48,6 +48,19 @@ public interface CategoryBudgetRepository extends Repository<CategoryBudget, Lon
     List<CategoryBudget> findInForce(@Param("userId") Long userId, @Param("currency") String currency,
                                      @Param("month") LocalDate month);
 
+    /** The versions of every currency that started on or before {@code month}, oldest first. */
+    @Query("SELECT b FROM CategoryBudget b WHERE b.userId = :userId AND b.effectiveFrom <= :month"
+            + " ORDER BY b.effectiveFrom")
+    List<CategoryBudget> findStartedBy(@Param("userId") Long userId, @Param("month") LocalDate month);
+
+    /** Removes the "no budget" versions of one category in one currency (used when merging categories). */
+    @Transactional
+    @Modifying
+    @Query("DELETE FROM CategoryBudget b WHERE b.userId = :userId AND b.category.id = :categoryId"
+            + " AND b.currency = :currency AND b.monthlyLimit IS NULL")
+    int deleteTombstones(@Param("userId") Long userId, @Param("categoryId") Long categoryId,
+                         @Param("currency") String currency);
+
     /** The version of one category and currency that starts exactly in {@code effectiveFrom}, if any. */
     Optional<CategoryBudget> findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(Long userId, Long categoryId,
                                                                                 String currency,

@@ -51,7 +51,7 @@
     <section class="card insight-card">
         <div class="card-header">
             <h2 class="card-title" th:text="#{budgets.heading}">Budgets</h2>
-            <a class="button button-ghost button-small" th:href="${cur == 'EUR'} ? @{/customize(month=${currentPeriod})}
+            <a class="button button-ghost button-small" th:href="${cur == defaultCurrency} ? @{/customize(month=${currentPeriod})}
                   : @{/customize(month=${currentPeriod},currency=${cur})}"
                th:text="#{budgets.manage}">Manage</a>
         </div>

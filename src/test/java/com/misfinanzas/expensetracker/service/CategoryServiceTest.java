@@ -287,6 +287,46 @@ class CategoryServiceTest {
     }
 
     @Test
+    void mergeTreatsATargetWithOnlyTombstonesInACurrencyAsHavingNoBudgetThere() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, bares, "EUR", LocalDate.of(2026, 11, 1), "90.00");
+        // Same month as a source version: it would collide on the unique key if it were kept.
+        budget(user, restaurantes, "EUR", LocalDate.of(2026, 11, 1), null);
+        budget(user, restaurantes, "EUR", LocalDate.of(2027, 2, 1), null);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).extracting(b -> b.getCategory().getId(),
+                        CategoryBudget::getEffectiveFrom, CategoryBudget::getMonthlyLimit)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), CategoryBudget.FROM_THE_BEGINNING,
+                                new BigDecimal("80.00")),
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), LocalDate.of(2026, 11, 1),
+                                new BigDecimal("90.00")));
+    }
+
+    @Test
+    void mergeKeepsATargetThatHasALimitInTheCurrencyEvenIfItAlsoHasTombstones() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, restaurantes, "EUR", "200.00");
+        budget(user, restaurantes, "EUR", LocalDate.of(2027, 2, 1), null);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).extracting(CategoryBudget::getEffectiveFrom,
+                        CategoryBudget::getMonthlyLimit)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(CategoryBudget.FROM_THE_BEGINNING, new BigDecimal("200.00")),
+                        org.assertj.core.groups.Tuple.tuple(LocalDate.of(2027, 2, 1), null));
+    }
+
+    @Test
     void mergeDropsEveryVersionOfTheSourceCurrencyWhenTheTargetHasBudgetsThere() {
         Category bares = category(user, "Bares");
         Category restaurantes = category(user, "Restaurantes");

@@ -56,6 +56,7 @@ public class InsightsController {
         model.addAttribute("periodStart", resolved.from());
         model.addAttribute("currencies", currencies);
         model.addAttribute("selectedCurrency", selectedCurrency);
+        model.addAttribute("defaultCurrency", DashboardController.DEFAULT_CURRENCY);
         model.addAttribute("insights", insights);
         // One page assigner, used in display order, so same-type items never repeat a variant.
         ToneCopy.Page copy = toneCopy.page(tone, month, locale);
