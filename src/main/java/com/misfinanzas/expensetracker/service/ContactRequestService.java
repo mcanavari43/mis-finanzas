@@ -69,6 +69,18 @@ public class ContactRequestService {
         public boolean handled() {
             return request.isHandled() || invitation == InvitationState.ACCEPTED;
         }
+
+        /** The first letters of the first two words of the name, upper-cased, for the avatar. */
+        public String initials() {
+            StringBuilder initials = new StringBuilder();
+            int words = 0;
+            for (String word : request.getName().strip().split("\s+")) {
+                if (!word.isEmpty() && words++ < 2) {
+                    initials.appendCodePoint(word.codePointAt(0));
+                }
+            }
+            return initials.isEmpty() ? "?" : initials.toString().toUpperCase(Locale.ROOT);
+        }
     }
 
     /** What a visitor sent, already trimmed and validated by the form. */
@@ -140,8 +152,16 @@ public class ContactRequestService {
      * are left out unless {@code includeAccepted}.
      */
     public List<Row> list(boolean includeAccepted) {
-        List<ContactRequest> found = includeAccepted ? requests.findTop200ByOrderByCreatedAtDescIdDesc()
-                : requests.findNotAccepted(PageRequest.of(0, LIST_LIMIT));
+        return rows(includeAccepted ? requests.findTop200ByOrderByCreatedAtDescIdDesc()
+                : requests.findNotAccepted(PageRequest.of(0, LIST_LIMIT)));
+    }
+
+    /** The latest open requests, newest first: not marked as answered and with no accepted invitation. */
+    public List<Row> listOpen() {
+        return rows(requests.findOpen(PageRequest.of(0, LIST_LIMIT)));
+    }
+
+    private List<Row> rows(List<ContactRequest> found) {
         List<Long> invitationIds = found.stream().map(ContactRequest::getInvitationId).filter(Objects::nonNull)
                 .toList();
         Map<Long, AccountToken> invitations = invitationIds.isEmpty() ? Map.of()

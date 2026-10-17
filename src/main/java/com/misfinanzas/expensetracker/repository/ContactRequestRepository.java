@@ -37,6 +37,15 @@ public interface ContactRequestRepository extends Repository<ContactRequest, Lon
             """)
     List<ContactRequest> findNotAccepted(Pageable page);
 
+    /** The open requests themselves (see {@link #countOpen}), newest first. */
+    @Query("""
+            SELECT r FROM ContactRequest r
+            WHERE r.handledAt IS NULL
+              AND NOT EXISTS (SELECT t FROM AccountToken t WHERE t.id = r.invitationId AND t.usedAt IS NOT NULL)
+            ORDER BY r.createdAt DESC, r.id DESC
+            """)
+    List<ContactRequest> findOpen(Pageable page);
+
     /** Requests nobody has answered yet: not marked as answered and no accepted invitation. */
     @Query("""
             SELECT COUNT(r) FROM ContactRequest r

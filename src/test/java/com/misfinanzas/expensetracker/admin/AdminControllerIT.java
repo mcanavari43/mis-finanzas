@@ -1012,40 +1012,167 @@ class AdminControllerIT {
 
     // ---- contact requests -------------------------------------------------------------------
 
+    private String requestsPage(String... params) throws Exception {
+        var get = get("/admin/requests").with(user(adminPrincipal));
+        for (int i = 0; i < params.length; i += 2) {
+            get = get.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(get).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andReturn().getResponse().getContentAsString();
+    }
+
     @Test
-    void theRequestsPageListsEveryAnswerNewestFirstAndTheTabCountsTheOpenOnes() throws Exception {
+    void theListShowsTheOpenRequestsNewestFirstWithAPreviewAndTheNavigationCountsThem() throws Exception {
+        long ana = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        contactRequest("Cora", Instant.parse("2026-10-14T09:00:00Z"));
+        long ben = contactRequest("Ben", Instant.parse("2026-10-13T18:30:00Z"));
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+
+        String body = requestsPage();
+
+        // Pendientes is the default: the answered request is not listed; the others are, newest first.
+        assertThat(body).contains("Wish of Ana", "Wish of Cora", "datetime=\"2026-10-12T09:00:00Z\"")
+                .doesNotContain("Wish of Ben");
+        assertThat(body.indexOf("Wish of Cora")).isLessThan(body.indexOf("Wish of Ana"));
+        // Avatar initials, an unread dot with text for screen readers, and each row links to its detail.
+        assertThat(body).contains(">A<", ">C<", "<span class=\"visually-hidden\">Sin responder</span>",
+                "href=\"/admin/requests?selected=" + ana + "\"");
+        // No selection: no detail, a hint instead.
+        assertThat(body).doesNotContain("class=\"card admin-detail\"").contains("Elige una solicitud");
+        assertThat(body).containsPattern("<span class=\"pill admin-count\">2</span>");
+        // The shell: one h1, the four sections in order, the current one marked.
+        assertThat(count(body, "<h1")).isEqualTo(1);
+        assertThat(body).containsPattern("(?s)/admin/requests\"\\s+aria-current=\"page\".*/admin/invitations.*"
+                + "/admin/users.*/admin/activity");
+    }
+
+    @Test
+    void theAllFilterListsEveryRequestIncludingTheAnsweredOnes() throws Exception {
         contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
         long ben = contactRequest("Ben", Instant.parse("2026-10-13T18:30:00Z"));
         jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
 
-        String body = mockMvc.perform(get("/admin/requests").with(user(adminPrincipal)))
-                .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andReturn().getResponse().getContentAsString();
+        String body = requestsPage("filter", "all");
 
-        assertThat(body).contains("ana@example.org", "Otra app", "Fintonic", "Too many ads.\nAnd slow.",
-                "Wish of Ana", "datetime=\"2026-10-12T09:00:00Z\"", "datetime=\"2026-10-13T18:30:00Z\"", "Sin responder", "Respondida",
-                "Marcar como respondida", "Marcar como sin responder", "IT");
-        assertThat(body.indexOf("Wish of Ben")).isLessThan(body.indexOf("Wish of Ana"));
-        assertThat(body).containsPattern("<span class=\"pill admin-count\">1</span>");
-        assertThat(body).containsPattern("<form action=\"/admin/requests/delete\" method=\"post\"\\s+"
-                + "data-confirm=\"¿Borrar esta solicitud\\? No se puede deshacer.\"><input type=\"hidden\" name=\"_csrf\"");
+        assertThat(body).contains("Wish of Ana", "Wish of Ben", "href=\"/admin/requests?filter=all&amp;selected=" + ben + "\"");
+        // The answered one carries no dot.
+        assertThat(body.substring(body.indexOf("Wish of Ben"), body.indexOf("Wish of Ana")))
+                .doesNotContain("Sin responder");
+        // An unknown filter value is the default one.
+        assertThat(requestsPage("filter", "bogus")).contains("Wish of Ana").doesNotContain("Wish of Ben");
     }
 
     @Test
-    void theOtherAdminPagesShowTheOpenCountToo() throws Exception {
+    void aSelectedRequestShowsItsDetailWithOneInviteActionAndASeparateDelete() throws Exception {
+        long ana = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        long cora = contactRequest("Cora", Instant.parse("2026-10-14T09:00:00Z"));
+
+        String body = requestsPage("selected", String.valueOf(ana));
+
+        assertThat(body).contains("class=\"card admin-detail\"", "ana@example.org", "Otra app", "Fintonic",
+                "Too many ads.\nAnd slow.", "Wish of Ana", "Marcar como respondida", "Borrar", "has-selection", "is-detail");
+        assertThat(count(body, "button-primary")).isEqualTo(1);
+        assertThat(body).containsPattern("<form class=\"admin-danger-zone\" action=\"/admin/requests/delete\" method=\"post\"\\s+"
+                + "data-confirm=\"¿Borrar esta solicitud\\? No se puede deshacer.\"><input type=\"hidden\" name=\"_csrf\"");
+        // The other request is still listed; only the selected row is marked as current.
+        assertThat(body).contains("Wish of Cora");
+        assertThat(body).containsPattern("(?s)selected=" + ana + "\"\\s+aria-current=\"true\"")
+                .doesNotContainPattern("(?s)selected=" + cora + "\"\\s+aria-current");
+    }
+
+    @Test
+    void anUnknownOrMalformedSelectionShowsThePlainListNotAnError() throws Exception {
         contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
 
-        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity"}) {
-            assertThat(mockMvc.perform(get(page).with(user(adminPrincipal))).andReturn().getResponse()
-                    .getContentAsString()).as(page).containsPattern("<span class=\"pill admin-count\">1</span>");
+        for (String selected : new String[] {"999999", "abc", "-4", "0", "", "1e3", "99999999999999999999"}) {
+            String body = requestsPage("selected", selected);
+            assertThat(body).as("selected=%s", selected).contains("Wish of Ana")
+                    .doesNotContain("class=\"card admin-detail\"").doesNotContain("has-selection");
         }
     }
 
     @Test
-    void withNoOpenRequestsTheTabShowsNoCount() throws Exception {
-        assertThat(mockMvc.perform(get("/admin/requests").with(user(adminPrincipal))).andReturn().getResponse()
-                .getContentAsString()).contains("Todavía no hay solicitudes.").doesNotContain("admin-count");
+    void aSelectedRequestIsShownEvenWhenTheFilterHidesIt() throws Exception {
+        long ben = contactRequest("Ben", Instant.parse("2026-10-13T18:30:00Z"));
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+
+        String body = requestsPage("selected", String.valueOf(ben));
+
+        assertThat(body).contains("class=\"card admin-detail\"", "Respondida", "Marcar como sin responder")
+                .contains("No hay solicitudes pendientes.");
+    }
+
+    @Test
+    void theDetailOffersTheInviteActionOfTheChosenChannel() throws Exception {
+        long wa = contactRequest("Wanda", Instant.parse("2026-10-12T09:00:00Z"));
+        jdbc.update("UPDATE contact_request SET contact = '+393331234567', contact_channel = 'WHATSAPP' WHERE id = ?", wa);
+        long mail = contactRequest("Mila", Instant.parse("2026-10-13T09:00:00Z"));
+        jdbc.update("UPDATE contact_request SET contact_channel = 'EMAIL' WHERE id = ?", mail);
+        long old = contactRequest("Olga", Instant.parse("2026-10-14T09:00:00Z"));
+
+        assertThat(requestsPage("selected", String.valueOf(wa))).contains("Invitar por WhatsApp")
+                .doesNotContain("Invitar por mail");
+        assertThat(requestsPage("selected", String.valueOf(mail))).contains("Invitar por mail")
+                .doesNotContain("Invitar por WhatsApp");
+        assertThat(requestsPage("selected", String.valueOf(old))).containsPattern(">\\s*Invitar\\s*</button>");
+    }
+
+    @Test
+    void anAcceptedRequestHasNoInviteActionAndAnInvitedOneShowsItsCountdownInstead() throws Exception {
+        long ana = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        long ben = contactRequest("Ben", Instant.parse("2026-10-13T09:00:00Z"));
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at, label)"
+                + " VALUES ('INVITATION', 'hash-ana', ?, NOW(), DATEADD('HOUR', 20, NOW()), 'Ana')", boss);
+        jdbc.update("UPDATE contact_request SET invitation_id = (SELECT id FROM account_token WHERE label = 'Ana')"
+                + " WHERE id = ?", ana);
+
+        String invited = requestsPage("selected", String.valueOf(ana));
+        assertThat(invited).contains("Invitación enviada · vence en 19 h").doesNotContain("button-primary");
+
+        jdbc.update("UPDATE account_token SET used_at = NOW() WHERE label = 'Ana'");
+        String accepted = requestsPage("filter", "all", "selected", String.valueOf(ana));
+        assertThat(accepted).contains("Invitación aceptada: ya tiene cuenta.", "Aceptada")
+                .doesNotContain("button-primary").doesNotContain("Marcar como respondida");
+        assertThat(requestsPage("selected", String.valueOf(ben))).contains("button-primary");
+    }
+
+    @Test
+    void theNavigationShowsTheOpenRequestsAndTheAccountsOnEveryAdminPage() throws Exception {
+        contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        long accounts = jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class);
+
+        for (String page : new String[] {"/admin/users", "/admin/invitations", "/admin/activity", "/admin/requests"}) {
+            String body = mockMvc.perform(get(page).with(user(adminPrincipal))).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(body).as(page).containsPattern("<span class=\"pill admin-count\">1</span>")
+                    .containsPattern("<span class=\"admin-count-plain\"[^>]*>" + accounts + "</span>");
+            assertThat(count(body, "aria-current=\"page\"")).as(page).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void withNoOpenRequestsTheNavigationShowsNoRequestCount() throws Exception {
+        String body = requestsPage();
+        assertThat(body).contains("No hay solicitudes pendientes.").doesNotContain("pill admin-count");
+        assertThat(requestsPage("filter", "all")).contains("Todavía no hay solicitudes.");
+    }
+
+    @Test
+    void nobodyButTheAdminSeesARequestThroughTheListOrTheSelection() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+        for (String[] params : new String[][] {{}, {"selected", String.valueOf(request)}, {"filter", "all"}}) {
+            var normal = get("/admin/requests").with(user(TestUsers.principal(ana)));
+            var anonymous = get("/admin/requests");
+            for (int i = 0; i < params.length; i += 2) {
+                normal = normal.param(params[i], params[i + 1]);
+                anonymous = anonymous.param(params[i], params[i + 1]);
+            }
+            String body = mockMvc.perform(normal).andExpect(status().isNotFound()).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(body).doesNotContain("Wish of Ana");
+            mockMvc.perform(anonymous).andExpect(status().isNotFound());
+        }
     }
 
     @Test
@@ -1054,7 +1181,7 @@ class AdminControllerIT {
 
         mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
                         .param("id", String.valueOf(request)))
-                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(redirectedUrl("/admin/requests?selected=" + request))
                 .andExpect(flash().attribute("notice", "admin.requests.handledNotice"));
         assertThat(jdbc.queryForObject("SELECT handled_at IS NOT NULL FROM contact_request", Boolean.class)).isTrue();
 
@@ -1062,6 +1189,22 @@ class AdminControllerIT {
                         .param("id", String.valueOf(request)))
                 .andExpect(flash().attribute("notice", "admin.requests.openNotice"));
         assertThat(jdbc.queryForObject("SELECT handled_at IS NULL FROM contact_request", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void theFilterSurvivesAnActionOnARequest() throws Exception {
+        long request = contactRequest("Ana", Instant.parse("2026-10-12T09:00:00Z"));
+
+        mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)).param("filter", "all"))
+                .andExpect(redirectedUrl("/admin/requests?filter=all&selected=" + request));
+        mockMvc.perform(post("/admin/requests/delete").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(request)).param("filter", "all"))
+                .andExpect(redirectedUrl("/admin/requests?filter=all"));
+        // Anything but "all" is the default filter, so it never reaches the redirect.
+        mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", "999999").param("filter", "//evil.example"))
+                .andExpect(redirectedUrl("/admin/requests"));
     }
 
     @Test

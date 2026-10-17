@@ -253,6 +253,24 @@ class ContactRequestServiceTest {
     }
 
     @Test
+    void theOpenListUsesTheOpenQueryAndNeverTheFullOne() {
+        ContactRequest ana = request("Ana", null);
+        when(repository.findOpen(any())).thenReturn(List.of(ana));
+
+        assertThat(service.listOpen()).extracting(Row::request).containsExactly(ana);
+        verify(repository, never()).findNotAccepted(any());
+        verify(repository, never()).findTop200ByOrderByCreatedAtDescIdDesc();
+    }
+
+    @Test
+    void theAvatarInitialsAreTheFirstLettersOfTheFirstTwoWords() {
+        assertThat(new Row(request("maría rossi", null), InvitationState.NONE, null).initials()).isEqualTo("MR");
+        assertThat(new Row(request("  Ana  ", null), InvitationState.NONE, null).initials()).isEqualTo("A");
+        assertThat(new Row(request("Juan Carlos Pérez", null), InvitationState.NONE, null).initials()).isEqualTo("JC");
+        assertThat(new Row(request("Éva", null), InvitationState.NONE, null).initials()).isEqualTo("É");
+    }
+
+    @Test
     void aFirstInvitationIsLinkedOnlyToARequestWithoutOne() {
         when(repository.linkFirstInvitation(5, 9)).thenReturn(1);
 
