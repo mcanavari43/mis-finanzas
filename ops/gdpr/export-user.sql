@@ -73,7 +73,11 @@ SELECT json_build_object(
                    'category_id', b.category_id,
                    'category', c.display_name,
                    'currency', b.currency,
-                   'monthly_limit', b.monthly_limit) ORDER BY b.category_id, b.currency)
+                   -- A budget is a version that applies from effective_from (the first day of a month) until
+                   -- the next one. monthly_limit is null and no_budget true for "no budget from that month".
+                   'effective_from', b.effective_from,
+                   'monthly_limit', b.monthly_limit,
+                   'no_budget', b.monthly_limit IS NULL) ORDER BY b.category_id, b.currency, b.effective_from)
         FROM category_budgets b
         JOIN target t ON b.user_id = t.id
         JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id), '[]'::json),
