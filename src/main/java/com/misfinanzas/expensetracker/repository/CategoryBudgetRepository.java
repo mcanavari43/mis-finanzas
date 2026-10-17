@@ -7,6 +7,7 @@ import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,15 +34,26 @@ public interface CategoryBudgetRepository extends Repository<CategoryBudget, Lon
 
     Optional<CategoryBudget> findByIdAndUserId(Long id, Long userId);
 
-    /** The user's budgets, grouped by currency and then category name. */
-    @Query("SELECT b FROM CategoryBudget b WHERE b.userId = :userId ORDER BY b.currency, b.category.displayName")
+    /** Every version of the user's budgets, grouped by currency, category name and then month. */
+    @Query("SELECT b FROM CategoryBudget b WHERE b.userId = :userId"
+            + " ORDER BY b.currency, b.category.displayName, b.effectiveFrom")
     List<CategoryBudget> findAllOrdered(@Param("userId") Long userId);
 
-    List<CategoryBudget> findByUserIdAndCurrency(Long userId, String currency);
+    /**
+     * The versions of one currency that started on or before {@code month} (the first day of a month), oldest
+     * first. The latest version of each category is the one in force in that month.
+     */
+    @Query("SELECT b FROM CategoryBudget b WHERE b.userId = :userId AND b.currency = :currency"
+            + " AND b.effectiveFrom <= :month ORDER BY b.effectiveFrom")
+    List<CategoryBudget> findInForce(@Param("userId") Long userId, @Param("currency") String currency,
+                                     @Param("month") LocalDate month);
 
-    Optional<CategoryBudget> findByUserIdAndCategoryIdAndCurrency(Long userId, Long categoryId, String currency);
+    /** The version of one category and currency that starts exactly in {@code effectiveFrom}, if any. */
+    Optional<CategoryBudget> findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(Long userId, Long categoryId,
+                                                                                String currency,
+                                                                                LocalDate effectiveFrom);
 
-    /** The user's budgets of one category, one per currency. */
+    /** Every version of the user's budgets of one category, in every currency. */
     List<CategoryBudget> findByUserIdAndCategoryId(Long userId, Long categoryId);
 
     @Transactional

@@ -107,7 +107,8 @@ class LegacyDataImporterPostgresIT {
         jdbc.update("INSERT INTO categories (user_id, display_name, normalized_key) VALUES (?, 'Nueva', 'nueva')", ownerId);
         jdbc.update("INSERT INTO transactions (user_id, type, amount, currency, date, concept, created_at, updated_at)"
                 + " VALUES (?, 'INCOME', 1, 'EUR', DATE '2026-03-01', 'Nueva', NOW(), NOW())", ownerId);
-        jdbc.update("INSERT INTO category_budgets (user_id, category_id, currency, monthly_limit) VALUES (?, 1, 'USD', 10)",
+        jdbc.update("INSERT INTO category_budgets (user_id, category_id, currency, effective_from, monthly_limit)"
+                + " VALUES (?, 1, 'USD', DATE '2026-06-01', 10)",
                 ownerId);
         assertThat(jdbc.queryForObject("SELECT id FROM categories WHERE normalized_key = 'nueva'", Long.class))
                 .isEqualTo(11L);

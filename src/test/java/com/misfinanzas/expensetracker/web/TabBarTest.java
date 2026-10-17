@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** The bottom tab bar of the layout, rendered through the Customize page. */
 @WebMvcTest(CustomizeController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@org.springframework.context.annotation.Import(com.misfinanzas.expensetracker.support.PinnedClockConfig.class)
 class TabBarTest {
 
     @Autowired

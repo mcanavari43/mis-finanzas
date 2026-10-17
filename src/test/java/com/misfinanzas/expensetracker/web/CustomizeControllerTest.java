@@ -5,18 +5,21 @@ import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.CategoryService.CategoryOverview;
+import com.misfinanzas.expensetracker.support.PinnedClockConfig;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(CustomizeController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
+@Import(PinnedClockConfig.class)
 class CustomizeControllerTest {
 
     @Autowired
@@ -56,6 +60,10 @@ class CustomizeControllerTest {
 
     @MockitoBean
     private BudgetService budgetService;
+
+    /** The month the pinned test clock is in. */
+    private static final YearMonth OCTOBER = PinnedClockConfig.CURRENT_MONTH;
+    private static final YearMonth NOVEMBER = OCTOBER.plusMonths(1);
 
     private static Category category(long id, String name, int slot) {
         Category category = new Category(1L, name, name.toLowerCase(java.util.Locale.ROOT), slot);
@@ -68,8 +76,7 @@ class CustomizeControllerTest {
         when(categoryService.overview(1L)).thenReturn(List.of(
                 new CategoryOverview(ocio, 4, true),
                 new CategoryOverview(category(4, "Ropa", 2), 0, false)));
-        when(budgetService.findByCurrency(1L, "EUR"))
-                .thenReturn(List.of(new CategoryBudget(1L, ocio, "EUR", new BigDecimal("150.00"))));
+        when(budgetService.limitsInForce(1L, "EUR", OCTOBER)).thenReturn(Map.of(3L, new BigDecimal("150.00")));
     }
 
     private String page(String url) throws Exception {
@@ -139,17 +146,18 @@ class CustomizeControllerTest {
     void theCurrencyCanBeChosen_andOtherBudgetCurrenciesAreLinked() throws Exception {
         Category ocio = category(3, "Ocio", 5);
         when(categoryService.overview(1L)).thenReturn(List.of(new CategoryOverview(ocio, 1, true)));
-        when(budgetService.findByCurrency(1L, "USD"))
-                .thenReturn(List.of(new CategoryBudget(1L, ocio, "USD", new BigDecimal("40.00"))));
+        when(budgetService.limitsInForce(1L, "USD", OCTOBER)).thenReturn(Map.of(3L, new BigDecimal("40.00")));
         when(budgetService.findAll(1L)).thenReturn(List.of(
-                new CategoryBudget(1L, ocio, "EUR", new BigDecimal("150.00")),
-                new CategoryBudget(1L, ocio, "USD", new BigDecimal("40.00"))));
+                new CategoryBudget(1L, ocio, "EUR", CategoryBudget.FROM_THE_BEGINNING, new BigDecimal("150.00")),
+                new CategoryBudget(1L, ocio, "EUR", NOVEMBER.atDay(1), null),
+                new CategoryBudget(1L, ocio, "USD", CategoryBudget.FROM_THE_BEGINNING, new BigDecimal("40.00"))));
 
         String usd = page("/customize?currency=usd");
         assertThat(usd).containsPattern("name=\"limits\\[3\\]\"[^>]*value=\"40.00\"")
                 .contains("type=\"hidden\" name=\"currency\" value=\"USD\"")
                 .contains("Presupuesto mensual (USD)")
-                .contains("href=\"/customize?currency=EUR\"");
+                .contains("href=\"/customize?currency=EUR&amp;month=2026-10\"");
+        assertThat(usd.split("customize\\?currency=EUR", -1)).as("one link per other currency").hasSize(2);
 
         String invalid = page("/customize?currency=euro");
         assertThat(invalid).contains("type=\"hidden\" name=\"currency\" value=\"EUR\"");
@@ -165,27 +173,102 @@ class CustomizeControllerTest {
         assertThat(html).contains("<h1 class=\"page-title\">Personalizza</h1>");
     }
 
+    // ---- the month being edited -----------------------------------------------------------
+
+    @Test
+    void theMonthDefaultsToTheCurrentOneAndOffersPreviousAndNextLinksKeepingTheCurrency() throws Exception {
+        twoCategoriesWithAnEuroBudgetOnOcio();
+
+        String html = page("/customize");
+
+        assertThat(html).contains("octubre 2026")
+                .contains("href=\"/customize?month=2026-09&amp;currency=EUR\"")
+                .contains("href=\"/customize?month=2026-11&amp;currency=EUR\"")
+                .contains("Vale desde octubre 2026 hasta que lo cambies. Los meses anteriores no se tocan.")
+                .containsPattern("type=\"hidden\" name=\"month\" value=\"2026-10\"");
+        verify(budgetService).limitsInForce(1L, "EUR", OCTOBER);
+    }
+
+    @Test
+    void aGivenMonthPrefillsTheLimitsInForceThenAndIsKeptByTheCurrencySwitch() throws Exception {
+        Category ocio = category(3, "Ocio", 5);
+        when(categoryService.overview(1L)).thenReturn(List.of(new CategoryOverview(ocio, 1, true)));
+        when(budgetService.limitsInForce(1L, "USD", NOVEMBER)).thenReturn(Map.of(3L, new BigDecimal("90.00")));
+
+        String html = page("/customize?month=2026-11&currency=USD");
+
+        assertThat(html).containsPattern("name=\"limits\\[3\\]\"[^>]*value=\"90.00\"")
+                .contains("noviembre 2026")
+                .containsPattern("type=\"hidden\" name=\"month\" value=\"2026-11\"")
+                .contains("href=\"/customize?month=2026-10&amp;currency=USD\"")
+                .contains("href=\"/customize?month=2026-12&amp;currency=USD\"");
+        assertThat(html).as("the currency switch form keeps the month")
+                .containsPattern("<form[^>]+action=\"/customize\"[^>]+method=\"get\">\\s*"
+                        + "<input type=\"hidden\" name=\"month\" value=\"2026-11\"");
+    }
+
+    @Test
+    void aMalformedOrOutOfRangeMonthFallsBackToTheCurrentOne() throws Exception {
+        twoCategoriesWithAnEuroBudgetOnOcio();
+
+        for (String bad : new String[] {"nope", "2026-13", "2026-1", "99999-01", "1500-01", "", "2026-10-01"}) {
+            assertThat(page("/customize?month=" + bad)).as(bad)
+                    .contains("octubre 2026")
+                    .containsPattern("type=\"hidden\" name=\"month\" value=\"2026-10\"");
+        }
+    }
+
     // ---- saving the budgets ---------------------------------------------------------------
+
+    @Test
+    void theBudgetsAreSavedFromThePostedMonth_andTheRedirectKeepsMonthAndCurrency() throws Exception {
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "USD").param("month", "2026-11").param("limits[3]", "10.50"))
+                .andExpect(redirectedUrl("/customize?month=2026-11&currency=USD"));
+
+        Map<Long, BigDecimal> expected = new HashMap<>();
+        expected.put(3L, new BigDecimal("10.50"));
+        verify(budgetService).saveMonthlyLimits(1L, "USD", NOVEMBER, expected);
+    }
+
+    @Test
+    void aRejectedFormAlsoReturnsToTheMonthBeingEdited() throws Exception {
+        mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "EUR").param("month", "2026-11").param("limits[3]", "-1"))
+                .andExpect(redirectedUrl("/customize?month=2026-11"))
+                .andExpect(flash().attribute("error", "budgets.limitInvalid"));
+    }
+
+    @Test
+    void aMalformedPostedMonthSavesNothing() throws Exception {
+        for (String bad : new String[] {"nope", "2026-13", "1500-01", "2026-11-05"}) {
+            mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
+                            .param("currency", "EUR").param("month", bad).param("limits[3]", "10"))
+                    .andExpect(redirectedUrl("/customize"))
+                    .andExpect(flash().attribute("error", "customize.monthInvalid"));
+        }
+        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), any(YearMonth.class), anyMap());
+    }
 
     @Test
     void theBudgetsAreSavedInOneSubmit_andAnEmptyOneMeansNoBudget() throws Exception {
         mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(2)))
                         .param("currency", " eur ").param("limits[3]", "200").param("limits[4]", " "))
-                .andExpect(redirectedUrl("/customize"))
+                .andExpect(redirectedUrl("/customize?month=2026-10"))
                 .andExpect(flash().attribute("notice", "customize.budgetsSaved"))
                 .andExpect(flash().attribute("noticeArg", "EUR"));
 
         Map<Long, BigDecimal> expected = new HashMap<>();
         expected.put(3L, new BigDecimal("200"));
         expected.put(4L, null);
-        verify(budgetService).saveMonthlyLimits(2L, "EUR", expected);
+        verify(budgetService).saveMonthlyLimits(2L, "EUR", OCTOBER, expected);
     }
 
     @Test
     void anotherCurrencyReturnsToThatCurrency() throws Exception {
         mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("currency", "USD").param("limits[3]", "10.50"))
-                .andExpect(redirectedUrl("/customize?currency=USD"));
+                .andExpect(redirectedUrl("/customize?month=2026-10&currency=USD"));
     }
 
     @Test
@@ -194,21 +277,21 @@ class CustomizeControllerTest {
             MvcResult result = mockMvc.perform(post("/customize/budgets").with(csrf())
                             .with(user(TestUsers.principal(1)))
                             .param("currency", "EUR").param("limits[3]", "75").param("limits[4]", bad))
-                    .andExpect(redirectedUrl("/customize"))
+                    .andExpect(redirectedUrl("/customize?month=2026-10"))
                     .andExpect(flash().attribute("error", "budgets.limitInvalid"))
                     .andExpect(flash().attribute("invalidLimits", Set.of(4L)))
                     .andReturn();
             @SuppressWarnings("unchecked") Map<Object, Object> typed = (Map<Object, Object>) result.getFlashMap().get("limits");
             assertThat(typed).as(bad).containsEntry(3L, "75").containsEntry(4L, bad);
         }
-        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), anyMap());
+        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), any(YearMonth.class), anyMap());
     }
 
     @Test
     void anInvalidLimitInAnotherCurrencyReturnsToThatCurrency() throws Exception {
         mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("currency", "USD").param("limits[3]", "-1"))
-                .andExpect(redirectedUrl("/customize?currency=USD"))
+                .andExpect(redirectedUrl("/customize?month=2026-10&currency=USD"))
                 .andExpect(flash().attribute("error", "budgets.limitInvalid"));
     }
 
@@ -229,23 +312,23 @@ class CustomizeControllerTest {
                 .containsPattern("name=\"limits\\[4\\]\"[^>]*value=\"1.999\"")
                 .containsPattern("<div class=\"category-budget has-error\">")
                 .contains("role=\"alert\">El límite debe ser un importe positivo con hasta 2 decimales.");
-        verify(budgetService, never()).findByCurrency(anyLong(), anyString());
+        verify(budgetService, never()).limitsInForce(anyLong(), anyString(), any(YearMonth.class));
     }
 
     @Test
     void anInvalidCurrencySavesNothing() throws Exception {
         mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("currency", "EURO").param("limits[3]", "10"))
-                .andExpect(redirectedUrl("/customize"))
+                .andExpect(redirectedUrl("/customize?month=2026-10"))
                 .andExpect(flash().attribute("error", "customize.currencyInvalid"));
 
-        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), anyMap());
+        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), any(YearMonth.class), anyMap());
     }
 
     @Test
     void aCategoryThatIsNotTheUsersIsA404() throws Exception {
         doThrow(new NoSuchElementException("Category not found: 99"))
-                .when(budgetService).saveMonthlyLimits(any(Long.class), any(), any());
+                .when(budgetService).saveMonthlyLimits(any(Long.class), any(), any(), any());
 
         mockMvc.perform(post("/customize/budgets").with(csrf()).with(user(TestUsers.principal(1)))
                         .param("currency", "EUR").param("limits[99]", "10"))
@@ -257,7 +340,7 @@ class CustomizeControllerTest {
         mockMvc.perform(post("/customize/budgets").with(user(TestUsers.principal(1)))
                         .param("currency", "EUR").param("limits[3]", "10"))
                 .andExpect(status().isForbidden());
-        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), anyMap());
+        verify(budgetService, never()).saveMonthlyLimits(anyLong(), anyString(), any(YearMonth.class), anyMap());
     }
 
     @Test

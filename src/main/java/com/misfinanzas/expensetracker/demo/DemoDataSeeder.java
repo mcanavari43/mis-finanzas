@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.config.UserBootstrap;
+import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
@@ -51,6 +52,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     /** Spelling variants that must merge into an existing category. */
     static final List<String> CATEGORY_VARIANTS = List.of("supermercado", "Supermercádo", "restaurantes ");
 
+    /** The demo budgets apply to every month of the demo year, so the demo insights never lose them. */
+    private static final YearMonth FROM_THE_BEGINNING = YearMonth.from(CategoryBudget.FROM_THE_BEGINNING);
     private static final String EUR = "EUR";
     private static final String USD = "USD";
 
@@ -130,7 +133,7 @@ public class DemoDataSeeder implements ApplicationRunner {
             return;
         }
         BUDGETS.forEach((key, limit) -> categoryRepository.findByUserIdAndNormalizedKey(userId, key)
-                .ifPresent(category -> budgetService.save(userId, category.getId(), EUR, limit)));
+                .ifPresent(category -> budgetService.save(userId, category.getId(), EUR, FROM_THE_BEGINNING, limit)));
         log.info("Demo budgets seeded for {}", BUDGETS.keySet());
     }
 

@@ -200,7 +200,12 @@ public class InsightsService {
     private List<BudgetProgress> budgetProgress(long userId, String currency, YearMonth month,
                                                 Map<Long, CategorySeries> series) {
         List<BudgetProgress> progress = new ArrayList<>();
-        for (CategoryBudget budget : budgetRepository.findByUserIdAndCurrency(userId, currency)) {
+        // The limits in force in the viewed month: a later edit never changes an earlier month.
+        for (CategoryBudget budget : BudgetVersions.inForce(
+                budgetRepository.findInForce(userId, currency, month.atDay(1))).values()) {
+            if (budget.isTombstone()) {
+                continue;
+            }
             CategorySeries s = series.get(budget.getCategory().getId());
             BigDecimal spent = s == null ? BigDecimal.ZERO : s.spentIn(month);
             progress.add(BudgetProgress.of(budget.getCategory().getDisplayName(), spent, budget.getMonthlyLimit()));

@@ -19,14 +19,19 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * The Customize page: the user's categories with their colour, usage and monthly budget in one currency.
- * All budgets are saved with one submit (an empty limit means no budget); the category changes post to
+ * The Customize page: the user's categories with their colour, usage and monthly budget in one currency and
+ * one month ({@code ?month=2026-11}, the current month by default). A budget is saved "from that month on":
+ * it does not touch earlier months. All budgets are saved with one submit (an empty limit means no budget from
+ * that month on); the category changes post to
  * {@link CategoryController}, which answers back here. In the demo profile the category management is
  * absent, so the page only edits budgets there.
  */
@@ -40,23 +45,32 @@ public class CustomizeController {
 
     private final CategoryService categoryService;
     private final BudgetService budgetService;
+    private final Clock clock;
 
-    public CustomizeController(CategoryService categoryService, BudgetService budgetService) {
+    public CustomizeController(CategoryService categoryService, BudgetService budgetService, Clock clock) {
         this.categoryService = categoryService;
         this.budgetService = budgetService;
+        this.clock = clock;
     }
 
     @GetMapping
-    public String show(@CurrentUserId long userId, @RequestParam(required = false) String currency, Model model) {
+    public String show(@CurrentUserId long userId, @RequestParam(required = false) String currency,
+                       @RequestParam(required = false) String month, Model model) {
         String normalized = BudgetLimitsForm.normalizeCurrency(currency);
         String chosen = BudgetLimitsForm.isValidCurrency(normalized) ? normalized : DEFAULT_CURRENCY;
+        // Same rules as Insights: a malformed or out-of-range month is the current month.
+        YearMonth chosenMonth = YearMonth.from(PeriodResolver.resolve(month, clock).from());
         if (!model.containsAttribute("limits")) {
             Map<Long, String> limits = new HashMap<>();
-            budgetService.findByCurrency(userId, chosen).forEach(budget ->
-                    limits.put(budget.getCategory().getId(), budget.getMonthlyLimit().toPlainString()));
+            budgetService.limitsInForce(userId, chosen, chosenMonth)
+                    .forEach((categoryId, limit) -> limits.put(categoryId, limit.toPlainString()));
             model.addAttribute("limits", limits);
         }
         model.addAttribute("currency", chosen);
+        model.addAttribute("month", chosenMonth.toString());
+        model.addAttribute("monthStart", chosenMonth.atDay(1));
+        model.addAttribute("previousMonth", chosenMonth.minusMonths(1).toString());
+        model.addAttribute("nextMonth", chosenMonth.plusMonths(1).toString());
         model.addAttribute("rows", categoryService.overview(userId));
         model.addAttribute("otherCurrencies", budgetService.findAll(userId).stream()
                 .map(CategoryBudget::getCurrency)
@@ -68,9 +82,10 @@ public class CustomizeController {
     }
 
     /**
-     * Saves every budget of the form's currency at once; nothing is saved while any limit is invalid. Every
-     * outcome is a redirect back to the page (post/redirect/get): a rejected form flashes what was typed, the
-     * invalid rows and the error, so the page shows them again without re-posting on reload.
+     * Saves every budget of the form's currency from the form's month on, at once; nothing is saved while any
+     * limit is invalid. Every outcome is a redirect back to the page (post/redirect/get): a rejected form
+     * flashes what was typed, the invalid rows and the error, so the page shows them again without re-posting on
+     * reload.
      */
     @PostMapping("/budgets")
     public String saveBudgets(@CurrentUserId long userId, @ModelAttribute("budgetsForm") BudgetLimitsForm form,
@@ -80,9 +95,15 @@ public class CustomizeController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String currency = form.getCurrency();
+        // A form rendered before months existed has no month: it means the current one.
+        YearMonth month = parseMonth(form.getMonth());
+        if (month == null) {
+            redirect.addFlashAttribute("error", "customize.monthInvalid");
+            return "redirect:/customize";
+        }
         if (!BudgetLimitsForm.isValidCurrency(currency)) {
             redirect.addFlashAttribute("error", "customize.currencyInvalid");
-            return "redirect:/customize";
+            return backTo(DEFAULT_CURRENCY, month, redirect);
         }
         Map<Long, BigDecimal> limits = new HashMap<>();
         Set<Long> invalid = new HashSet<>();
@@ -103,17 +124,31 @@ public class CustomizeController {
             redirect.addFlashAttribute("limits", new HashMap<>(form.getLimits()));
             redirect.addFlashAttribute("invalidLimits", invalid);
             redirect.addFlashAttribute("error", "budgets.limitInvalid");
-            return backTo(currency, redirect);
+            return backTo(currency, month, redirect);
         }
-        budgetService.saveMonthlyLimits(userId, currency, limits);
-        log.info("Budgets saved: currency={} categories={}", currency, limits.size());
+        budgetService.saveMonthlyLimits(userId, currency, month, limits);
+        log.info("Budgets saved: currency={} month={} categories={}", currency, month, limits.size());
         redirect.addFlashAttribute("notice", "customize.budgetsSaved");
         redirect.addFlashAttribute("noticeArg", currency);
-        return backTo(currency, redirect);
+        return backTo(currency, month, redirect);
     }
 
-    /** The page again, in the currency that was being edited. */
-    private static String backTo(String currency, RedirectAttributes redirect) {
+    /** The month of a posted form: blank is the current month, anything unparseable or out of range is null. */
+    private YearMonth parseMonth(String typed) {
+        if (typed == null || typed.isBlank()) {
+            return YearMonth.now(clock);
+        }
+        try {
+            YearMonth parsed = YearMonth.parse(typed.trim());
+            return PeriodResolver.isSupportedYear(parsed.getYear()) ? parsed : null;
+        } catch (DateTimeException e) {
+            return null;
+        }
+    }
+
+    /** The page again, in the month and currency that were being edited. */
+    private static String backTo(String currency, YearMonth month, RedirectAttributes redirect) {
+        redirect.addAttribute("month", month.toString());
         if (!DEFAULT_CURRENCY.equals(currency)) {
             redirect.addAttribute("currency", currency);
         }

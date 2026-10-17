@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.demo;
 
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
@@ -102,6 +103,8 @@ class DemoDataSeederIntegrationTest {
         assertThat(transactionRepository.countByUserId(demoUserId())).isEqualTo(seeded.size());
         assertThat(budgetRepository.findAllOrdered(demoUserId())).hasSize(3)
                 .allSatisfy(b -> assertThat(b.getCurrency()).isEqualTo("EUR"))
+                .allSatisfy(b -> assertThat(b.getEffectiveFrom())
+                        .as("the demo budgets apply to every month").isEqualTo(CategoryBudget.FROM_THE_BEGINNING))
                 .extracting(b -> b.getCategory().getNormalizedKey())
                 .containsExactlyInAnyOrderElementsOf(DemoDataSeeder.BUDGETS.keySet());
 

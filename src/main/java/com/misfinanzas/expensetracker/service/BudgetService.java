@@ -8,16 +8,21 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
-import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Monthly category budgets: one limit per (user, category, currency). Saving an
- * existing pair updates its limit instead of failing on the unique key. A
- * category or budget id that is not the user's is a {@link NoSuchElementException}.
+ * Monthly category budgets, versioned by month: a limit is saved "from a month on" and applies until the next
+ * version of the same (user, category, currency), so changing November never touches October or any earlier
+ * month. A version without a limit is a tombstone: no budget from its month on. A category id that is not the
+ * user's is a {@link NoSuchElementException}.
  */
 public class BudgetService {
 
@@ -29,12 +34,21 @@ public class BudgetService {
         this.categoryRepository = categoryRepository;
     }
 
+    /** Every version of the user's budgets, in every currency. */
     public List<CategoryBudget> findAll(long userId) {
         return budgetRepository.findAllOrdered(userId);
     }
 
-    public List<CategoryBudget> findByCurrency(long userId, String currency) {
-        return budgetRepository.findByUserIdAndCurrency(userId, currency);
+    /** The limits in force in {@code month}, by category id; categories with no budget that month are absent. */
+    public Map<Long, BigDecimal> limitsInForce(long userId, String currency, YearMonth month) {
+        Map<Long, BigDecimal> limits = new HashMap<>();
+        BudgetVersions.inForce(budgetRepository.findInForce(userId, currency, month.atDay(1)))
+                .forEach((categoryId, version) -> {
+                    if (!version.isTombstone()) {
+                        limits.put(categoryId, version.getMonthlyLimit());
+                    }
+                });
+        return limits;
     }
 
     /** The user's categories, alphabetical: the choices for a new budget. */
@@ -42,54 +56,46 @@ public class BudgetService {
         return categoryRepository.findByUserIdOrderByDisplayNameAsc(userId);
     }
 
-    /** Creates the budget, or updates the limit when the pair already exists. */
-    public CategoryBudget save(long userId, Long categoryId, String currency, BigDecimal monthlyLimit) {
-        Category category = categoryRepository.findByIdAndUserId(categoryId, userId)
-                .orElseThrow(() -> new NoSuchElementException("Category not found: " + categoryId));
-        BigDecimal limit = monthlyLimit.setScale(2, RoundingMode.HALF_UP);
-        CategoryBudget budget = budgetRepository.findByUserIdAndCategoryIdAndCurrency(userId, categoryId, currency)
-                .map(existing -> {
-                    existing.setMonthlyLimit(limit);
-                    return existing;
-                })
-                .orElseGet(() -> new CategoryBudget(userId, category, currency, limit));
-        return budgetRepository.save(budget);
+    /**
+     * Sets the limit of one category from {@code month} on (see {@link #saveMonthlyLimits}).
+     */
+    @Transactional
+    public void save(long userId, Long categoryId, String currency, YearMonth month, BigDecimal monthlyLimit) {
+        saveMonthlyLimits(userId, currency, month, Collections.singletonMap(categoryId, monthlyLimit));
     }
 
     /**
-     * Sets the monthly limit of each given category in one currency, as the Customize page submits them: a
-     * {@code null} limit means no budget (an existing one is removed), any other limit is saved like
-     * {@link #save}. Every id is checked to be the user's before anything is written, so a foreign or missing
-     * id changes nothing. Categories not in the map keep their budgets.
+     * Sets the limit of each given category in one currency from {@code month} on, as the Customize page
+     * submits them. Only the version that starts in {@code month} is created or updated: earlier months keep
+     * their limit and later versions stay. A {@code null} limit means no budget from that month, written as a
+     * tombstone. Nothing is written when the limit equals the one already in force in the month (a blank where
+     * there is no budget either, included), so saving an untouched form leaves no rows behind. Every id is
+     * checked to be the user's before anything is written, so a foreign or missing id changes nothing.
+     * Categories not in the map keep their budgets.
      */
     @Transactional
-    public void saveMonthlyLimits(long userId, String currency, Map<Long, BigDecimal> limits) {
-        Set<Long> owned = categoryRepository.findByUserIdOrderByDisplayNameAsc(userId).stream()
-                .map(Category::getId)
-                .collect(Collectors.toSet());
-        limits.keySet().stream().filter(id -> !owned.contains(id)).findFirst().ifPresent(id -> {
+    public void saveMonthlyLimits(long userId, String currency, YearMonth month, Map<Long, BigDecimal> limits) {
+        Map<Long, Category> owned = categoryRepository.findByUserIdOrderByDisplayNameAsc(userId).stream()
+                .collect(Collectors.toMap(Category::getId, Function.identity()));
+        limits.keySet().stream().filter(id -> !owned.containsKey(id)).findFirst().ifPresent(id -> {
             throw new NoSuchElementException("Category not found: " + id);
         });
-        limits.forEach((categoryId, limit) -> {
-            if (limit == null) {
-                budgetRepository.findByUserIdAndCategoryIdAndCurrency(userId, categoryId, currency)
-                        .ifPresent(budgetRepository::delete);
-            } else {
-                save(userId, categoryId, currency, limit);
+        LocalDate from = month.atDay(1);
+        Map<Long, CategoryBudget> inForce = BudgetVersions.inForce(budgetRepository.findInForce(userId, currency, from));
+        limits.forEach((categoryId, typed) -> {
+            BigDecimal limit = typed == null ? null : typed.setScale(2, RoundingMode.HALF_UP);
+            CategoryBudget current = inForce.get(categoryId);
+            BigDecimal currentLimit = current == null ? null : current.getMonthlyLimit();
+            boolean unchanged = limit == null ? currentLimit == null
+                    : currentLimit != null && currentLimit.compareTo(limit) == 0;
+            if (unchanged) {
+                return;
             }
+            CategoryBudget version = budgetRepository
+                    .findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(userId, categoryId, currency, from)
+                    .orElseGet(() -> new CategoryBudget(userId, owned.get(categoryId), currency, from, null));
+            version.setMonthlyLimit(limit);
+            budgetRepository.save(version);
         });
-    }
-
-    public CategoryBudget updateLimit(long userId, Long id, BigDecimal monthlyLimit) {
-        CategoryBudget budget = budgetRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new NoSuchElementException("Budget not found: " + id));
-        budget.setMonthlyLimit(monthlyLimit.setScale(2, RoundingMode.HALF_UP));
-        return budgetRepository.save(budget);
-    }
-
-    public void delete(long userId, Long id) {
-        CategoryBudget budget = budgetRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new NoSuchElementException("Budget not found: " + id));
-        budgetRepository.delete(budget);
     }
 }

@@ -67,8 +67,8 @@ class TenantOwnershipMigrationTest {
 
     @Test
     void aBudgetCannotReferenceAnotherUsersCategory() {
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit,"
-                + " user_id) VALUES (1, 'EUR', 10, 2)"))
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from,"
+                + " monthly_limit, user_id) VALUES (1, 'EUR', DATE '2026-06-01', 10, 2)"))
                 .hasMessageContaining("fk_category_budgets_category_owner");
     }
 
@@ -84,15 +84,17 @@ class TenantOwnershipMigrationTest {
     }
 
     @Test
-    void budgetsAreUniquePerUserCategoryAndCurrency() {
-        jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
-                + " VALUES (1, 'EUR', 10, 1)");
-        jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
-                + " VALUES (1, 'USD', 10, 1)");
+    void budgetsAreUniquePerUserCategoryCurrencyAndMonth() {
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (1, 'EUR', DATE '2026-06-01', 10, 1)");
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (1, 'USD', DATE '2026-06-01', 10, 1)");
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (1, 'EUR', DATE '2026-07-01', 99, 1)");
 
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit,"
-                + " user_id) VALUES (1, 'EUR', 99, 1)"))
-                .hasMessageContaining("uk_category_budgets_user_category_currency");
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from,"
+                + " monthly_limit, user_id) VALUES (1, 'EUR', DATE '2026-06-01', 99, 1)"))
+                .hasMessageContaining("uk_category_budgets_user_category_currency_month");
     }
 
     @Test

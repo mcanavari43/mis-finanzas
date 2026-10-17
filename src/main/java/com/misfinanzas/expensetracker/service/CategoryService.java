@@ -8,6 +8,9 @@ import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -31,18 +34,20 @@ public class CategoryService {
     private final TransactionRepository transactions;
     private final CategoryBudgetRepository budgets;
     private final TransactionTemplate transaction;
+    private final Clock clock;
 
     public CategoryService(CategoryRepository categories, CategoryNormalizer normalizer,
                            TransactionRepository transactions, CategoryBudgetRepository budgets,
-                           PlatformTransactionManager transactionManager) {
+                           PlatformTransactionManager transactionManager, Clock clock) {
         this.categories = categories;
         this.normalizer = normalizer;
         this.transactions = transactions;
         this.budgets = budgets;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
-    /** One row of the page: a category, how many transactions use it, and whether it has a budget. */
+    /** One row of the page: a category, how many transactions use it, and whether it has a budget this month. */
     public record CategoryOverview(Category category, long transactionCount, boolean hasBudget) {
     }
 
@@ -52,7 +57,12 @@ public class CategoryService {
                 .collect(Collectors.toMap(TransactionRepository.CategoryCount::getCategoryId,
                         TransactionRepository.CategoryCount::getCount));
         Set<Long> budgeted = new HashSet<>();
-        budgets.findAllOrdered(userId).forEach(budget -> budgeted.add(budget.getCategory().getId()));
+        LocalDate thisMonth = YearMonth.now(clock).atDay(1);
+        for (String currency : budgets.findAllOrdered(userId).stream().map(CategoryBudget::getCurrency).distinct().toList()) {
+            BudgetVersions.inForce(budgets.findInForce(userId, currency, thisMonth)).values().stream()
+                    .filter(version -> !version.isTombstone())
+                    .forEach(version -> budgeted.add(version.getCategory().getId()));
+        }
         return categories.findByUserIdOrderByDisplayNameAsc(userId).stream()
                 .map(category -> new CategoryOverview(category, counts.getOrDefault(category.getId(), 0L),
                         budgeted.contains(category.getId())))
@@ -88,8 +98,9 @@ public class CategoryService {
 
     /**
      * Merges {@code sourceId} into {@code targetId}, in one transaction: every transaction moves to the target;
-     * per currency, a budget only the source has moves to the target, and when both have one the target's is
-     * kept and the source's dropped; then the source is deleted. The target keeps its colour. Returns the target.
+     * per currency, the budget versions (see {@link BudgetService}) of a currency only the source has move to
+     * the target, and when both have budgets in a currency the target's are kept and the source's dropped; then
+     * the source is deleted. The target keeps its colour. Returns the target.
      */
     public Category merge(long userId, Long sourceId, Long targetId) {
         if (targetId == null) {
@@ -104,6 +115,7 @@ public class CategoryService {
             Set<String> targetCurrencies = budgets.findByUserIdAndCategoryId(userId, target.getId()).stream()
                     .map(CategoryBudget::getCurrency)
                     .collect(Collectors.toSet());
+            // Every version of the source: all of a currency's versions move together or are dropped together.
             for (CategoryBudget budget : budgets.findByUserIdAndCategoryId(userId, source.getId())) {
                 if (targetCurrencies.contains(budget.getCurrency())) {
                     budgets.delete(budget);

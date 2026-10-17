@@ -14,18 +14,24 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
- * A monthly spending limit for one category in one currency (amounts are
- * never converted across currencies). Schema owned by Flyway V3.
+ * One version of the monthly spending limit of a category in one currency (amounts are never converted across
+ * currencies). The limit applies from {@link #getEffectiveFrom()} (the first day of a month) until a later
+ * version of the same category and currency; a {@code null} limit is a tombstone: no budget from that month on.
+ * Schema owned by Flyway V3 and V13.
  */
 @Entity
-@Table(name = "category_budgets", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "category_id", "currency"}))
+@Table(name = "category_budgets", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "category_id", "currency", "effective_from"}))
 public class CategoryBudget {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    /** Effective date of the versions that existed before budgets were versioned: they apply to every month. */
+    public static final LocalDate FROM_THE_BEGINNING = LocalDate.of(1900, 1, 1);
 
     @Column(name = "user_id", nullable = false, updatable = false)
     private Long userId;
@@ -38,17 +44,23 @@ public class CategoryBudget {
     @Column(nullable = false, length = 3)
     private String currency;
 
-    @Column(name = "monthly_limit", nullable = false, precision = 19, scale = 2)
+    @Column(name = "effective_from", nullable = false, updatable = false)
+    private LocalDate effectiveFrom;
+
+    /** {@code null} means no budget from {@link #effectiveFrom} on. */
+    @Column(name = "monthly_limit", precision = 19, scale = 2)
     private BigDecimal monthlyLimit;
 
     protected CategoryBudget() {
         // JPA
     }
 
-    public CategoryBudget(Long userId, Category category, String currency, BigDecimal monthlyLimit) {
+    public CategoryBudget(Long userId, Category category, String currency, LocalDate effectiveFrom,
+                          BigDecimal monthlyLimit) {
         this.userId = userId;
         this.category = category;
         this.currency = currency;
+        this.effectiveFrom = effectiveFrom;
         this.monthlyLimit = monthlyLimit;
     }
 
@@ -71,6 +83,15 @@ public class CategoryBudget {
 
     public String getCurrency() {
         return currency;
+    }
+
+    public LocalDate getEffectiveFrom() {
+        return effectiveFrom;
+    }
+
+    /** True when this version says "no budget" from its month on. */
+    public boolean isTombstone() {
+        return monthlyLimit == null;
     }
 
     public BigDecimal getMonthlyLimit() {

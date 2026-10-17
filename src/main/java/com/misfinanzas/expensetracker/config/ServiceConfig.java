@@ -68,9 +68,9 @@ public class ServiceConfig {
     public CategoryService categoryService(CategoryRepository categoryRepository, CategoryNormalizer categoryNormalizer,
                                            TransactionRepository transactionRepository,
                                            CategoryBudgetRepository budgetRepository,
-                                           PlatformTransactionManager transactionManager) {
+                                           PlatformTransactionManager transactionManager, Clock clock) {
         return new CategoryService(categoryRepository, categoryNormalizer, transactionRepository, budgetRepository,
-                transactionManager);
+                transactionManager, clock);
     }
 
     @Bean

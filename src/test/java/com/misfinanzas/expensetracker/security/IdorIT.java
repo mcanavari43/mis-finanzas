@@ -187,7 +187,7 @@ class IdorIT {
         Transaction transaction = transactionRepository.save(new Transaction(userB, TransactionType.EXPENSE,
                 new BigDecimal(B_AMOUNT), "EUR", DATE, B_CONCEPT, category));
         CategoryBudget budget = budgetRepository.save(new CategoryBudget(userB, category, "EUR",
-                new BigDecimal("500.00")));
+                CategoryBudget.FROM_THE_BEGINNING, new BigDecimal("500.00")));
         Category second = categoryRepository.save(new Category(userB, "B-second-category", "b-second-category"));
         entityManager.flush();
         bSecondCategory = second.getId();

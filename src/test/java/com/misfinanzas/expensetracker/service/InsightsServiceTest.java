@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
@@ -44,6 +45,8 @@ class InsightsServiceTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    private static final LocalDate BEGINNING = CategoryBudget.FROM_THE_BEGINNING;
 
     private InsightsService service;
     private long userId;
@@ -128,7 +131,7 @@ class InsightsServiceTest {
         expense(JUNE, 1, "40.00", "Mercadona", "Supermercado");
         expense(JUNE, 2, "500.00", "Macy's", "Ropa", "USD");
         expense(JUNE.minusMonths(1), 2, "900.00", "Hotel", "Supermercado", "USD");
-        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "USD", new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "USD", BEGINNING, new BigDecimal("100.00")));
 
         MonthlyInsights eur = service.insights(userId, JUNE, "EUR");
         MonthlyInsights usd = service.insights(userId, JUNE, "USD");
@@ -180,7 +183,7 @@ class InsightsServiceTest {
         expense(JUNE, 2, "130.00", "Cines", "Ocio");             // +30%, discretionary
         expense(JUNE, 3, "180.00", "VIPS", "Restaurantes");      // +80%, discretionary
         expense(JUNE, 4, "450.00", "Mercadona", "Supermercado"); // over budget
-        budgetRepository.save(new CategoryBudget(userId, category("Supermercado"), "EUR", new BigDecimal("400.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Supermercado"), "EUR", BEGINNING, new BigDecimal("400.00")));
 
         MonthlyInsights insights = service.insights(userId, JUNE, "EUR");
 
@@ -283,9 +286,9 @@ class InsightsServiceTest {
     void budgetProgress_reportsSpentLimitPercentAndCappedBar() {
         expense(JUNE, 2, "79.00", "Cines", "Ocio");
         expense(JUNE, 3, "101.00", "VIPS", "Restaurantes");
-        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", new BigDecimal("100.00")));
-        budgetRepository.save(new CategoryBudget(userId, category("Restaurantes"), "EUR", new BigDecimal("100.00")));
-        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "EUR", new BigDecimal("50.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", BEGINNING, new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Restaurantes"), "EUR", BEGINNING, new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ropa"), "EUR", BEGINNING, new BigDecimal("50.00")));
 
         List<BudgetProgress> budgets = service.insights(userId, JUNE, "EUR").budgets();
 
@@ -304,7 +307,7 @@ class InsightsServiceTest {
         Category theirs = categoryRepository.save(new Category(otherUserId, "Supermercado", "supermercado"));
         transactionRepository.save(new Transaction(otherUserId, TransactionType.EXPENSE, new BigDecimal("987654.32"),
                 "EUR", JUNE.atDay(4), "Theirs", theirs));
-        budgetRepository.save(new CategoryBudget(otherUserId, theirs, "EUR", new BigDecimal("1.00")));
+        budgetRepository.save(new CategoryBudget(otherUserId, theirs, "EUR", BEGINNING, new BigDecimal("1.00")));
 
         MonthlyInsights mine = service.insights(userId, JUNE, "EUR");
         MonthlyInsights theirsOnly = service.insights(otherUserId, JUNE, "EUR");
@@ -314,5 +317,35 @@ class InsightsServiceTest {
         assertThat(mine.budgets()).isEmpty();
         assertThat(theirsOnly.totalSpent()).isEqualByComparingTo("987654.32");
         assertThat(theirsOnly.budgets()).hasSize(1);
+    }
+
+    @Test
+    void budgetProgress_usesTheLimitInForceInTheViewedMonth() {
+        expense(JUNE.minusMonths(1), 2, "90.00", "Cines", "Ocio");
+        expense(JUNE, 2, "90.00", "Cines", "Ocio");
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", BEGINNING, new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", JUNE.atDay(1),
+                new BigDecimal("300.00")));
+
+        assertThat(service.insights(userId, JUNE.minusMonths(1), "EUR").budgets())
+                .extracting(BudgetProgress::limit).singleElement().satisfies(limit ->
+                        assertThat(limit).isEqualByComparingTo("100.00"));
+        assertThat(service.insights(userId, JUNE, "EUR").budgets())
+                .extracting(BudgetProgress::limit).singleElement().satisfies(limit ->
+                        assertThat(limit).isEqualByComparingTo("300.00"));
+        assertThat(service.insights(userId, JUNE.plusMonths(2), "EUR").budgets())
+                .as("a later month inherits the latest version")
+                .extracting(BudgetProgress::limit).singleElement().satisfies(limit ->
+                        assertThat(limit).isEqualByComparingTo("300.00"));
+    }
+
+    @Test
+    void budgetProgress_hasNoBudgetFromATombstoneOnAndKeepsEarlierMonths() {
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", BEGINNING, new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, category("Ocio"), "EUR", JUNE.atDay(1), null));
+
+        assertThat(service.insights(userId, JUNE.minusMonths(1), "EUR").budgets()).hasSize(1);
+        assertThat(service.insights(userId, JUNE, "EUR").budgets()).isEmpty();
+        assertThat(service.insights(userId, JUNE.plusMonths(1), "EUR").budgets()).isEmpty();
     }
 }

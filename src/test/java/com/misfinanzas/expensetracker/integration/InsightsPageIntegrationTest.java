@@ -81,8 +81,10 @@ class InsightsPageIntegrationTest {
         expense(LocalDate.of(2026, 5, 10), "100.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 10), "180.00", "VIPS", restaurants);
         expense(LocalDate.of(2026, 6, 12), "450.00", "Mercadona", food);
-        budgetRepository.save(new CategoryBudget(userId, food, "EUR", new BigDecimal("400.00")));
-        budgetRepository.save(new CategoryBudget(userId, restaurants, "EUR", new BigDecimal("200.00")));
+        budgetRepository.save(new CategoryBudget(userId, food, "EUR", CategoryBudget.FROM_THE_BEGINNING,
+                new BigDecimal("400.00")));
+        budgetRepository.save(new CategoryBudget(userId, restaurants, "EUR", CategoryBudget.FROM_THE_BEGINNING,
+                new BigDecimal("200.00")));
 
         Message aboveAverage = new Message(Message.ABOVE_AVERAGE, "Restaurantes", "Restaurantes", 80);
         Message overBudget = new Message(Message.OVER_BUDGET, "Supermercado", "Supermercado", 113,
@@ -110,6 +112,37 @@ class InsightsPageIntegrationTest {
                 .andExpect(content().string(allOf(
                         containsString("href=\"/insights?period=2026-06&amp;currency=EUR\""),
                         containsString(html(normal(aboveAverage))))));
+    }
+
+    @Test
+    void theManageLinkCarriesTheViewedMonthAndOnlyANonDefaultCurrency() throws Exception {
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/customize?month=2026-06\"")));
+
+        Category travel = categoryRepository.save(new Category(userId, "Viajes", "viajes"));
+        transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE, new BigDecimal("30.00"), "USD",
+                LocalDate.of(2026, 7, 3), "Hotel", travel));
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-07")
+                        .param("currency", "USD"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("href=\"/customize?month=2026-07&amp;currency=USD\"")));
+    }
+
+    @Test
+    void budgetsShownForAMonthAreTheOnesInForceThen() throws Exception {
+        Category food = categoryRepository.save(new Category(userId, "Supermercado", "supermercado"));
+        expense(LocalDate.of(2026, 5, 10), "50.00", "Mercadona", food);
+        expense(LocalDate.of(2026, 6, 10), "50.00", "Mercadona", food);
+        budgetRepository.save(new CategoryBudget(userId, food, "EUR", CategoryBudget.FROM_THE_BEGINNING,
+                new BigDecimal("100.00")));
+        budgetRepository.save(new CategoryBudget(userId, food, "EUR", LocalDate.of(2026, 6, 1),
+                new BigDecimal("500.00")));
+
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-05"))
+                .andExpect(content().string(allOf(containsString("100,00"), containsString("50%"))));
+        mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06"))
+                .andExpect(content().string(allOf(containsString("500,00"), containsString("10%"))));
     }
 
     @Test
