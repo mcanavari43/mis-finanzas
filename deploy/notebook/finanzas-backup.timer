@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily pull of the Mis Finanzas database backup (wakes the notebook)
+
+[Timer]
+# 04:00 local, after the VPS nightly backup cron (03:30).
+OnCalendar=*-*-* 04:00:00
+AccuracySec=10s
+# Run once after a missed slot (notebook was off or the lid was closed without wake support).
+Persistent=true
+# Wake the notebook from suspend to run the job.
+WakeSystem=true
+Unit=finanzas-backup.service
+
+[Install]
+WantedBy=timers.target

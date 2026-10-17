@@ -1,0 +1,18 @@
+# Pulls the nightly PostgreSQL backup from the VPS (deploy/README.md, 14.6).
+# A SYSTEM unit running as `administrator`, not a user unit: waking the machine from
+# suspend (WakeSystem= in the timer) needs CAP_WAKE_ALARM, which user managers lack,
+# and a system service also runs with nobody logged in.
+[Unit]
+Description=Pull the Mis Finanzas database backup from the VPS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=administrator
+# FINANZAS_BACKUP_HOST=<VPS host> (required); see deploy/README.md 14.6.
+EnvironmentFile=/etc/default/finanzas-backup
+# idle inhibitor: the machine must not doze off between retries; the script suspends
+# it itself when appropriate (a sleep inhibitor would block that).
+ExecStart=/usr/bin/systemd-inhibit --what=idle --who=finanzas-backup --why="Pulling the database backup" /usr/local/bin/finanzas-backup.sh
+TimeoutStartSec=45min
