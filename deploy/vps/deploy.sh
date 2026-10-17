@@ -21,7 +21,11 @@
 #   1. the GitHub username to log in to GHCR with (github.actor)
 #   2. the short-lived GITHUB_TOKEN of the workflow run (packages: read)
 #
-# Flow: validate -> docker login (throwaway DOCKER_CONFIG) -> pull ->
+# Prod only: before anything else it takes a fresh database backup through the
+# root-owned backup-postgres.sh (sudo -n, no arguments; a failed backup aborts the
+# deploy, deploy/README.md 14.6).
+#
+# Flow: validate -> [prod: backup] -> docker login (throwaway DOCKER_CONFIG) -> pull ->
 # compose up with IMAGE_TAG -> wait for /actuator/health on the env's loopback
 # port -> record the tag. On a failed health check it rolls back to the
 # previously recorded tag. It always logs out and deletes the credentials.
@@ -42,6 +46,9 @@ readonly STATE_DIR="${FINANZAS_DEPLOY_STATE_DIR:-/var/lib/mis-finanzas-deploy}"
 readonly LOG_FILE="${FINANZAS_DEPLOY_LOG_FILE:-/var/log/mis-finanzas-deploy/deploy.log}"
 readonly HEALTH_TIMEOUT="${FINANZAS_DEPLOY_HEALTH_TIMEOUT:-180}"
 readonly HEALTH_INTERVAL="${FINANZAS_DEPLOY_HEALTH_INTERVAL:-5}"
+
+# Prod pre-deploy backup: run through `sudo -n`, fixed path, no arguments.
+readonly BACKUP_SCRIPT="${FINANZAS_DEPLOY_BACKUP_SCRIPT:-/opt/mis-finanzas-deploy/backup-postgres.sh}"
 
 # Log every run: everything this script prints goes to the caller and the log.
 mkdir -p "$(dirname "$LOG_FILE")"
@@ -106,6 +113,23 @@ if [[ -f "$STATE_FILE" ]]; then
   [[ "$previous_tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || previous_tag=""
 fi
 log "env=$ENV_NAME tag=$TAG previous=${previous_tag:-none} compose=$COMPOSE_FILE port=$PORT"
+
+# ---------- 3b. Prod only: a fresh database backup before touching anything ----------
+# Mandatory: without a fresh, verified dump the deploy stops before any docker command.
+# backup-postgres.sh needs root (the dumps directory is root-only), hence a sudoers entry
+# for exactly this path with no arguments (deploy/README.md, 14.6).
+if [[ "$ENV_NAME" == "prod" ]]; then
+  log "prod: taking a fresh database backup before touching anything"
+  # </dev/null: the backup must not consume the credentials still on our stdin.
+  if ! backup_out="$(sudo -n "$BACKUP_SCRIPT" </dev/null 2>&1)"; then
+    printf '%s\n' "$backup_out" | tail -n 5 | sed 's/^/  backup: /'
+    die "pre-deploy backup failed; refusing to deploy prod without a fresh backup" 8
+  fi
+  printf '%s\n' "$backup_out" | sed 's/^/  backup: /'
+  dump_name="$(printf '%s\n' "$backup_out" | sed -n 's/^.* wrote \(finanzas-[0-9]\{8\}-[0-9]\{4\}\.dump\) (.*/\1/p' | tail -n 1)"
+  [[ -n "$dump_name" ]] || die "pre-deploy backup did not report the dump it wrote; refusing to deploy prod" 8
+  log "pre-deploy backup OK: $dump_name"
+fi
 
 # Credentials live in a throwaway Docker config that is deleted on exit, so
 # they never persist even if `docker logout` fails.
