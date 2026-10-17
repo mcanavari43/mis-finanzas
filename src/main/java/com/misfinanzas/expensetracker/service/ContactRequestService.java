@@ -70,16 +70,20 @@ public class ContactRequestService {
             return request.isHandled() || invitation == InvitationState.ACCEPTED;
         }
 
-        /** The first letters of the first two words of the name, upper-cased, for the avatar. */
+        /**
+         * The first letters of the first two words of the name, for the avatar. Words are split on any
+         * whitespace or space separator (tabs and no-break spaces too); each initial is one code point, upper-cased
+         * as a code point so "ß" stays one letter and an emoji or other surrogate pair is never cut in half.
+         */
         public String initials() {
             StringBuilder initials = new StringBuilder();
             int words = 0;
-            for (String word : request.getName().strip().split("\s+")) {
+            for (String word : request.getName().split("[\\s\\p{Z}]+")) {
                 if (!word.isEmpty() && words++ < 2) {
-                    initials.appendCodePoint(word.codePointAt(0));
+                    initials.appendCodePoint(Character.toUpperCase(word.codePointAt(0)));
                 }
             }
-            return initials.isEmpty() ? "?" : initials.toString().toUpperCase(Locale.ROOT);
+            return initials.isEmpty() ? "?" : initials.toString();
         }
     }
 

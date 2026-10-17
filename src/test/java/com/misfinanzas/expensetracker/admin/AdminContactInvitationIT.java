@@ -28,7 +28,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -176,6 +178,33 @@ class AdminContactInvitationIT {
         assertThat(page).doesNotContain("button-primary admin-primary");
         // The other request is still in the list.
         assertThat(page).contains(">Ben<");
+    }
+
+    @Test
+    void theInviteResponseIsNeverCachedBecauseItCarriesTheOneTimeLink() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+
+        mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
+    }
+
+    @Test
+    void theInviteResponseListsWhatTheAdminWasViewingAndABogusFilterIsTheDefault() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        long ben = request("Ben", "ben@example.com", "es");
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+
+        String all = mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "all"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(all).contains(">Ben<").contains("filter=all&amp;selected=" + ben);
+
+        long cora = request("Cora", "cora@example.com", "es");
+        String bogus = mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf())
+                        .param("id", String.valueOf(cora)).param("filter", "bogus"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(bogus).doesNotContain(">Ben<").doesNotContain("filter=all&amp;selected").doesNotContain("name=\"filter\"").contains(">Cora<");
     }
 
     @Test

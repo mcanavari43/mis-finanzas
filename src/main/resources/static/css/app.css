@@ -1991,7 +1991,7 @@ input[type="month"]:focus {
 }
 
 /* Segmented control: the section switcher and the requests filter. The current option is raised, not just tinted. */
-.segmented {
+.admin-segmented {
     display: flex;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -2001,7 +2001,7 @@ input[type="month"]:focus {
     scrollbar-width: none;
 }
 
-.segmented-option {
+.admin-segmented-option {
     display: inline-flex;
     flex: 1 0 auto;
     align-items: center;
@@ -2024,11 +2024,11 @@ input[type="month"]:focus {
     border-radius: var(--radius);
 }
 
-.segmented-option:hover {
+.admin-segmented-option:hover {
     color: var(--text);
 }
 
-.segmented-option[aria-current] {
+.admin-segmented-option[aria-current] {
     background: var(--surface);
     box-shadow: var(--shadow);
     color: var(--text);
@@ -2260,18 +2260,18 @@ input[type="month"]:focus {
         background: transparent;
     }
 
-    .admin-nav .segmented-option {
+    .admin-nav .admin-segmented-option {
         flex: none;
         justify-content: space-between;
         min-height: var(--tap);
         border-radius: var(--radius-sm);
     }
 
-    .admin-nav .segmented-option:hover {
+    .admin-nav .admin-segmented-option:hover {
         background: var(--surface-2);
     }
 
-    .admin-nav .segmented-option[aria-current] {
+    .admin-nav .admin-segmented-option[aria-current] {
         background: var(--accent-soft);
         box-shadow: none;
         color: var(--accent-strong);

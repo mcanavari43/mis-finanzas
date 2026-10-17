@@ -8,8 +8,8 @@
      followed by <div class="admin-content">. -->
 <div class="admin-sidebar" th:fragment="nav(active)">
     <h1 class="page-title admin-title" th:text="#{admin.title}">Administration</h1>
-    <nav class="segmented admin-nav" th:aria-label="#{admin.sections}">
-        <a class="segmented-option" th:href="@{/admin/requests}"
+    <nav class="admin-segmented admin-nav" th:aria-label="#{admin.sections}">
+        <a class="admin-segmented-option" th:href="@{/admin/requests}"
            th:attr="aria-current=${active == 'requests'} ? 'page' : null">
             <span th:text="#{admin.tab.requests}">Requests</span>
             <th:block th:if="${openRequests != null and openRequests > 0}">
@@ -17,14 +17,14 @@
                 <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
             </th:block>
         </a>
-        <a class="segmented-option" th:href="@{/admin/invitations}"
+        <a class="admin-segmented-option" th:href="@{/admin/invitations}"
            th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
-        <a class="segmented-option" th:href="@{/admin/users}"
+        <a class="admin-segmented-option" th:href="@{/admin/users}"
            th:attr="aria-current=${active == 'users'} ? 'page' : null">
             <span th:text="#{admin.tab.users}">Users</span>
             <span class="admin-count-plain" th:if="${userCount != null and userCount > 0}" th:text="${userCount}">12</span>
         </a>
-        <a class="segmented-option" th:href="@{/admin/activity}"
+        <a class="admin-segmented-option" th:href="@{/admin/activity}"
            th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
     </nav>
 </div>

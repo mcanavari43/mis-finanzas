@@ -262,12 +262,39 @@ class ContactRequestServiceTest {
         verify(repository, never()).findTop200ByOrderByCreatedAtDescIdDesc();
     }
 
+    private static String initials(String name) {
+        return new Row(request(name, null), InvitationState.NONE, null).initials();
+    }
+
     @Test
     void theAvatarInitialsAreTheFirstLettersOfTheFirstTwoWords() {
-        assertThat(new Row(request("maría rossi", null), InvitationState.NONE, null).initials()).isEqualTo("MR");
-        assertThat(new Row(request("  Ana  ", null), InvitationState.NONE, null).initials()).isEqualTo("A");
-        assertThat(new Row(request("Juan Carlos Pérez", null), InvitationState.NONE, null).initials()).isEqualTo("JC");
-        assertThat(new Row(request("Éva", null), InvitationState.NONE, null).initials()).isEqualTo("É");
+        assertThat(initials("maría rossi")).isEqualTo("MR");
+        assertThat(initials("  Ana  ")).isEqualTo("A");
+        assertThat(initials("Juan Carlos Pérez")).isEqualTo("JC");
+        assertThat(initials("Éva")).isEqualTo("É");
+    }
+
+    @Test
+    void theInitialsSplitOnAnyWhitespaceIncludingTabsAndNoBreakSpaces() {
+        assertThat(initials("Ana\tRossi")).isEqualTo("AR");
+        assertThat(initials("Ana Rossi")).isEqualTo("AR");
+        assertThat(initials("Ana Rossi\nLuca")).isEqualTo("AR");
+        assertThat(initials("  Ana \t")).isEqualTo("A");
+    }
+
+    @Test
+    void theInitialsFallBackToAQuestionMarkForABlankName() {
+        assertThat(initials("   ")).isEqualTo("?");
+        assertThat(initials(" \t")).isEqualTo("?");
+    }
+
+    @Test
+    void theInitialsKeepOneLetterPerWordForSpecialCases() {
+        assertThat(initials("ßeta")).isEqualTo("ß"); // upper-casing the whole string would give "SS"
+        assertThat(initials("李 小龍")).isEqualTo("李小");
+        assertThat(initials("Ольга Иванова")).isEqualTo("ОИ");
+        String emoji = new String(Character.toChars(0x1F600)); // a surrogate pair is not cut in half
+        assertThat(initials(emoji + " Ana")).isEqualTo(emoji + "A");
     }
 
     @Test

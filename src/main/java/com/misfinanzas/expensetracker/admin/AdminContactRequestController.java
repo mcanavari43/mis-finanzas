@@ -137,9 +137,9 @@ public class AdminContactRequestController {
 
     private String page(boolean all, Long selectedId, Model model) {
         model.addAttribute("rows", all ? requests.list(true) : requests.listOpen());
-        model.addAttribute("all", all);
+        model.addAttribute("showAllRequests", all);
         // Only an existing request is selected: an unknown id shows the plain list.
-        model.addAttribute("selected", selectedId == null ? null : requests.find(selectedId).orElse(null));
+        model.addAttribute("selectedRequest", selectedId == null ? null : requests.find(selectedId).orElse(null));
         model.addAttribute("section", "requests");
         return "admin/requests";
     }

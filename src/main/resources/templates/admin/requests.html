@@ -9,29 +9,29 @@
 <th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
 <main id="main" class="page admin-page">
 <!-- "is-detail": on a phone the open request replaces the list (and the section switcher); a wide screen shows both. -->
-<div class="admin-shell" th:classappend="${selected != null} ? 'is-detail'">
+<div class="admin-shell" th:classappend="${selectedRequest != null} ? 'is-detail'">
     <th:block th:replace="~{admin/fragments :: nav(${section})}"></th:block>
     <div class="admin-content">
         <th:block th:replace="~{admin/fragments :: messages}"></th:block>
 
-        <div class="admin-split" th:classappend="${selected != null} ? 'has-selection'">
+        <div class="admin-split" th:classappend="${selectedRequest != null} ? 'has-selection'">
             <!-- The list: every row is a plain link to ?selected=<id>, so choosing a request needs no script. -->
             <section class="admin-pane-list" aria-labelledby="requestsHeading">
                 <h2 id="requestsHeading" class="visually-hidden" th:text="#{admin.tab.requests}">Requests</h2>
-                <nav class="segmented admin-filter" th:aria-label="#{admin.requests.filter}">
-                    <a class="segmented-option" th:href="@{/admin/requests}"
-                       th:attr="aria-current=${!all} ? 'true' : null" th:text="#{admin.requests.filter.open}">Open</a>
-                    <a class="segmented-option" th:href="@{/admin/requests(filter='all')}"
-                       th:attr="aria-current=${all} ? 'true' : null" th:text="#{admin.requests.filter.all}">All</a>
+                <nav class="admin-segmented admin-filter" th:aria-label="#{admin.requests.filter}">
+                    <a class="admin-segmented-option" th:href="@{/admin/requests}"
+                       th:attr="aria-current=${!showAllRequests} ? 'true' : null" th:text="#{admin.requests.filter.open}">Open</a>
+                    <a class="admin-segmented-option" th:href="@{/admin/requests(filter='all')}"
+                       th:attr="aria-current=${showAllRequests} ? 'true' : null" th:text="#{admin.requests.filter.all}">All</a>
                 </nav>
 
                 <p class="muted" th:if="${rows.isEmpty()}"
-                   th:text="${all} ? #{admin.requests.none} : #{admin.requests.noneOpen}">No requests yet.</p>
+                   th:text="${showAllRequests} ? #{admin.requests.none} : #{admin.requests.noneOpen}">No requests yet.</p>
                 <ul class="admin-rows" th:unless="${rows.isEmpty()}">
                     <li th:each="row : ${rows}" th:with="r=${row.request()}, open=${!row.handled()}">
                         <a class="admin-row" th:classappend="${open} ? 'is-open'"
-                           th:href="${all} ? @{/admin/requests(filter='all', selected=${r.id})} : @{/admin/requests(selected=${r.id})}"
-                           th:attr="aria-current=${selected != null and selected.request().id == r.id} ? 'true' : null">
+                           th:href="${showAllRequests} ? @{/admin/requests(filter='all', selected=${r.id})} : @{/admin/requests(selected=${r.id})}"
+                           th:attr="aria-current=${selectedRequest != null and selectedRequest.request().id == r.id} ? 'true' : null">
                             <span class="admin-avatar" aria-hidden="true" th:text="${row.initials()}">MR</span>
                             <span class="admin-row-main">
                                 <span class="admin-row-name" th:text="${r.name}">María Rossi</span>
@@ -54,16 +54,16 @@
             </section>
 
             <section class="admin-pane-detail"
-                     th:attr="aria-labelledby=${selected != null} ? 'requestDetailHeading'">
-                <p class="muted admin-empty" th:if="${selected == null}" th:text="#{admin.requests.select}">Pick a request.</p>
+                     th:attr="aria-labelledby=${selectedRequest != null} ? 'requestDetailHeading'">
+                <p class="muted admin-empty" th:if="${selectedRequest == null}" th:text="#{admin.requests.select}">Pick a request.</p>
 
-                <article class="card admin-detail" th:if="${selected != null}"
-                         th:with="r=${selected.request()}, state=${selected.invitation().name()}">
-                    <a class="admin-back" th:href="${all} ? @{/admin/requests(filter='all')} : @{/admin/requests}">
+                <article class="card admin-detail" th:if="${selectedRequest != null}"
+                         th:with="r=${selectedRequest.request()}, state=${selectedRequest.invitation().name()}">
+                    <a class="admin-back" th:href="${showAllRequests} ? @{/admin/requests(filter='all')} : @{/admin/requests}">
                         <span aria-hidden="true">&larr;</span> <span th:text="#{admin.tab.requests}">Requests</span>
                     </a>
                     <header class="admin-detail-head">
-                        <span class="admin-avatar admin-avatar-lg" aria-hidden="true" th:text="${selected.initials()}">MR</span>
+                        <span class="admin-avatar admin-avatar-lg" aria-hidden="true" th:text="${selectedRequest.initials()}">MR</span>
                         <div>
                             <h2 id="requestDetailHeading" class="admin-detail-title" th:text="${r.name}">María Rossi</h2>
                             <p class="muted admin-meta">
@@ -102,9 +102,9 @@
 
                     <!-- Where the invitation sent in reply stands; worked out on the server, so no timer script. -->
                     <p class="admin-invitation" th:unless="${state == 'NONE'}" th:switch="${state}">
-                        <span th:case="'PENDING'" th:text="${selected.remaining().inMinutes()}
-                                ? #{admin.requests.invite.pendingMinutes(${selected.remaining().amount()})}
-                                : #{admin.requests.invite.pendingHours(${selected.remaining().amount()})}">Invitation sent</span>
+                        <span th:case="'PENDING'" th:text="${selectedRequest.remaining().inMinutes()}
+                                ? #{admin.requests.invite.pendingMinutes(${selectedRequest.remaining().amount()})}
+                                : #{admin.requests.invite.pendingHours(${selectedRequest.remaining().amount()})}">Invitation sent</span>
                         <span th:case="'EXPIRED'" th:text="#{admin.requests.invite.expired}">Invitation expired</span>
                         <span th:case="'REVOKED'" th:text="#{admin.requests.invite.revoked}">Invitation revoked</span>
                         <span th:case="'ACCEPTED'" th:text="#{admin.requests.invite.acceptedText}">Invitation accepted</span>
@@ -118,9 +118,9 @@
                     <div class="admin-detail-actions">
                         <!-- The one primary action: invite through the channel the person chose (resend when the
                              invitation is no longer valid). Pending and accepted invitations show their state above. -->
-                        <form th:action="@{/admin/requests/invite}" method="post" th:if="${selected.invitation().canInvite()}">
+                        <form th:action="@{/admin/requests/invite}" method="post" th:if="${selectedRequest.invitation().canInvite()}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${all}"/>
+                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
                             <button class="button button-primary admin-primary" type="submit"
                                     th:text="${state != 'NONE'} ? #{admin.requests.invite.resend}
                                             : (${r.contactChannel == null} ? #{admin.requests.invite}
@@ -129,7 +129,7 @@
                         </form>
                         <form th:action="@{/admin/requests/handled}" method="post" th:unless="${state == 'ACCEPTED'}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${all}"/>
+                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
                             <button class="button button-ghost button-small" type="submit"
                                     th:text="${r.handled} ? #{admin.requests.markOpen} : #{admin.requests.markHandled}">
                                 Mark as answered</button>
@@ -137,7 +137,7 @@
                         <form class="admin-danger-zone" th:action="@{/admin/requests/delete}" method="post"
                               th:attr="data-confirm=#{admin.requests.deleteConfirm}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${all}"/>
+                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
                             <button class="button button-danger-ghost button-small" type="submit"
                                     th:text="#{admin.requests.delete}">Delete</button>
                         </form>
