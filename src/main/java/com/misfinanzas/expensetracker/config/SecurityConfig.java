@@ -22,9 +22,11 @@ import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -48,12 +50,14 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import javax.sql.DataSource;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -81,9 +85,15 @@ public class SecurityConfig {
     private static final String LANDING_PATH = "/";
 
     private static final String[] PUBLIC_PATHS = {
-            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**", "/css/**", "/js/**", "/icons/**", "/landing/**", "/manifest.webmanifest",
+            "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**",
             "/actuator/health", "/actuator/health/**"
     };
+
+    /**
+     * Static files of the PWA shell: served by {@link #staticAssetsFilterChain} (and by the demo chain). That chain
+     * is permitAll, so never map a controller under these prefixes.
+     */
+    private static final String[] STATIC_PATHS = {"/css/**", "/js/**", "/icons/**", "/landing/**", "/manifest.webmanifest"};
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -164,17 +174,45 @@ public class SecurityConfig {
     @Profile("!demo")
     public PersistentTokenBasedRememberMeServices rememberMeServices(
             UserDetailsService userDetailsService, PersistentTokenRepository tokens,
-            DefaultCategoriesOnSignIn onSignIn,
+            DefaultCategoriesOnSignIn onSignIn, Clock clock,
             @Value("${server.servlet.session.cookie.secure:true}") boolean secureCookies) {
         PersistentTokenBasedRememberMeServices services =
-                new SignInAwareRememberMeServices(randomKey(), userDetailsService, tokens, onSignIn);
+                new SignInAwareRememberMeServices(randomKey(), userDetailsService, tokens, onSignIn, clock);
         services.setCookieName(REMEMBER_ME_COOKIE);
         services.setTokenValiditySeconds((int) REMEMBER_ME_VALIDITY.toSeconds());
         services.setUseSecureCookie(secureCookies);
         return services;
     }
 
+    /**
+     * The public static files get their own chain, without remember-me. On a cold start the installed PWA asks for
+     * the page and its assets in parallel, all with the same remember-me cookie and no session. If every one of
+     * those requests tried to redeem the cookie, the first would rotate the token and the rest would present the old
+     * one: Spring Security reads that as cookie theft, answers 500 and deletes every token of the user. Only page
+     * requests (the app chain) redeem it. Same security headers as the app chain. It creates no session by itself; only the 404
+     * page of an unknown file may start one, because it renders the language forms with their CSRF token.
+     */
     @Bean
+    @Order(1)
+    @Profile("!demo")
+    public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http) throws Exception {
+        common(http);
+        http.securityMatcher(staticPathMatchers())
+                .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+                // CSRF stays on (the token is only loaded when used): the 404 page of an unknown /landing/... path
+                // renders the language forms with their token, which the error dispatch takes from this chain.
+                .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(cache -> cache.disable());
+        return http.build();
+    }
+
+    private static RequestMatcher staticPathMatchers() {
+        return new OrRequestMatcher(Arrays.stream(STATIC_PATHS)
+                .map(path -> (RequestMatcher) PathPatternRequestMatcher.withDefaults().matcher(path)).toList());
+    }
+
+    @Bean
+    @Order(2)
     @Profile("!demo")
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
                                               SessionRegistry sessionRegistry, RateLimiter rateLimiter,
@@ -250,6 +288,7 @@ public class SecurityConfig {
         common(http);
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .requestMatchers(STATIC_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new DemoAutoLoginFilter(demoUserSupplier(users)), AnonymousAuthenticationFilter.class);
         return http.build();
