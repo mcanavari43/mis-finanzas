@@ -142,6 +142,7 @@ jobs:
           bash deploy/vps/test-backup-postgres.sh
           bash deploy/vps/test-export-latest-backup.sh
           bash deploy/notebook/test-finanzas-backup.sh
+          bash deploy/notebook/test-finanzas-backup-suspend.sh
           bash deploy/vps/test-smoke-check.sh
           bash ops/migration/test-migration.sh
           bash ops/gdpr/test-gdpr.sh
