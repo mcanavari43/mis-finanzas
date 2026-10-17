@@ -42,12 +42,16 @@ EOF
 cat >"$WORK/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/sudo.calls"
-[[ "$1" == "-n" ]] && shift
+[[ $# -eq 2 && "$1" == "-n" && "$2" == "$STUB_EXPECT_SCRIPT" ]] \
+  || { echo "sudo stub: expected exactly: -n <backup script>, got: $*" >&2; exit 97; }
+shift
 exec "$@"
 EOF
 # Stand-in for backup-postgres.sh: logs the same "wrote" line the real one does.
 cat >"$WORK/backup-stub.sh" <<'EOF'
 #!/usr/bin/env bash
+[[ $# -eq 0 ]] || { echo "backup stub: unexpected args: $*" >&2; exit 99; }
+[[ -z "${STUB_BACKUP_HANG:-}" ]] || exec sleep 30
 [[ -z "${STUB_BACKUP_FAIL:-}" ]] || { echo "pg_dump failed in container"; exit 3; }
 echo "2026-01-01T03:30:00Z wrote ${STUB_DUMP_NAME:-finanzas-20260101-0330.dump} (1234 bytes)"
 echo "2026-01-01T03:30:00Z done: 14 backup(s) kept in /var/backups/mis-finanzas"
@@ -91,6 +95,8 @@ run_deploy() {
     FINANZAS_DEPLOY_STATE_DIR="$CASE/state" \
     FINANZAS_DEPLOY_LOG_FILE="$CASE/log/deploy.log" \
     FINANZAS_DEPLOY_BACKUP_SCRIPT="$WORK/backup-stub.sh" \
+    STUB_EXPECT_SCRIPT="$WORK/backup-stub.sh" \
+    FINANZAS_DEPLOY_BACKUP_TIMEOUT="${FINANZAS_DEPLOY_BACKUP_TIMEOUT:-30}" \
     FINANZAS_DEPLOY_HEALTH_TIMEOUT=2 \
     FINANZAS_DEPLOY_HEALTH_INTERVAL=1 \
     bash "$SCRIPT" 2>&1)"
@@ -226,13 +232,20 @@ check "  ... still logs out" bash -c "tail -n 1 '$CASE/stub/docker.calls' | grep
 # ---------- prod: mandatory pre-deploy backup ----------
 new_prod_case() { new_case; with_prod_compose; : >"$CASE/stub/sudo.calls"; }
 no_sudo_calls() { [[ ! -s "$CASE/stub/sudo.calls" ]]; }
+# Line numbers of two log messages: the backup must be confirmed strictly before the registry login.
+backup_before_login() {
+  local b l
+  b="$(grep -n 'pre-deploy backup OK' "$CASE/log/deploy.log" | head -n 1 | cut -d: -f1)"
+  l="$(grep -n 'logged in to ghcr.io' "$CASE/log/deploy.log" | head -n 1 | cut -d: -f1)"
+  [[ -n "$b" && -n "$l" ]] && ((b < l))
+}
 
 new_prod_case
 run_deploy "deploy prod $GOOD_SHA" "$CREDS"
 check "prod: backup, then deploy, succeeds" rc_is 0
 check "  ... runs the backup through 'sudo -n <path>' with no arguments" grep -qxF -- "-n $WORK/backup-stub.sh" "$CASE/stub/sudo.calls"
 check "  ... logs the dump file name" grep -q "pre-deploy backup OK: finanzas-20260101-0330.dump" "$CASE/log/deploy.log"
-check "  ... backs up before logging in or pulling" bash -c "grep -n 'pre-deploy backup OK\|logged in to' '$CASE/log/deploy.log' | head -1 | grep -q 'backup OK'"
+check "  ... backs up before logging in or pulling" backup_before_login
 check "  ... still deploys the image" grep -q "^pull ghcr.io/mcanavari43/mis-finanzas:$GOOD_SHA|" "$CASE/stub/docker.calls"
 check "  ... and the credentials were not eaten by the backup" grep -qx "$TOKEN_LINE" "$CASE/stub/login.stdin"
 
@@ -242,6 +255,12 @@ check "prod: aborts when the backup fails" rc_is 8
 check "  ... with a clear message" grep -q "refusing to deploy prod without a fresh backup" <<<"$OUT"
 check "  ... before any docker command" no_docker_calls
 check "  ... recording no deployed tag" bash -c "[[ ! -e '$CASE/state/prod.tag' ]]"
+
+new_prod_case
+STUB_BACKUP_HANG=1 FINANZAS_DEPLOY_BACKUP_TIMEOUT=1 run_deploy "deploy prod $GOOD_SHA" "$CREDS"
+check "prod: aborts when the backup hangs past the timeout" rc_is 8
+check "  ... saying it timed out" grep -q "timed out after 1s" <<<"$OUT"
+check "  ... before any docker command" no_docker_calls
 
 new_prod_case
 STUB_DUMP_NAME="whatever.txt" run_deploy "deploy prod $GOOD_SHA" "$CREDS"

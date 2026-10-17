@@ -14,6 +14,7 @@ fail=0
 # Stub backup: records that it ran and writes a new dump unless told to fail.
 cat >"$WORK/backup-stub.sh" <<'STUB'
 #!/usr/bin/env bash
+[[ $# -eq 0 ]] || { echo "backup stub: unexpected args: $*" >&2; exit 99; }
 echo ran >>"$FINANZAS_BACKUP_DIR/../backup.ran"
 echo "backup log line"
 [[ -z "${STUB_FAIL:-}" ]] || exit 1
@@ -25,6 +26,7 @@ new_case() {
   CASE="$WORK/case$((pass + fail))"
   mkdir -p "$CASE/backups"
   printf 'PGDMP-OLD' >"$CASE/backups/finanzas-20260101-0330.dump"
+  touch -d "2 hours ago" "$CASE/backups/finanzas-20260101-0330.dump"
   printf 'junk' >"$CASE/backups/finanzas-manual.dump"
 }
 
@@ -53,6 +55,17 @@ check "  ... and on stderr" grep -q 'backup log line' "$CASE/stderr"
 new_case
 run_export STUB_NO_NEW=1
 check "streams the newest existing dump, ignoring oddly named files" bash -c "[[ \"\$(cat '$CASE/stdout')\" == PGDMP-OLD ]]"
+
+new_case
+touch "$CASE/backups/finanzas-20260101-0330.dump"
+run_export
+check "rate limit: a dump younger than 30 minutes is streamed as is" bash -c "[[ \"\$(cat '$CASE/stdout')\" == PGDMP-OLD ]]"
+check "  ... without taking a new backup" bash -c "[[ ! -e '$CASE/backup.ran' ]]"
+
+new_case
+touch -d "20 minutes ago" "$CASE/backups/finanzas-20260101-0330.dump"
+run_export FINANZAS_EXPORT_MIN_AGE_MIN=10
+check "rate limit: the threshold is configurable (20 min old > 10 min limit)" test -s "$CASE/backup.ran"
 
 new_case
 run_export STUB_FAIL=1

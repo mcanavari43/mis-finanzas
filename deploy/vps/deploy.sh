@@ -49,6 +49,8 @@ readonly HEALTH_INTERVAL="${FINANZAS_DEPLOY_HEALTH_INTERVAL:-5}"
 
 # Prod pre-deploy backup: run through `sudo -n`, fixed path, no arguments.
 readonly BACKUP_SCRIPT="${FINANZAS_DEPLOY_BACKUP_SCRIPT:-/opt/mis-finanzas-deploy/backup-postgres.sh}"
+# timeout wraps sudo (not the other way round) so the sudoers entry stays "this script, no arguments".
+readonly BACKUP_TIMEOUT="${FINANZAS_DEPLOY_BACKUP_TIMEOUT:-900}"
 
 # Log every run: everything this script prints goes to the caller and the log.
 mkdir -p "$(dirname "$LOG_FILE")"
@@ -121,9 +123,12 @@ log "env=$ENV_NAME tag=$TAG previous=${previous_tag:-none} compose=$COMPOSE_FILE
 if [[ "$ENV_NAME" == "prod" ]]; then
   log "prod: taking a fresh database backup before touching anything"
   # </dev/null: the backup must not consume the credentials still on our stdin.
-  if ! backup_out="$(sudo -n "$BACKUP_SCRIPT" </dev/null 2>&1)"; then
+  backup_rc=0
+  backup_out="$(timeout "$BACKUP_TIMEOUT" sudo -n "$BACKUP_SCRIPT" </dev/null 2>&1)" || backup_rc=$?
+  if ((backup_rc != 0)); then
     printf '%s\n' "$backup_out" | tail -n 5 | sed 's/^/  backup: /'
-    die "pre-deploy backup failed; refusing to deploy prod without a fresh backup" 8
+    why="exit $backup_rc"; ((backup_rc != 124)) || why="timed out after ${BACKUP_TIMEOUT}s"
+    die "pre-deploy backup failed ($why); refusing to deploy prod without a fresh backup" 8
   fi
   printf '%s\n' "$backup_out" | sed 's/^/  backup: /'
   dump_name="$(printf '%s\n' "$backup_out" | sed -n 's/^.* wrote \(finanzas-[0-9]\{8\}-[0-9]\{4\}\.dump\) (.*/\1/p' | tail -n 1)"

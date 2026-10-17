@@ -31,9 +31,15 @@ if [[ "$1" == "exec" ]]; then
   printf 'FAKE-DUMP'
   exit 0
 fi
-exit 0
+echo "docker stub: unexpected args: $*" >&2
+exit 99
 STUB
 chmod +x "$WORK/bin/docker"
+# Git Bash has no flock: the other tests get a no-op, the contention test needs the real one.
+HAVE_FLOCK=""
+if command -v flock >/dev/null 2>&1; then HAVE_FLOCK=1; else
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$WORK/bin/flock"; chmod +x "$WORK/bin/flock"
+fi
 cat >"$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB_DIR/curl.calls"
@@ -85,6 +91,34 @@ check "  ... leaving no partial file" no_partials
 check "  ... dumping from the production database container" grep -q 'exec mis-finanzas-prod-db sh -c' "$CASE/stub/docker.calls"
 check "  ... without a password on any command line" bash -c "! grep -qi password '$CASE/stub/docker.calls'"
 check "  ... and verifying the dump with pg_restore" grep -q 'exec -i mis-finanzas-prod-db pg_restore --list' "$CASE/stub/docker.calls"
+
+# ---------- concurrent runs serialize ----------
+if [[ -n "$HAVE_FLOCK" ]]; then
+  new_case
+  ( exec 8>"$CASE/backups/.lock"; flock 8; sleep 6 ) &
+  holder=$!
+  sleep 1
+  run_backup 20260101-0330 FINANZAS_BACKUP_LOCK_WAIT=1
+  check "fails (exit 5) when another backup holds the lock past the wait" rc_is 5
+  check "  ... without running pg_dump or leaving a partial" bash -c "[[ ! -s '$CASE/stub/docker.calls' ]] && ! compgen -G '$CASE/backups/*.partial' >/dev/null"
+  kill "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+
+  new_case
+  ( exec 8>"$CASE/backups/.lock"; flock 8; sleep 2 ) &
+  holder=$!
+  sleep 1
+  run_backup 20260101-0330 FINANZAS_BACKUP_LOCK_WAIT=30
+  check "waits for the other backup and then succeeds" rc_is 0
+  check "  ... writing its dump" exists finanzas-20260101-0330.dump
+  wait "$holder" 2>/dev/null || true
+else
+  printf 'skip lock-contention tests (no flock on this platform; CI runs them)\n'
+fi
+
+new_case
+run_backup 20260101-0330 FINANZAS_BACKUP_LOCK_WAIT=abc
+check "rejects a non-numeric lock wait" rc_is 2
 
 # ---------- rotation ----------
 new_case
