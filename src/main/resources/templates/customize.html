@@ -6,7 +6,7 @@
 </head>
 <body>
 <th:block th:replace="~{fragments/layout :: appChrome('customize')}"></th:block>
-<main id="main" class="page page-narrow">
+<main id="main" class="page page-narrow" th:with="monthLabel=${#temporals.format(monthStart, 'MMMM yyyy')}">
     <h1 class="page-title" th:text="#{customize.heading}">Customize</h1>
     <p class="muted" th:text="#{customize.intro}">Your categories and their monthly budget, in one place.</p>
 
@@ -18,6 +18,28 @@
     <!-- Category management does not exist in the demo (its routes answer 404): there the page edits budgets only. -->
     <section class="card empty-state" th:if="${rows.isEmpty()}">
         <p th:text="#{categories.empty}">You have no categories yet.</p>
+    </section>
+
+    <!-- Budgets are versioned by month: the page edits the limits that start in the month shown. -->
+    <section class="card form" th:unless="${rows.isEmpty()}">
+        <h2 class="card-title" th:text="#{customize.budget(${currency})}">Monthly budget (EUR)</h2>
+        <div class="period-bar">
+            <a class="icon-button" th:if="${previousMonth != null}"
+               th:href="@{/customize(month=${previousMonth},currency=${currency})}"
+               th:aria-label="#{dashboard.previousMonth}" th:title="#{dashboard.previousMonth}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
+            </a>
+            <span class="icon-button-spacer" th:unless="${previousMonth != null}" aria-hidden="true"></span>
+            <span class="period-label month-label" th:text="${monthLabel}">June 2026</span>
+            <a class="icon-button" th:if="${nextMonth != null}"
+               th:href="@{/customize(month=${nextMonth},currency=${currency})}"
+               th:aria-label="#{dashboard.nextMonth}" th:title="#{dashboard.nextMonth}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
+            </a>
+            <span class="icon-button-spacer" th:unless="${nextMonth != null}" aria-hidden="true"></span>
+        </div>
+        <p class="muted" th:text="#{customize.budgets.effective(${monthLabel})}">
+            Applies from June 2026 until you change it. Earlier months are not touched.</p>
     </section>
 
     <p class="muted" th:unless="${rows.isEmpty()}" th:text="#{customize.budgets.saveFirst}">
@@ -34,7 +56,8 @@
                       th:text="#{categories.transactionCount(${row.transactionCount()})}">4 transactions</span>
             </div>
             <div class="category-budget" th:classappend="${invalidLimits != null and invalidLimits.contains(c.id)} ? 'has-error'">
-                <label class="field-label" th:for="'limit-' + ${c.id}" th:text="#{customize.budget(${currency})}">
+                <label class="field-label visually-hidden" th:for="'limit-' + ${c.id}"
+                       th:text="#{customize.budget(${currency})}">
                     Monthly budget (EUR)</label>
                 <input class="input input-amount" type="number" step="0.01" min="0.01" inputmode="decimal"
                        form="budgets-form" th:id="'limit-' + ${c.id}" th:name="'limits[' + ${c.id} + ']'"
@@ -99,6 +122,7 @@
     <form id="budgets-form" class="card form" th:unless="${rows.isEmpty()}" th:action="@{/customize/budgets}"
           method="post" novalidate>
         <input type="hidden" name="currency" th:value="${currency}"/>
+        <input type="hidden" name="month" th:value="${month}"/>
         <p class="muted" th:text="#{customize.budgets.hint}">Leave a budget empty to have none.</p>
         <div class="form-actions">
             <button class="button button-primary" type="submit" th:text="#{customize.budgets.save}">
@@ -108,6 +132,7 @@
 
     <!-- Budgets are per currency; a plain GET form switches the one being edited. -->
     <form class="card form" th:unless="${rows.isEmpty()}" th:action="@{/customize}" method="get">
+        <input type="hidden" name="month" th:value="${month}"/>
         <div class="field">
             <label class="field-label" for="budget-currency" th:text="#{customize.currency}">Budget currency</label>
             <div class="inline-field">
@@ -119,7 +144,7 @@
         </div>
         <p class="page-links" th:unless="${otherCurrencies.isEmpty()}">
             <span class="muted" th:text="#{customize.otherCurrencies}">You also have budgets in:</span>
-            <a th:each="other : ${otherCurrencies}" th:href="@{/customize(currency=${other})}" th:text="${other}">USD</a>
+            <a th:each="other : ${otherCurrencies}" th:href="@{/customize(currency=${other},month=${month})}" th:text="${other}">USD</a>
         </p>
     </form>
 

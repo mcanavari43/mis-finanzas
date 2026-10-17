@@ -10,6 +10,8 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,8 +42,16 @@ class CategoryBudgetRepositoryTest {
         theirs = categories.save(new Category(otherUserId, "Ocio", "ocio"));
     }
 
+    private static final LocalDate JUNE = LocalDate.of(2026, 6, 1);
+    private static final LocalDate OCTOBER = LocalDate.of(2026, 10, 1);
+
     private CategoryBudget budget(long owner, Category category, String currency, String limit) {
-        return budgets.save(new CategoryBudget(owner, category, currency, new BigDecimal(limit)));
+        return budget(owner, category, currency, JUNE, limit);
+    }
+
+    private CategoryBudget budget(long owner, Category category, String currency, LocalDate from, String limit) {
+        return budgets.save(new CategoryBudget(owner, category, currency, from,
+                limit == null ? null : new BigDecimal(limit)));
     }
 
     @Test
@@ -52,10 +62,12 @@ class CategoryBudgetRepositoryTest {
 
         assertThat(budgets.findAllOrdered(userId)).extracting(CategoryBudget::getCurrency)
                 .containsExactly("EUR", "USD");
-        assertThat(budgets.findByUserIdAndCurrency(userId, "EUR")).singleElement()
+        assertThat(budgets.findInForce(userId, "EUR", JUNE)).singleElement()
                 .satisfies(found -> assertThat(found.getMonthlyLimit()).isEqualByComparingTo("100.00"));
-        assertThat(budgets.findByUserIdAndCategoryIdAndCurrency(userId, mine.getId(), "USD")).isPresent();
-        assertThat(budgets.findByUserIdAndCategoryIdAndCurrency(userId, theirs.getId(), "EUR")).isEmpty();
+        assertThat(budgets.findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(userId, mine.getId(), "USD", JUNE))
+                .isPresent();
+        assertThat(budgets.findByUserIdAndCategoryIdAndCurrencyAndEffectiveFrom(userId, theirs.getId(), "EUR", JUNE))
+                .isEmpty();
         assertThat(budgets.findAllOrdered(otherUserId)).singleElement()
                 .satisfies(found -> assertThat(found.getMonthlyLimit()).isEqualByComparingTo("999.00"));
     }
@@ -81,7 +93,38 @@ class CategoryBudgetRepositoryTest {
 
     @Test
     void aBudgetCannotPointAtAnotherUsersCategory() {
-        assertThatThrownBy(() -> budgets.save(new CategoryBudget(userId, theirs, "EUR", BigDecimal.TEN)))
+        assertThatThrownBy(() -> budgets.save(new CategoryBudget(userId, theirs, "EUR", JUNE, BigDecimal.TEN)))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void findInForceReturnsTheVersionsThatStartedByTheMonthOldestFirst() {
+        budget(userId, mine, "EUR", LocalDate.of(1900, 1, 1), "100.00");
+        budget(userId, mine, "EUR", OCTOBER, "150.00");
+        budget(userId, mine, "EUR", LocalDate.of(2026, 11, 1), null);
+
+        assertThat(budgets.findInForce(userId, "EUR", LocalDate.of(2026, 9, 1)))
+                .extracting(CategoryBudget::getEffectiveFrom).containsExactly(LocalDate.of(1900, 1, 1));
+        assertThat(budgets.findInForce(userId, "EUR", OCTOBER))
+                .extracting(CategoryBudget::getEffectiveFrom).containsExactly(LocalDate.of(1900, 1, 1), OCTOBER);
+        assertThat(budgets.findInForce(userId, "EUR", LocalDate.of(2026, 11, 1))).hasSize(3);
+        assertThat(budgets.findInForce(userId, "USD", LocalDate.of(2026, 11, 1))).isEmpty();
+    }
+
+    @Test
+    void aCategoryCurrencyPairHoldsOneVersionPerMonth() {
+        budget(userId, mine, "EUR", OCTOBER, "100.00");
+        budget(userId, mine, "EUR", LocalDate.of(2026, 11, 1), "120.00");
+
+        assertThatThrownBy(() -> budget(userId, mine, "EUR", OCTOBER, "130.00"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void aTombstoneIsStoredWithoutALimit() {
+        budget(userId, mine, "EUR", OCTOBER, null);
+
+        assertThat(budgets.findAllOrdered(userId)).singleElement()
+                .satisfies(found -> assertThat(found.isTombstone()).isTrue());
     }
 }

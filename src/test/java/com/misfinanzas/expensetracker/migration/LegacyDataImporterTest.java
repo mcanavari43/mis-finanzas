@@ -134,12 +134,16 @@ class LegacyDataImporterTest {
                         org.assertj.core.api.Assertions.tuple(5L, target.ownerId(), "EXPENSE", 3L, "Cine"),
                         org.assertj.core.api.Assertions.tuple(9L, target.ownerId(), "INCOME", null, "Nomina"),
                         org.assertj.core.api.Assertions.tuple(11L, target.ownerId(), "EXPENSE", 7L, "Vuelo"));
-        assertThat(rows(target, "SELECT id, user_id, category_id, currency, monthly_limit FROM category_budgets ORDER BY id"))
+        assertThat(rows(target, "SELECT id, user_id, category_id, currency, effective_from, monthly_limit FROM"
+                + " category_budgets ORDER BY id"))
                 .extracting(r -> r.get("id"), r -> r.get("user_id"), r -> r.get("category_id"),
-                        r -> r.get("currency"), r -> r.get("monthly_limit"))
+                        r -> r.get("currency"), r -> r.get("effective_from"), r -> r.get("monthly_limit"))
+                .as("every legacy limit applies from the earliest month, as it always did")
                 .containsExactly(
-                        org.assertj.core.api.Assertions.tuple(4L, target.ownerId(), 1L, "EUR", new BigDecimal("300.00")),
-                        org.assertj.core.api.Assertions.tuple(6L, target.ownerId(), 3L, "EUR", new BigDecimal("50.50")));
+                        org.assertj.core.api.Assertions.tuple(4L, target.ownerId(), 1L, "EUR",
+                                java.sql.Date.valueOf("1900-01-01"), new BigDecimal("300.00")),
+                        org.assertj.core.api.Assertions.tuple(6L, target.ownerId(), 3L, "EUR",
+                                java.sql.Date.valueOf("1900-01-01"), new BigDecimal("50.50")));
     }
 
     @Test
@@ -169,8 +173,8 @@ class LegacyDataImporterTest {
         target.jdbc().update("INSERT INTO transactions (user_id, type, amount, currency, date, concept, created_at,"
                 + " updated_at) VALUES (?, 'INCOME', 1, 'EUR', DATE '2026-03-01', 'Nueva', NOW(), NOW())",
                 target.ownerId());
-        target.jdbc().update("INSERT INTO category_budgets (user_id, category_id, currency, monthly_limit)"
-                + " VALUES (?, 7, 'USD', 10)", target.ownerId());
+        target.jdbc().update("INSERT INTO category_budgets (user_id, category_id, currency, effective_from,"
+                + " monthly_limit) VALUES (?, 7, 'USD', DATE '2026-06-01', 10)", target.ownerId());
 
         assertThat(target.jdbc().queryForObject("SELECT id FROM categories WHERE normalized_key = 'nueva'", Long.class))
                 .isEqualTo(8L);

@@ -1425,6 +1425,20 @@ input[type="month"]:focus {
     text-transform: none;
 }
 
+/* The month shown on the Customize page: a plain label between the previous and next links. */
+.month-label {
+    flex: 1;
+    align-self: center;
+    text-align: center;
+}
+
+/* Keeps the label centred when the previous or next link is hidden at the edge of the editable window. */
+.icon-button-spacer {
+    flex: none;
+    width: var(--tap);
+    height: var(--tap);
+}
+
 .period-bar .period-picker {
     align-self: center;
     text-align: center;

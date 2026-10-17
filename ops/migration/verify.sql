@@ -18,8 +18,9 @@ ORDER BY 1, 2;
 \echo '== transaction totals by type and currency =='
 SELECT type, currency, COUNT(*) AS rows, SUM(amount) AS total FROM transactions GROUP BY type, currency ORDER BY type, currency;
 
-\echo '== budget totals by currency =='
-SELECT currency, COUNT(*) AS rows, SUM(monthly_limit) AS total FROM category_budgets GROUP BY currency ORDER BY currency;
+\echo '== budget versions by currency (rows without a limit are "no budget from that month" markers) =='
+SELECT currency, COUNT(*) AS rows, COUNT(monthly_limit) AS with_limit, COALESCE(SUM(monthly_limit), 0) AS total
+FROM category_budgets GROUP BY currency ORDER BY currency;
 
 \echo '== highest id and the next value each sequence hands out (next_id must be higher) =='
 SELECT 'categories' AS table_name, (SELECT MAX(id) FROM categories) AS max_id,

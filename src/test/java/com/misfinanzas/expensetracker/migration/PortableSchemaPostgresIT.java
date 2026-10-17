@@ -83,7 +83,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -197,8 +197,8 @@ class PortableSchemaPostgresIT {
         long theirCategory = categoryOf(secondUserId(), "food");
 
         assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)
-                VALUES (?, 'EUR', 10, ?)
+                INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)
+                VALUES (?, 'EUR', DATE '2026-06-01', 10, ?)
                 """, theirCategory, userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_category_budgets_category_owner");
@@ -223,15 +223,39 @@ class PortableSchemaPostgresIT {
     }
 
     @Test
-    void budgetsAreUniquePerUserCategoryAndCurrency() {
+    void budgetsAreUniquePerUserCategoryCurrencyAndMonth() {
         long category = categoryOf(userId, "food");
-        jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
-                + " VALUES (?, 'EUR', 10, ?)", category, userId);
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (?, 'EUR', DATE '2026-06-01', 10, ?)", category, userId);
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (?, 'EUR', DATE '2026-07-01', 20, ?)", category, userId);
 
-        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit,"
-                + " user_id) VALUES (?, 'EUR', 20, ?)", category, userId))
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from,"
+                + " monthly_limit, user_id) VALUES (?, 'EUR', DATE '2026-06-01', 30, ?)", category, userId))
                 .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("uk_category_budgets_user_category_currency");
+                .hasMessageContaining("uk_category_budgets_user_category_currency_month");
+    }
+
+    @Test
+    void aBudgetVersionMayHaveNoLimitButNeverAZeroOrNegativeOne() {
+        long category = categoryOf(userId, "food");
+        jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id)"
+                + " VALUES (?, 'EUR', DATE '2026-06-01', NULL, ?)", category, userId);
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from,"
+                + " monthly_limit, user_id) VALUES (?, 'EUR', DATE '2026-07-01', 0, ?)", category, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_category_budgets_positive_limit");
+    }
+
+    @Test
+    void aBudgetVersionStartsOnTheFirstDayOfAMonth() {
+        long category = categoryOf(userId, "food");
+
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO category_budgets (category_id, currency, effective_from,"
+                + " monthly_limit, user_id) VALUES (?, 'EUR', DATE '2026-06-15', 10, ?)", category, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_category_budgets_month_start");
     }
 
     // ---------- V9 category colour slots on a real PostgreSQL ----------

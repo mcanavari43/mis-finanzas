@@ -75,7 +75,12 @@ class CategoryServiceTest {
     }
 
     private CategoryBudget budget(long owner, Category category, String currency, String limit) {
-        return budgets.save(new CategoryBudget(owner, category, currency, new BigDecimal(limit)));
+        return budget(owner, category, currency, CategoryBudget.FROM_THE_BEGINNING, limit);
+    }
+
+    private CategoryBudget budget(long owner, Category category, String currency, LocalDate from, String limit) {
+        return budgets.save(new CategoryBudget(owner, category, currency, from,
+                limit == null ? null : new BigDecimal(limit)));
     }
 
     private void flush() {
@@ -102,6 +107,27 @@ class CategoryServiceTest {
     }
 
     // ---- overview -------------------------------------------------------------------------
+
+    @Test
+    void theOverviewCountsOnlyABudgetInForceThisMonth() {
+        LocalDate thisMonth = java.time.YearMonth.now().atDay(1);
+        Category withTombstone = category(user, "ATombstone");
+        Category startsNextYear = category(user, "BFuture");
+        Category replaced = category(user, "CReplaced");
+        budget(user, withTombstone, "EUR", "50.00");
+        budget(user, withTombstone, "EUR", thisMonth, null);
+        budget(user, startsNextYear, "EUR", thisMonth.plusYears(1), "50.00");
+        budget(user, replaced, "EUR", "50.00");
+        budget(user, replaced, "EUR", thisMonth.minusMonths(1), "70.00");
+        flush();
+
+        assertThat(service.overview(user)).extracting(row -> row.category().getDisplayName(),
+                        CategoryService.CategoryOverview::hasBudget)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ATombstone", false),
+                        org.assertj.core.groups.Tuple.tuple("BFuture", false),
+                        org.assertj.core.groups.Tuple.tuple("CReplaced", true));
+    }
 
     @Test
     void theOverviewListsTheUsersCategoriesWithTransactionCountsAndBudgets() {
@@ -237,6 +263,84 @@ class CategoryServiceTest {
         CategoryBudget moved = budgets.findByIdAndUserId(sourceBudget.getId(), user).orElseThrow();
         assertThat(moved.getCategory().getId()).isEqualTo(restaurantes.getId());
         assertThat(moved.getMonthlyLimit()).isEqualByComparingTo("80.00");
+    }
+
+    @Test
+    void mergeMovesEveryVersionOfTheSourceBudgetWhenOnlyTheSourceHasOne() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, bares, "EUR", LocalDate.of(2026, 11, 1), "90.00");
+        budget(user, bares, "EUR", LocalDate.of(2027, 1, 1), null);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).extracting(b -> b.getCategory().getId(),
+                        CategoryBudget::getEffectiveFrom, CategoryBudget::getMonthlyLimit)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), CategoryBudget.FROM_THE_BEGINNING,
+                                new BigDecimal("80.00")),
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), LocalDate.of(2026, 11, 1),
+                                new BigDecimal("90.00")),
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), LocalDate.of(2027, 1, 1), null));
+    }
+
+    @Test
+    void mergeTreatsATargetWithOnlyTombstonesInACurrencyAsHavingNoBudgetThere() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, bares, "EUR", LocalDate.of(2026, 11, 1), "90.00");
+        // Same month as a source version: it would collide on the unique key if it were kept.
+        budget(user, restaurantes, "EUR", LocalDate.of(2026, 11, 1), null);
+        budget(user, restaurantes, "EUR", LocalDate.of(2027, 2, 1), null);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).extracting(b -> b.getCategory().getId(),
+                        CategoryBudget::getEffectiveFrom, CategoryBudget::getMonthlyLimit)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), CategoryBudget.FROM_THE_BEGINNING,
+                                new BigDecimal("80.00")),
+                        org.assertj.core.groups.Tuple.tuple(restaurantes.getId(), LocalDate.of(2026, 11, 1),
+                                new BigDecimal("90.00")));
+    }
+
+    @Test
+    void mergeKeepsATargetThatHasALimitInTheCurrencyEvenIfItAlsoHasTombstones() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, restaurantes, "EUR", "200.00");
+        budget(user, restaurantes, "EUR", LocalDate.of(2027, 2, 1), null);
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).extracting(CategoryBudget::getEffectiveFrom,
+                        CategoryBudget::getMonthlyLimit)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(CategoryBudget.FROM_THE_BEGINNING, new BigDecimal("200.00")),
+                        org.assertj.core.groups.Tuple.tuple(LocalDate.of(2027, 2, 1), null));
+    }
+
+    @Test
+    void mergeDropsEveryVersionOfTheSourceCurrencyWhenTheTargetHasBudgetsThere() {
+        Category bares = category(user, "Bares");
+        Category restaurantes = category(user, "Restaurantes");
+        budget(user, bares, "EUR", "80.00");
+        budget(user, bares, "EUR", LocalDate.of(2026, 11, 1), "90.00");
+        budget(user, restaurantes, "EUR", LocalDate.of(2026, 5, 1), "200.00");
+
+        service.merge(user, bares.getId(), restaurantes.getId());
+        flush();
+
+        assertThat(budgets.findAllOrdered(user)).singleElement().satisfies(left -> {
+            assertThat(left.getCategory().getId()).isEqualTo(restaurantes.getId());
+            assertThat(left.getEffectiveFrom()).isEqualTo(LocalDate.of(2026, 5, 1));
+        });
     }
 
     @Test

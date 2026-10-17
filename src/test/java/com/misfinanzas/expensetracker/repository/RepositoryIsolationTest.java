@@ -43,6 +43,8 @@ class RepositoryIsolationTest {
     private static final LocalDate TO = LocalDate.of(2026, 6, 30);
     private static final Set<String> NOT_READS = Set.of("save", "delete");
 
+    private static final LocalDate BUDGET_MONTH = LocalDate.of(2026, 6, 1);
+
     @Autowired
     private TransactionRepository transactions;
 
@@ -66,7 +68,7 @@ class RepositoryIsolationTest {
         Category category = categories.save(new Category(userB, "Supermercado", "supermercado"));
         Transaction expense = transactions.save(new Transaction(userB, TransactionType.EXPENSE,
                 new BigDecimal("987654.32"), "EUR", LocalDate.of(2026, 6, 10), "Theirs", category));
-        CategoryBudget budget = budgets.save(new CategoryBudget(userB, category, "EUR", new BigDecimal("999.00")));
+        CategoryBudget budget = budgets.save(new CategoryBudget(userB, category, "EUR", BUDGET_MONTH, new BigDecimal("999.00")));
         idsOfB = Map.of("transactionId", expense.getId(), "categoryId", category.getId(), "budgetId", budget.getId());
     }
 
@@ -102,6 +104,7 @@ class RepositoryIsolationTest {
                 case "categoryId" -> idsOfB.get("categoryId");
                 case "from" -> FROM;
                 case "to" -> TO;
+                case "month", "effectiveFrom" -> BUDGET_MONTH;
                 case "type" -> TransactionType.EXPENSE;
                 case "currency" -> "EUR";
                 case "normalizedKey" -> "supermercado";

@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.migration;
 
+import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;
@@ -203,14 +204,16 @@ public final class LegacyDataImporter {
              ResultSet rows = read.executeQuery(
                      "SELECT id, category_id, currency, monthly_limit FROM category_budgets ORDER BY id");
              PreparedStatement write = to.prepareStatement("INSERT INTO category_budgets (id, user_id, category_id,"
-                     + " currency, monthly_limit) VALUES (?, ?, ?, ?, ?)")) {
+                     + " currency, effective_from, monthly_limit) VALUES (?, ?, ?, ?, ?, ?)")) {
             int pending = 0;
             while (rows.next()) {
                 write.setLong(1, rows.getLong("id"));
                 write.setLong(2, ownerId);
                 write.setLong(3, rows.getLong("category_id"));
                 write.setString(4, rows.getString("currency"));
-                write.setBigDecimal(5, rows.getBigDecimal("monthly_limit"));
+                // The source has one limit per pair and no month: it applies to every month, as it always did.
+                write.setObject(5, CategoryBudget.FROM_THE_BEGINNING);
+                write.setBigDecimal(6, rows.getBigDecimal("monthly_limit"));
                 write.addBatch();
                 if (++pending % BATCH == 0) {
                     write.executeBatch();
@@ -233,7 +236,7 @@ public final class LegacyDataImporter {
         }
         Map<String, String> budgets = new TreeMap<>();
         try (Statement statement = connection.createStatement();
-             ResultSet rows = statement.executeQuery("SELECT currency, COUNT(*), SUM(monthly_limit)"
+             ResultSet rows = statement.executeQuery("SELECT currency, COUNT(*), COALESCE(SUM(monthly_limit), 0)"
                      + " FROM category_budgets" + scope + " GROUP BY currency")) {
             while (rows.next()) {
                 budgets.put(rows.getString(1).strip(), format(rows.getLong(2), rows.getBigDecimal(3)));

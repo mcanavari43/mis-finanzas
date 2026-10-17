@@ -183,6 +183,9 @@ VERIFIED: source and target counts and sums match
 DRY RUN: nothing was written to the target.
 ```
 
+Budgets are versioned by month in the new application. The import writes each source budget with
+`effective_from = 1900-01-01`, so it applies to every month, exactly as before; the sums above are over the limits.
+
 Compare the counts with the numbers you wrote down in step 4 of "Before". A
 `FAILED:` line explains itself (owner missing or not an enabled admin, target
 not empty, a row the schema rejects, a count or sum that differs). Nothing is

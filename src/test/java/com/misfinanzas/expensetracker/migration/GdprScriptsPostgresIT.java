@@ -98,8 +98,9 @@ class GdprScriptsPostgresIT {
                 + "('EXPENSE', 12.50, 'EUR', '2026-03-01', 'Lunch " + tag + "', " + categoryId + ", now(), now(), " + userId + "), "
                 + "('EXPENSE', 700.00, 'EUR', '2026-03-02', 'Flat " + tag + "', " + (categoryId + 1) + ", now(), now(), " + userId + "), "
                 + "('INCOME', 2000.00, 'EUR', '2026-03-03', 'Salary " + tag + "', NULL, now(), now(), " + userId + ");"
-                + "INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id) VALUES "
-                + "(" + categoryId + ", 'EUR', 300.00, " + userId + ");"
+                + "INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id) VALUES "
+                + "(" + categoryId + ", 'EUR', '1900-01-01', 300.00, " + userId + "), "
+                + "(" + categoryId + ", 'EUR', '2026-11-01', NULL, " + userId + ");"
                 + "INSERT INTO user_ai_settings (user_id, provider, api_key_ciphertext, key_hint, updated_at) VALUES "
                 + "(" + userId + ", 'GEMINI', 'ciphertext-of-" + tag + "', 'k" + tag + "42', now());"
                 + "INSERT INTO persistent_logins (series, username, token, last_used) VALUES "
@@ -182,7 +183,14 @@ class GdprScriptsPostgresIT {
         assertThat(json.path("transactions")).hasSize(3);
         assertThat(json.path("transactions").get(0).path("concept").asText()).isEqualTo("Lunch a");
         assertThat(json.path("transactions").get(0).path("category").asText()).isEqualTo("Food a");
-        assertThat(json.path("category_budgets")).hasSize(1);
+        assertThat(json.path("category_budgets")).hasSize(2);
+        assertThat(json.path("category_budgets").get(0).path("effective_from").asText()).isEqualTo("1900-01-01");
+        assertThat(json.path("category_budgets").get(0).path("monthly_limit").decimalValue())
+                .isEqualByComparingTo("300.00");
+        assertThat(json.path("category_budgets").get(0).path("no_budget").asBoolean()).isFalse();
+        assertThat(json.path("category_budgets").get(1).path("effective_from").asText()).isEqualTo("2026-11-01");
+        assertThat(json.path("category_budgets").get(1).path("monthly_limit").isNull()).isTrue();
+        assertThat(json.path("category_budgets").get(1).path("no_budget").asBoolean()).isTrue();
         assertThat(json.path("ai_settings").path("provider").asText()).isEqualTo("GEMINI");
         assertThat(json.path("ai_settings").path("key_last_4").asText()).isEqualTo("ka42");
         assertThat(json.path("remember_me_logins")).hasSize(1);
@@ -281,7 +289,7 @@ class GdprScriptsPostgresIT {
 
         assertThat(result.getExitCode()).as(result.getStderr()).isZero();
         assertThat(result.getStderr()).contains("deleted transactions: 3", "deleted categories: 2",
-                "deleted category_budgets: 1", "deleted user_ai_settings: 1", "deleted persistent_logins: 1",
+                "deleted category_budgets: 2", "deleted user_ai_settings: 1", "deleted persistent_logins: 1",
                 "deleted account_token: 1", "anonymised account_audit (actions on this account): 3",
                 "deleted users: 1");
         assertThat(result.getStdout()).contains("Committed");
