@@ -1,0 +1,44 @@
+# Pulls the nightly PostgreSQL backup from the VPS (deploy/README.md, 14.6).
+# A SYSTEM unit running as `administrator`, not a user unit: waking the machine from
+# suspend (WakeSystem= in the timer) needs CAP_WAKE_ALARM, which user managers lack,
+# and a system service also runs with nobody logged in.
+[Unit]
+Description=Pull the Mis Finanzas database backup from the VPS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=administrator
+# FINANZAS_BACKUP_HOST=<VPS host> (required); see deploy/README.md 14.6.
+EnvironmentFile=/etc/default/finanzas-backup
+
+# "+" = run privileged and outside the sandbox below. The helper records the start and,
+# after the run (success or give-up), suspends the machine again only when it is certain
+# that the timer woke it and nobody has touched it since (finanzas-backup-suspend.sh).
+ExecStartPre=+/usr/local/bin/finanzas-backup-suspend start
+# idle inhibitor: the machine must not doze off between retries.
+ExecStart=/usr/bin/systemd-inhibit --what=idle --who=finanzas-backup --why="Pulling the database backup" /usr/local/bin/finanzas-backup.sh
+ExecStopPost=+/usr/local/bin/finanzas-backup-suspend stop
+
+# Worst case: 3 attempts * (150 s network wait + 600 s pull) + 2 * 300 s retry delay = 2850 s.
+# 60 min leaves room for that; see finanzas-backup.sh.
+TimeoutStartSec=60min
+
+# Sandbox. The job only reads its key and known_hosts under the home directory, writes
+# the dump directory (which must exist before the first run, README 14.6) and talks SSH.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/administrator/backups-finanzas
+RuntimeDirectory=finanzas-backup
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
