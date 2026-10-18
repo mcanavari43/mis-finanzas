@@ -253,6 +253,51 @@ class ContactRequestServiceTest {
     }
 
     @Test
+    void theOpenListUsesTheOpenQueryAndNeverTheFullOne() {
+        ContactRequest ana = request("Ana", null);
+        when(repository.findOpen(any())).thenReturn(List.of(ana));
+
+        assertThat(service.listOpen()).extracting(Row::request).containsExactly(ana);
+        verify(repository, never()).findNotAccepted(any());
+        verify(repository, never()).findTop200ByOrderByCreatedAtDescIdDesc();
+    }
+
+    private static String initials(String name) {
+        return new Row(request(name, null), InvitationState.NONE, null).initials();
+    }
+
+    @Test
+    void theAvatarInitialsAreTheFirstLettersOfTheFirstTwoWords() {
+        assertThat(initials("maría rossi")).isEqualTo("MR");
+        assertThat(initials("  Ana  ")).isEqualTo("A");
+        assertThat(initials("Juan Carlos Pérez")).isEqualTo("JC");
+        assertThat(initials("Éva")).isEqualTo("É");
+    }
+
+    @Test
+    void theInitialsSplitOnAnyWhitespaceIncludingTabsAndNoBreakSpaces() {
+        assertThat(initials("Ana\tRossi")).isEqualTo("AR");
+        assertThat(initials("Ana Rossi")).isEqualTo("AR");
+        assertThat(initials("Ana Rossi\nLuca")).isEqualTo("AR");
+        assertThat(initials("  Ana \t")).isEqualTo("A");
+    }
+
+    @Test
+    void theInitialsFallBackToAQuestionMarkForABlankName() {
+        assertThat(initials("   ")).isEqualTo("?");
+        assertThat(initials(" \t")).isEqualTo("?");
+    }
+
+    @Test
+    void theInitialsKeepOneLetterPerWordForSpecialCases() {
+        assertThat(initials("ßeta")).isEqualTo("ß"); // upper-casing the whole string would give "SS"
+        assertThat(initials("李 小龍")).isEqualTo("李小");
+        assertThat(initials("Ольга Иванова")).isEqualTo("ОИ");
+        String emoji = new String(Character.toChars(0x1F600)); // a surrogate pair is not cut in half
+        assertThat(initials(emoji + " Ana")).isEqualTo(emoji + "A");
+    }
+
+    @Test
     void aFirstInvitationIsLinkedOnlyToARequestWithoutOne() {
         when(repository.linkFirstInvitation(5, 9)).thenReturn(1);
 
