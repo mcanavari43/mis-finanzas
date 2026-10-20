@@ -122,7 +122,7 @@ class RegistrationFlowIntegrationTest {
 
         mockMvc.perform(get("/register").param("token", raw))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Al crear la cuenta aceptas")))
+                .andExpect(content().string(containsString("Al crear la cuenta aceptás")))
                 .andExpect(content().string(containsString("href=\"/privacidad\"")))
                 .andExpect(content().string(not(containsString("type=\"checkbox\""))));
     }

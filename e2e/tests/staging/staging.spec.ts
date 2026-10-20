@@ -156,7 +156,7 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(guest.getByRole('heading', { name: 'Crear cuenta', level: 1 })).toBeVisible();
     await guest.getByLabel('Correo electrónico').fill(invitee.email);
     await fillSecret(guest.getByLabel('Contraseña', { exact: true }), invitee.password);
-    await fillSecret(guest.getByLabel('Repite la contraseña'), invitee.password);
+    await fillSecret(guest.getByLabel('Repetí la contraseña'), invitee.password);
     await guest.getByRole('button', { name: 'Crear cuenta' }).click();
     await expect(guest).toHaveURL(/\/login\?registered/);
     await expect(guest.getByRole('status').filter({ hasText: 'Cuenta creada' })).toBeVisible();
@@ -166,7 +166,7 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(guest.getByRole('link', { name: 'Administración' })).toHaveCount(0);
     await guest.getByRole('button', { name: 'Salir' }).click();
     await expect(guest).toHaveURL(/\/login\?logout/);
-    await expect(guest.getByRole('status').filter({ hasText: 'Has cerrado la sesión' })).toBeVisible();
+    await expect(guest.getByRole('status').filter({ hasText: 'Cerraste la sesión' })).toBeVisible();
 
     // 4. The admin disables the account (there is no delete), so staging stays tidy.
     await page.goto('/admin/users');

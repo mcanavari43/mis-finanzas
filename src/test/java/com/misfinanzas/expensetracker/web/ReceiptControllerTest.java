@@ -104,7 +104,7 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString("data-message=\"Leyendo tu recibo…\""),
                         org.hamcrest.Matchers.containsString(
                                 "data-slow-message=\"Está tardando un poco más, seguimos trabajando…\""),
-                        org.hamcrest.Matchers.containsString("Saca o elige una foto del recibo y se lee automáticamente."),
+                        org.hamcrest.Matchers.containsString("Sacá o elegí una foto del recibo y se lee automáticamente."),
                         org.hamcrest.Matchers.matchesRegex("(?s).*<script src=\"/js/early(-[0-9a-f]+)?\\.js\"></script>.*"))));
     }
 
@@ -190,7 +190,7 @@ class ReceiptControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("confirm"))
                 .andExpect(content().string(
-                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completa los datos manualmente.")));
+                        org.hamcrest.Matchers.containsString("No se pudo leer la foto. Completá los datos manualmente.")));
     }
 
     private static final String CONCEPT_MISSING_ES =
@@ -455,7 +455,7 @@ class ReceiptControllerTest {
         mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(view().name("upload"))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Has subido demasiados recibos")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Subiste demasiados recibos")));
 
         verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }

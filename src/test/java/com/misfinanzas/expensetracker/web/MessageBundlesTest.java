@@ -61,7 +61,7 @@ class MessageBundlesTest {
                     .as(tag).contains("15").isNotEqualTo(messages.getMessage("login.error", null, Locale.forLanguageTag(tag)));
         }
         assertThat(messages.getMessage("login.locked", new Object[] {15}, Locale.forLanguageTag("es")))
-                .isEqualTo("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.");
+                .isEqualTo("Demasiados intentos. Esperá 15 minutos e intentalo de nuevo.");
     }
 
     @Test

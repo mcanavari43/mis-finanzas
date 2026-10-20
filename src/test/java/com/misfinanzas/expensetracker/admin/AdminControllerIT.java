@@ -1039,7 +1039,7 @@ class AdminControllerIT {
         assertThat(body).contains(">A<", ">C<", "<span class=\"visually-hidden\">Sin responder</span>",
                 "href=\"/admin/requests?selected=" + ana + "\"");
         // No selection: no detail, a hint instead.
-        assertThat(body).doesNotContain("class=\"card admin-detail\"").contains("Elige una solicitud");
+        assertThat(body).doesNotContain("class=\"card admin-detail\"").contains("Elegí una solicitud");
         assertThat(body).containsPattern("<span class=\"pill admin-count\">2</span>");
         // The shell: one h1, the four sections in order, the current one marked.
         assertThat(count(body, "<h1")).isEqualTo(1);
