@@ -1964,8 +1964,331 @@ input[type="month"]:focus {
 }
 
 /* ---------- Admin panel ---------- */
-.admin-tabs {
-    margin-bottom: var(--space-3);
+/* The shell shared by the four sections: title + navigation on top on a phone, a left sidebar on wide screens. */
+.admin-page {
+    max-width: 1180px;
+}
+
+.admin-shell {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+}
+
+.admin-sidebar {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.admin-title {
+    margin: 0;
+}
+
+.admin-content {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+/* Segmented control: the section switcher and the requests filter. The current option is raised, not just tinted. */
+.admin-segmented {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    overflow-x: auto;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    scrollbar-width: none;
+}
+
+.admin-segmented-option {
+    display: inline-flex;
+    flex: 1 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+/* Four sections do not fit one row on a phone: they wrap into two instead of hiding behind a scroll. */
+.admin-nav {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    border-radius: var(--radius);
+}
+
+.admin-segmented-option:hover {
+    color: var(--text);
+}
+
+.admin-segmented-option[aria-current] {
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    color: var(--text);
+    font-weight: 700;
+}
+
+/* The number of unanswered contact requests, next to the "Requests" label. */
+.admin-count {
+    margin-left: var(--space-1);
+}
+
+.admin-count-plain {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+/* Requests: the list (a link per request) and the detail of the selected one. */
+.admin-split {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.admin-pane-list,
+.admin-pane-detail {
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+    min-width: 0;
+}
+
+.admin-rows {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+.admin-rows li + li {
+    border-top: 1px solid var(--border);
+}
+
+.admin-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-3);
+    align-items: center;
+    min-height: 64px;
+    padding: var(--space-3) var(--space-4);
+    color: inherit;
+    text-decoration: none;
+}
+
+.admin-row:hover {
+    background: var(--surface-2);
+}
+
+.admin-row[aria-current] {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.admin-row[aria-current] .admin-avatar {
+    background: var(--surface);
+}
+
+.admin-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    font-size: 0.85rem;
+    font-weight: 700;
+}
+
+.admin-avatar-lg {
+    width: 56px;
+    height: 56px;
+    font-size: 1.1rem;
+}
+
+.admin-row-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.admin-row-name,
+.admin-row-preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-row-name {
+    font-weight: 500;
+}
+
+.admin-row.is-open .admin-row-name {
+    font-weight: 700;
+}
+
+.admin-row-preview {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.admin-row-meta {
+    display: grid;
+    justify-items: end;
+    gap: var(--space-1);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+/* The channel is on the detail already; the list shows it only where there is room. */
+.admin-row-channel {
+    display: none;
+}
+
+.admin-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.admin-detail {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-5) var(--space-4);
+}
+
+.admin-back {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--accent-strong);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.admin-detail-head {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+}
+
+.admin-detail-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.admin-detail-head p {
+    margin: 0;
+}
+
+.admin-detail-head .admin-status {
+    margin-top: var(--space-1);
+}
+
+.admin-quote {
+    margin: 0;
+    padding-left: var(--space-3);
+    border-left: 3px solid var(--border);
+}
+
+.admin-detail-actions {
+    display: grid;
+    gap: var(--space-3);
+}
+
+.admin-primary {
+    width: 100%;
+}
+
+/* Delete sits apart from the actions above, so it is never hit by mistake. */
+.admin-danger-zone {
+    margin-top: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border);
+}
+
+/* A phone shows the list, or (once a request is selected) its detail with a way back; wide screens show both. */
+@media (max-width: 899px) {
+    .admin-split.has-selection .admin-pane-list,
+    .admin-split:not(.has-selection) .admin-pane-detail {
+        display: none;
+    }
+
+    .admin-shell.is-detail .admin-nav {
+        display: none;
+    }
+
+    /* The page keeps its h1 for screen readers while the detail view takes the screen. */
+    .admin-shell.is-detail .admin-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+}
+
+@media (min-width: 900px) {
+    .admin-shell {
+        grid-template-columns: 220px minmax(0, 1fr);
+        gap: var(--space-5);
+    }
+
+    .admin-nav {
+        flex-direction: column;
+        padding: 0;
+        overflow: visible;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .admin-nav .admin-segmented-option {
+        flex: none;
+        justify-content: space-between;
+        min-height: var(--tap);
+        border-radius: var(--radius-sm);
+    }
+
+    .admin-nav .admin-segmented-option:hover {
+        background: var(--surface-2);
+    }
+
+    .admin-nav .admin-segmented-option[aria-current] {
+        background: var(--accent-soft);
+        box-shadow: none;
+        color: var(--accent-strong);
+    }
+
+    .admin-split {
+        grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+        align-items: start;
+    }
+
+    .admin-back {
+        display: none;
+    }
+
+    .admin-row-channel {
+        display: inline;
+    }
 }
 
 .admin-list {
@@ -2001,11 +2324,6 @@ input[type="month"]:focus {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-}
-
-/* The number of unanswered contact requests, next to the "Requests" tab label. */
-.admin-count {
-    margin-left: var(--space-1);
 }
 
 /* Where the invitation sent in reply to a contact request stands. */

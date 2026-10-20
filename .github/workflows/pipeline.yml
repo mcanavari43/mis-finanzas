@@ -132,7 +132,7 @@ jobs:
 
       # shellcheck is preinstalled on GitHub's Ubuntu runners.
       - name: shellcheck
-        run: shellcheck deploy/vps/*.sh deploy/nginx/check.sh ops/migration/*.sh ops/gdpr/*.sh
+        run: shellcheck deploy/vps/*.sh deploy/notebook/*.sh deploy/nginx/check.sh ops/migration/*.sh ops/gdpr/*.sh
 
       - name: Validation, deploy and rollback tests
         run: bash deploy/vps/test-deploy.sh
@@ -140,6 +140,9 @@ jobs:
       - name: Backup, smoke-check, migration and GDPR script tests
         run: |
           bash deploy/vps/test-backup-postgres.sh
+          bash deploy/vps/test-export-latest-backup.sh
+          bash deploy/notebook/test-finanzas-backup.sh
+          bash deploy/notebook/test-finanzas-backup-suspend.sh
           bash deploy/vps/test-smoke-check.sh
           bash ops/migration/test-migration.sh
           bash ops/gdpr/test-gdpr.sh

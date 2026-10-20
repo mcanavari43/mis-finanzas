@@ -1,24 +1,33 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
-<!-- The admin sections. "active" is users | invitations | activity | requests. -->
-<nav class="chips admin-tabs" th:fragment="tabs(active)" th:aria-label="#{admin.sections}">
-    <a class="chip" th:href="@{/admin/users}" th:classappend="${active == 'users'} ? 'is-active'"
-       th:attr="aria-current=${active == 'users'} ? 'page' : null" th:text="#{admin.tab.users}">Users</a>
-    <a class="chip" th:href="@{/admin/invitations}" th:classappend="${active == 'invitations'} ? 'is-active'"
-       th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
-    <a class="chip" th:href="@{/admin/activity}" th:classappend="${active == 'activity'} ? 'is-active'"
-       th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
-    <!-- The number of contact requests not answered yet comes from AdminNavAdvice. -->
-    <a class="chip" th:href="@{/admin/requests}" th:classappend="${active == 'requests'} ? 'is-active'"
-       th:attr="aria-current=${active == 'requests'} ? 'page' : null">
-        <span th:text="#{admin.tab.requests}">Requests</span>
-        <th:block th:if="${openRequests != null and openRequests > 0}">
-            <span class="pill admin-count" th:text="${openRequests}">2</span>
-            <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
-        </th:block>
-    </a>
-</nav>
+<!-- The shared admin shell header: the page title and the section navigation, in this order: requests,
+     invitations, users, activity. "active" is requests | invitations | users | activity. On a phone it is a
+     switcher above the content; on a wide screen app.css turns it into the left sidebar. The counts (requests
+     not answered yet, accounts) come from AdminNavAdvice. Pages put it inside <div class="admin-shell">,
+     followed by <div class="admin-content">. -->
+<div class="admin-sidebar" th:fragment="nav(active)">
+    <h1 class="page-title admin-title" th:text="#{admin.title}">Administration</h1>
+    <nav class="admin-segmented admin-nav" th:aria-label="#{admin.sections}">
+        <a class="admin-segmented-option" th:href="@{/admin/requests}"
+           th:attr="aria-current=${active == 'requests'} ? 'page' : null">
+            <span th:text="#{admin.tab.requests}">Requests</span>
+            <th:block th:if="${openRequests != null and openRequests > 0}">
+                <span class="pill admin-count" th:text="${openRequests}">2</span>
+                <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
+            </th:block>
+        </a>
+        <a class="admin-segmented-option" th:href="@{/admin/invitations}"
+           th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
+        <a class="admin-segmented-option" th:href="@{/admin/users}"
+           th:attr="aria-current=${active == 'users'} ? 'page' : null">
+            <span th:text="#{admin.tab.users}">Users</span>
+            <span class="admin-count-plain" th:if="${userCount != null and userCount > 0}" th:text="${userCount}">12</span>
+        </a>
+        <a class="admin-segmented-option" th:href="@{/admin/activity}"
+           th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
+    </nav>
+</div>
 
 <!-- One-shot results: message KEYS only (flash attributes or the model), never a link or a token. -->
 <th:block th:fragment="messages">

@@ -32,6 +32,7 @@ readonly KEEP="${FINANZAS_BACKUP_KEEP:-14}"
 # Optional dead-man's switch: pinged only after a fully successful backup, so a monitor
 # (healthchecks.io style) alerts when backups stop arriving. A failed ping never fails the backup.
 readonly PING_URL="${BACKUP_PING_URL:-}"
+readonly LOCK_WAIT="${FINANZAS_BACKUP_LOCK_WAIT:-300}"
 # The timestamp makes names sort chronologically; TZ decides the clock used.
 readonly STAMP="${FINANZAS_BACKUP_STAMP:-$(TZ=Europe/Madrid date +%Y%m%d-%H%M)}"
 
@@ -39,12 +40,18 @@ log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { log "ERROR: $*"; exit "${2:-1}"; }
 
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || die "FINANZAS_BACKUP_KEEP must be a positive integer" 2
+[[ "$LOCK_WAIT" =~ ^[0-9]+$ ]] || die "FINANZAS_BACKUP_LOCK_WAIT must be a number of seconds" 2
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{4}$ ]] || die "invalid backup timestamp" 2
 
 [[ -z "$PING_URL" || "$PING_URL" =~ ^https?://[^[:space:]]+$ ]] || die "BACKUP_PING_URL must be an http(s) URL" 2
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
+
+# Cron, the pre-deploy backup and the notebook export can overlap: serialize them,
+# otherwise two runs in the same minute would clobber the same .partial file.
+exec 9>"$BACKUP_DIR/.lock"
+flock -w "$LOCK_WAIT" 9 || die "another backup is still running after ${LOCK_WAIT}s" 5
 
 readonly FINAL="$BACKUP_DIR/finanzas-$STAMP.dump"
 readonly PARTIAL="$FINAL.partial"

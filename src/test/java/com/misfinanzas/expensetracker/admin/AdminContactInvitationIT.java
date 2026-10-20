@@ -28,7 +28,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,12 +108,23 @@ class AdminContactInvitationIT {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
-    private String requestsPage(String... all) throws Exception {
-        var get = get("/admin/requests").with(user(admin));
-        if (all.length > 0) {
-            get = get.param("all", "");
-        }
-        return mockMvc.perform(get).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    /** The list page (open requests only, nothing selected). */
+    private String requestsPage() throws Exception {
+        return mockMvc.perform(get("/admin/requests").with(user(admin))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    /** The page with this request open in the detail panel. */
+    private String detail(long request) throws Exception {
+        return mockMvc.perform(get("/admin/requests").with(user(admin)).param("selected", String.valueOf(request)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    /** The same, listing every request (accepted ones too). */
+    private String detailInAll(long request) throws Exception {
+        return mockMvc.perform(get("/admin/requests").with(user(admin)).param("filter", "all")
+                        .param("selected", String.valueOf(request)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     private static String rawToken(String page) {
@@ -144,11 +157,65 @@ class AdminContactInvitationIT {
                 .doesNotContain("mailto:")
                 .containsPattern("<span[^>]*>para</span> <span>\\+393331234567</span>");
         // Shown once: the list afterwards has the countdown but no link.
-        assertThat(requestsPage()).doesNotContain(token).contains("Invitación enviada · vence en 47 h")
+        assertThat(detail(ana)).doesNotContain(token).contains("Invitación enviada · vence en 47 h")
                 .doesNotContain("Reenviar invitación");
         // It is an ordinary pending invitation.
         assertThat(mockMvc.perform(get("/admin/invitations").with(user(admin))).andReturn().getResponse()
                 .getContentAsString()).contains("Ana");
+    }
+
+    @Test
+    void theInvitePageKeepsTheInvitedRequestOpenWithItsCountdownAndTheLinkInsideTheDetail() throws Exception {
+        long ana = request("Ana", "+393331234567", "es", "WHATSAPP");
+        request("Ben", "ben@example.com", "es");
+
+        String page = invite(ana);
+
+        assertThat(page).contains("has-selection", "class=\"card admin-detail\"", "Invitación enviada · vence en 47 h",
+                "Invitación creada.");
+        // The link sits inside the detail panel, after the request and before the actions; the invite button is gone.
+        assertThat(page.indexOf("class=\"card admin-detail\"")).isLessThan(page.indexOf("id=\"issuedLink\""));
+        assertThat(page).doesNotContain("button-primary admin-primary");
+        // The other request is still in the list.
+        assertThat(page).contains(">Ben<");
+    }
+
+    @Test
+    void theInviteResponseIsNeverCachedBecauseItCarriesTheOneTimeLink() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+
+        mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
+    }
+
+    @Test
+    void theInviteResponseListsWhatTheAdminWasViewingAndABogusFilterIsTheDefault() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        long ben = request("Ben", "ben@example.com", "es");
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+
+        String all = mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "all"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(all).contains(">Ben<").contains("filter=all&amp;selected=" + ben);
+
+        long cora = request("Cora", "cora@example.com", "es");
+        String bogus = mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf())
+                        .param("id", String.valueOf(cora)).param("filter", "bogus"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(bogus).doesNotContain(">Ben<").doesNotContain("filter=all&amp;selected").doesNotContain("name=\"filter\"").contains(">Cora<");
+    }
+
+    @Test
+    void theInviteRedirectsBackToTheSelectedRequestKeepingTheFilter() throws Exception {
+        long ana = request("Ana", "ana@example.com", "es");
+        invite(ana);
+
+        mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana))
+                        .param("filter", "all"))
+                .andExpect(redirectedUrl("/admin/requests?filter=all&selected=" + ana))
+                .andExpect(flash().attribute("error", "admin.requests.invite.notNeeded"));
     }
 
     @Test
@@ -174,7 +241,7 @@ class AdminContactInvitationIT {
         jdbc.update("UPDATE contact_request SET current_methods = 'SPREADSHEET,BANK_APP,OTHER_APP',"
                 + " other_app = 'Fintonic' WHERE id = ?", ana);
 
-        assertThat(requestsPage().replaceAll("<[^>]+>", "").replaceAll("\\s+", " "))
+        assertThat(detail(ana).replaceAll("<[^>]+>", "").replaceAll("\\s+", " "))
                 .contains("Excel o planilla &middot; La app de mi banco o Mercado Pago &middot; Otra app: Fintonic");
     }
 
@@ -182,7 +249,7 @@ class AdminContactInvitationIT {
     void aWhatsAppRequestShowsItsChannelAndOnlyGetsTheWhatsAppLink() throws Exception {
         long ana = request("Ana", "+393331234567", "es", "WHATSAPP");
 
-        assertThat(requestsPage()).contains("WhatsApp</strong>").contains("+393331234567")
+        assertThat(detail(ana)).contains("WhatsApp").contains("+393331234567")
                 .contains("Invitar por WhatsApp").doesNotContain("Invitar por mail");
         String page = invite(ana);
 
@@ -194,7 +261,7 @@ class AdminContactInvitationIT {
     void anEmailRequestShowsItsChannelAndOnlyGetsTheMailLink() throws Exception {
         long luca = request("Luca", "luca@example.it", "it", "EMAIL");
 
-        assertThat(requestsPage()).contains("Email</strong>").contains("luca@example.it")
+        assertThat(detail(luca)).contains("Email").contains("luca@example.it")
                 .contains("Invitar por mail").doesNotContain("Invitar por WhatsApp");
         String page = invite(luca);
 
@@ -204,9 +271,9 @@ class AdminContactInvitationIT {
 
     @Test
     void aRequestFromBeforeTheChannelExistedKeepsTheDetectionAndThePlainInviteLabel() throws Exception {
-        request("Ana", "ana@example.com", "es");
+        long ana = request("Ana", "ana@example.com", "es");
 
-        assertThat(requestsPage()).contains("ana@example.com").contains("Invitar")
+        assertThat(detail(ana)).contains("ana@example.com").contains("Invitar")
                 .doesNotContain("Invitar por");
     }
 
@@ -217,7 +284,7 @@ class AdminContactInvitationIT {
         Long first = invitationOf(ana);
 
         mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
-                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(redirectedUrl("/admin/requests?selected=" + ana))
                 .andExpect(flash().attribute("error", "admin.requests.invite.notNeeded"));
 
         assertThat(invitationOf(ana)).isEqualTo(first);
@@ -254,7 +321,7 @@ class AdminContactInvitationIT {
         }).when(accounts).issueInvitation(anyLong(), anyString());
 
         mockMvc.perform(post("/admin/requests/invite").with(user(admin)).with(csrf()).param("id", String.valueOf(ana)))
-                .andExpect(redirectedUrl("/admin/requests"))
+                .andExpect(redirectedUrl("/admin/requests?selected=" + ana))
                 .andExpect(flash().attribute("error", "admin.requests.invite.notNeeded"));
 
         Long linked = invitationOf(ana);
@@ -280,13 +347,13 @@ class AdminContactInvitationIT {
         jdbc.update("UPDATE account_token SET expires_at = ? WHERE id = ?",
                 java.sql.Timestamp.from(Instant.now().minusSeconds(60)), expired);
 
-        assertThat(requestsPage()).contains("Invitación vencida").contains("Reenviar invitación");
+        assertThat(detail(ana)).contains("Invitación vencida").contains("Reenviar invitación");
 
         String page = invite(ana);
 
         assertThat(invitationOf(ana)).isNotNull().isNotEqualTo(expired);
         assertThat(rawToken(page)).isNotBlank();
-        assertThat(requestsPage()).contains("Invitación enviada · vence en 47 h").doesNotContain("Invitación vencida");
+        assertThat(detail(ana)).contains("Invitación enviada · vence en 47 h").doesNotContain("Invitación vencida");
     }
 
     @Test
@@ -297,7 +364,7 @@ class AdminContactInvitationIT {
         mockMvc.perform(post("/admin/invitations/revoke").with(user(admin)).with(csrf())
                 .param("id", String.valueOf(revoked))).andExpect(redirectedUrl("/admin/invitations"));
 
-        assertThat(requestsPage()).contains("Invitación revocada").contains("Reenviar invitación");
+        assertThat(detail(ana)).contains("Invitación revocada").contains("Reenviar invitación");
 
         invite(ana);
         assertThat(invitationOf(ana)).isNotEqualTo(revoked);
@@ -306,7 +373,7 @@ class AdminContactInvitationIT {
     @Test
     void whenThePersonRegistersTheRequestCountsAsHandledAndLeavesTheList() throws Exception {
         long ana = request("Ana", "ana@example.com", "es");
-        request("Ben", "ben@example.com", "es");
+        long ben = request("Ben", "ben@example.com", "es");
         String token = rawToken(invite(ana));
         assertThat(requestsPage()).containsPattern("<span class=\"pill admin-count\">2</span>");
 
@@ -318,7 +385,7 @@ class AdminContactInvitationIT {
         String page = requestsPage();
         assertThat(page).contains("Ben").doesNotContain(">Ana<")
                 .containsPattern("<span class=\"pill admin-count\">1</span>");
-        assertThat(requestsPage("all")).contains(">Ana<").contains("Aceptada")
+        assertThat(detailInAll(ana)).contains(">Ana<").contains("Aceptada")
                 .contains("Invitación aceptada: ya tiene cuenta.");
         // Nothing was written to the request: the state is read from the used invitation.
         assertThat(jdbc.queryForObject("SELECT handled_at IS NULL FROM contact_request WHERE id = ?", Boolean.class,

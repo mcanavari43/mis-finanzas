@@ -1363,6 +1363,153 @@ ssh <you>@<VPS_HOST> 'sudo tar -C /var/backups/mis-finanzas -cf - .' \
 Restoring is in the runbook ("Restore a PostgreSQL backup"). **Do rehearse one
 restore on a scratch database once**; an untested backup is a hope.
 
+#### Pre-deploy backup (prod deploys)
+
+Every **prod** deploy first takes a fresh, verified backup: `deploy.sh` runs
+`sudo -n /opt/mis-finanzas-deploy/backup-postgres.sh` (the same script as the cron
+job) before logging in to GHCR, pulling or touching any container. If it fails, the
+deploy stops (exit 8) and nothing changes; the log names the dump
+(`pre-deploy backup OK: finanzas-<stamp>.dump`). Dev and staging are unchanged.
+
+Why sudo to the existing script instead of something fancier: the dumps directory is
+root-only, and the deploy user only needs to *trigger* a backup, never to read it.
+The script takes no input, ignores arguments and prints nothing secret, and sudo
+resets the environment, so the entry grants the deploy user exactly one fixed
+action. (Members of the `docker` group are root-equivalent anyway; this keeps the
+intent explicit and the sudoers surface minimal.) One-time setup on the VPS, after
+installing the scripts as above:
+
+```bash
+sudo install -o root -g root -m 755 /opt/mis-finanzas/deploy/vps/deploy.sh /opt/mis-finanzas-deploy/deploy.sh
+sudo install -o root -g root -m 755 /opt/mis-finanzas/deploy/vps/backup-postgres.sh /opt/mis-finanzas-deploy/backup-postgres.sh
+
+# Never write into /etc/sudoers.d directly: validate a temp file first, then install it.
+# The trailing "" means "no arguments": without it sudoers would allow any arguments.
+tmp="$(mktemp)"
+echo 'finanzas-deploy ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/backup-postgres.sh ""' > "$tmp"
+sudo visudo -cf "$tmp" \
+  && sudo install -m 440 -o root -g root "$tmp" /etc/sudoers.d/finanzas-deploy-backup   # visudo must say "parsed OK"
+rm -f "$tmp"
+sudo -u finanzas-deploy sudo -n /opt/mis-finanzas-deploy/backup-postgres.sh   # must work without a password
+```
+
+If the backup hangs, `deploy.sh` gives up after 900 s (the timeout wraps `sudo`, so
+the sudoers entry stays "this script, no arguments"). The backup script takes a lock,
+so the nightly cron job, a deploy and a notebook pull never write the same file at
+once (a run waits up to 5 minutes for the other, then fails).
+
+Do this **before** the next prod deploy: without the sudoers line the deploy
+stops at the backup step.
+
+#### Daily pull to the owner's notebook (the notebook pulls; the VPS never connects to it)
+
+The notebook (Ubuntu, user `administrator`, hostname `srv-dell`) stays suspended,
+wakes itself at 04:00 local (after the 03:30 VPS cron), pulls a fresh dump over SSH
+and goes back to sleep. Dumps land in `~/backups-finanzas/finanzas-YYYYMMDD-HHMM.dump`
+(mode 600, newest 14 kept). This replaces the older hand-made weekly timer.
+
+VPS side (`deploy/vps/export-latest-backup.sh`: runs the backup unless the newest
+dump is younger than 30 minutes, then streams the newest dump to stdout; logs go to
+stderr. The age limit stops repeated pulls from flushing the VPS history):
+
+```bash
+sudo install -o root -g root -m 755 /opt/mis-finanzas/deploy/vps/export-latest-backup.sh /opt/mis-finanzas-deploy/export-latest-backup.sh
+tmp="$(mktemp)"
+echo 'administrator ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/export-latest-backup.sh ""' > "$tmp"
+sudo visudo -cf "$tmp" \
+  && sudo install -m 440 -o root -g root "$tmp" /etc/sudoers.d/finanzas-export-backup
+rm -f "$tmp"
+```
+
+The notebook's public key (`~/.ssh/finanzas_backup.pub`, created earlier; create it
+with `ssh-keygen -t ed25519 -N "" -f ~/.ssh/finanzas_backup` if missing) must be in
+the VPS `administrator`'s `~/.ssh/authorized_keys`, bound to that script:
+
+```
+restrict,command="sudo -n /opt/mis-finanzas-deploy/export-latest-backup.sh" ssh-ed25519 AAAA... finanzas-backup@srv-dell
+```
+
+The notebook must already trust the VPS host key (connect once by hand:
+`ssh -i ~/.ssh/finanzas_backup administrator@<VPS_HOST>` and compare the
+fingerprint); the job uses `StrictHostKeyChecking=yes`.
+
+Notebook side (as `administrator`, from a checkout of this repository):
+
+```bash
+# 1. Retire the old weekly user timer/script, if present.
+systemctl --user disable --now finanzas-backup.timer 2>/dev/null || true
+rm -f ~/.config/systemd/user/finanzas-backup.{service,timer}; systemctl --user daemon-reload
+
+# 2. The dump directory must exist before the first run (the service sandbox only
+#    allows writing there).
+install -d -m 700 ~/backups-finanzas
+
+# 3. Install scripts, the system-sleep hook and the units (all root-owned).
+sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup.sh /usr/local/bin/finanzas-backup.sh
+sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup-suspend.sh /usr/local/bin/finanzas-backup-suspend
+sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup-sleep-hook.sh /usr/lib/systemd/system-sleep/finanzas-backup
+sudo install -o root -g root -m 644 deploy/notebook/finanzas-backup.service deploy/notebook/finanzas-backup.timer /etc/systemd/system/
+echo 'FINANZAS_BACKUP_HOST=<VPS_HOST>' | sudo tee /etc/default/finanzas-backup >/dev/null
+
+# 4. Enable the timer. No sudoers entry is needed on the notebook.
+sudo systemctl daemon-reload
+sudo systemctl enable --now finanzas-backup.timer
+systemctl list-timers finanzas-backup.timer      # next run: 04:00
+```
+
+Why a **system** timer and service (running as `administrator`) instead of a user
+unit: `WakeSystem=true` arms an RTC wake alarm, which needs `CAP_WAKE_ALARM`; user
+managers do not have it, and a user service would also need `loginctl enable-linger`
+to run with nobody logged in.
+
+How it behaves:
+
+- **Pull.** It waits up to 150 s for the VPS SSH port after the wake-up and pulls
+  with `ssh -F /dev/null`, the dedicated key and your `~/.ssh/known_hosts`
+  (strict). The file goes to a temp name (`umask 077`) and is rejected if it is empty,
+  has no `PGDMP` header or `pg_restore -l` (when installed) cannot read it. Then an
+  atomic rename and rotation (newest 14). It tries 3 times, 5 minutes apart, then gives
+  up for the day (the unit shows as failed). Worst case is 2850 s, so
+  `TimeoutStartSec=60min`.
+- **Sandbox.** The service has `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`,
+  a read-only home and write access only to `~/backups-finanzas`; there is no sudo rule.
+- **Going back to sleep.** The sleep hook stamps every resume in `/run`. After the run
+  (success or give-up) `finanzas-backup-suspend` (root, via `ExecStopPost=+`) suspends
+  **only if** the timer started the run (not a manual start), the run began within 5
+  minutes after a resume, and every user session is inactive or is locked **and** idle
+  since before that resume. If you open the lid and touch anything after the wake-up
+  (even just typing the password) the machine stays awake; any check that fails or
+  cannot be answered also keeps it awake. The decision is logged in the service journal.
+
+Operations:
+
+```bash
+journalctl -u finanzas-backup.service -e         # logs of the last runs, incl. "suspend-helper: ..."
+sudo systemctl start finanzas-backup.service      # force a run now (never suspends: not started by the timer)
+ls -l ~/backups-finanzas
+```
+
+Keep the notebook **plugged in and suspended, not powered off** (a powered-off
+machine cannot be woken by the timer; with `Persistent=true` the missed run
+happens at the next boot, without suspending afterwards). Test wake-from-suspend once
+on your hardware, **including with the lid closed**, which is how it will normally
+sleep:
+
+1. `sudo systemctl edit finanzas-backup.timer`, add `[Timer]`, an empty `OnCalendar=`
+   line and `OnCalendar=*-*-* HH:MM:00` about 5 minutes from now, then
+   `sudo systemctl restart finanzas-backup.timer`.
+2. Plug in power, lock the screen, close the lid (the notebook suspends) and do not
+   touch it.
+3. After the slot, open the lid and read `journalctl -u finanzas-backup.service -e`:
+   a new dump in `~/backups-finanzas` and `suspend-helper: suspending` mean it woke with
+   the lid closed and went back to sleep. (If you opened the lid before the slot you
+   should instead see `staying awake`.)
+4. Remove the override: `sudo systemctl revert finanzas-backup.timer`.
+
+Note only: if the firmware does not honour RTC wake from suspend (or not with the lid
+closed), the BIOS/UEFI "Auto On Time" setting can power the machine on daily at 03:55
+instead; this setup does not rely on it.
+
 Monitoring (a backup that silently stops is the usual failure):
 
 - **Dead-man's switch.** Create a check at a service such as healthchecks.io

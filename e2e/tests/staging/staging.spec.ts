@@ -185,7 +185,9 @@ test.describe('staging: signed in as the E2E admin', () => {
     // The app keeps 5 requests per hour per address: one browser project is enough.
     test.skip(test.info().project.name !== 'desktop-chromium', 'runs in one project to stay under the hourly limit');
     const name = `E2E ${runTag(test.info())}`;
-    const request = page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+    // A row of the requests list (a link to ?selected=<id>) and, once chosen, the request's detail panel.
+    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+    const detail = page.getByRole('region', { name });
 
     try {
       // 1. An anonymous visitor reaches the form from the landing page.
@@ -208,24 +210,32 @@ test.describe('staging: signed in as the E2E admin', () => {
       await expect(visitor).toHaveURL(/\/contacto\?sent$/);
       await expect(visitor.getByRole('status')).toHaveText('¡Gracias! Te escribo pronto, de persona a persona.');
 
-      // 2. The admin finds it under Solicitudes, unanswered, and marks it as answered.
+      // 2. The admin finds it under Solicitudes (Pendientes), unanswered, opens it and marks it as answered.
       await page.goto('/admin/requests');
       await expect(page.getByRole('heading', { name: 'Administración', level: 1 })).toBeVisible();
-      await expect(request).toContainText('Sin responder');
-      await expect(request).toContainText('E2E app');
-      await expect(request).toContainText('Que el E2E pase.');
-      await request.getByRole('button', { name: 'Marcar como respondida' }).click();
+      await expect(row).toContainText('Sin responder');
+      await expect(row).toContainText('Que el E2E pase.');
+      await row.getByRole('link').click();
+      await expect(page).toHaveURL(/\/admin\/requests\?selected=\d+$/);
+      await expect(detail).toContainText('E2E app');
+      await expect(detail).toContainText('Que el E2E pase.');
+      await detail.getByRole('button', { name: 'Marcar como respondida' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Solicitud marcada como respondida.' })).toBeVisible();
-      await expect(request).toContainText('Respondida');
+      await expect(detail).toContainText('Respondida');
+      // Answered requests leave Pendientes and stay under Todas.
+      await expect(row).toHaveCount(0);
+      await page.goto('/admin/requests?filter=all');
+      await expect(row).toHaveCount(1);
     } finally {
       // 3. Leave nothing behind: delete it (the form asks window.confirm() first).
-      await page.goto('/admin/requests');
-      if ((await request.count()) > 0) {
+      await page.goto('/admin/requests?filter=all');
+      if ((await row.count()) > 0) {
+        await row.getByRole('link').click();
         page.once('dialog', (dialog) => dialog.accept());
-        await request.getByRole('button', { name: 'Borrar' }).click();
+        await detail.getByRole('button', { name: 'Borrar' }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Solicitud borrada.' })).toBeVisible();
       }
-      await expect(request).toHaveCount(0);
+      await expect(row).toHaveCount(0);
     }
   });
 });
