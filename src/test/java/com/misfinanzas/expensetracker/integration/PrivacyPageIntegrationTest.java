@@ -90,11 +90,11 @@ class PrivacyPageIntegrationTest {
                 .contains("Formulario «Quiero usarla»")
                 .contains("no se guarda tu dirección IP")
                 .contains("No se comparte con terceros")
-                .contains("El responsable borra cada solicitud cuando ya no hace falta, o antes si lo pides")
+                .contains("El responsable borra cada solicitud cuando ya no hace falta, o antes si lo pedís")
                 .contains("protege los formularios, como el de contacto")
                 .contains("limitar los intentos de inicio de sesión y los envíos de formularios")
                 .contains("la dirección también queda en los registros del servidor")
-                .contains("Eres tú quien elige el medio, WhatsApp o correo")
+                .contains("Sos vos quien elige el medio, WhatsApp o correo")
                 .contains("únicamente por el medio que elegiste")
                 .contains("Nada se envía de forma automática.");
     }

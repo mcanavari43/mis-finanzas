@@ -73,7 +73,7 @@ class SettingsControllerTest {
                 .andExpect(content().string(containsString("OpenRouter")))
                 .andExpect(content().string(containsString("Gemini")))
                 .andExpect(content().string(containsString("name=\"apiKey\"")))
-                .andExpect(content().string(containsString("Todavía no has guardado ninguna clave")));
+                .andExpect(content().string(containsString("Todavía no guardaste ninguna clave")));
     }
 
     @Test

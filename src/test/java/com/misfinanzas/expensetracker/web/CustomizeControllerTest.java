@@ -422,7 +422,7 @@ class CustomizeControllerTest {
         assertThat(html).as("only an unused category can be deleted")
                 .contains("action=\"/categories/4/delete\"")
                 .doesNotContain("action=\"/categories/3/delete\"")
-                .contains("Para eliminarla, primero únela con otra categoría.");
+                .contains("Para eliminarla, primero unila con otra categoría.");
         String mergeOcio = html.substring(html.indexOf("action=\"/categories/3/merge\""));
         mergeOcio = mergeOcio.substring(0, mergeOcio.indexOf("</form>"));
         assertThat(mergeOcio).as("the merge target list offers the other categories only")
@@ -467,7 +467,7 @@ class CustomizeControllerTest {
     void anEmptyListShowsAnEmptyState() throws Exception {
         mockMvc.perform(get("/customize").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Todavía no tienes categorías.")));
+                .andExpect(content().string(containsString("Todavía no tenés categorías.")));
     }
 
     @Test
@@ -476,6 +476,6 @@ class CustomizeControllerTest {
                         .flashAttr("error", "categories.rename.conflict").flashAttr("errorArg", "Restaurantes"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(
-                        "Ya existe la categoría «Restaurantes». Si quieres juntarlas, usa «Unir».")));
+                        "Ya existe la categoría «Restaurantes». Si querés juntarlas, usá «Unir».")));
     }
 }

@@ -156,7 +156,7 @@ class AiSettingsFlowIntegrationTest {
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(ben))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("6789"))))
-                .andExpect(content().string(containsString("Todavía no has guardado ninguna clave")));
+                .andExpect(content().string(containsString("Todavía no guardaste ninguna clave")));
         mockMvc.perform(post("/settings/ai/delete").with(csrf()).with(user(TestUsers.principal(ben))))
                 .andExpect(status().is3xxRedirection());
 
