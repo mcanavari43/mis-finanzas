@@ -68,25 +68,26 @@ public class TransactionService {
     }
 
     /**
-     * An expense of {@code command.amount()} (the total) paid in {@code count} monthly installments: one series
-     * and {@code count} expenses with the command's concept, currency and category, created atomically. The
-     * first installment falls on {@code command.date()}, or in {@code startMonth} when given.
+     * A total of {@code command.amount()} split into {@code count} monthly installments: an expense paid, or an
+     * income collected, in installments. One series and {@code count} transactions of {@code type} with the
+     * command's concept, currency and category (none for an income), created atomically. The first installment
+     * falls on {@code command.date()}, or in {@code startMonth} when given.
      *
      * @return the installments in order
-     * @throws IllegalArgumentException when the plan is invalid (see {@link InstallmentPlan#of}) or the category
-     *                                  is missing; nothing is written then
+     * @throws IllegalArgumentException when the plan is invalid (see {@link InstallmentPlan#of}) or an expense's
+     *                                  category is missing; nothing is written then
      */
-    public List<Transaction> saveInstallments(long userId, TransactionCommand command, int count,
-                                              YearMonth startMonth) {
+    public List<Transaction> saveInstallments(long userId, TransactionType type, TransactionCommand command,
+                                              int count, YearMonth startMonth) {
         InstallmentPlan plan = InstallmentPlan.of(command.amount(), count, command.date(), startMonth);
-        // Resolved before the transaction, exactly like for a single expense.
-        Category category = resolveCategory(userId, TransactionType.EXPENSE, command);
+        // Resolved before the transaction, exactly like for a single transaction.
+        Category category = resolveCategory(userId, type, command);
         return transaction.execute(status -> {
             TransactionSeries series = seriesRepository.save(
                     TransactionSeries.installments(userId, plan.total(), plan.count(), plan.startDate()));
             List<Transaction> saved = new ArrayList<>(plan.count());
             for (InstallmentPlan.Installment installment : plan.installments()) {
-                saved.add(transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE,
+                saved.add(transactionRepository.save(new Transaction(userId, type,
                         installment.amount(), command.currency(), installment.date(), command.concept(), category,
                         series, installment.number())));
             }

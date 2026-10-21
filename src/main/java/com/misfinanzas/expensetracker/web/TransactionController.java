@@ -78,9 +78,9 @@ public class TransactionController {
             return "confirm";
         }
         if (form.isInstallments()) {
-            transactionService.saveInstallments(userId, toCommand(form), form.getInstallmentCount(),
-                    form.getInstallmentStart());
-            log.info("Expense saved in {} installments", form.getInstallmentCount());
+            transactionService.saveInstallments(userId, form.getType(), toCommand(form),
+                    form.getInstallmentCount(), form.getInstallmentStart());
+            log.info("{} saved in {} installments", form.getType(), form.getInstallmentCount());
             YearMonth first = form.getInstallmentStart() != null ? form.getInstallmentStart()
                     : YearMonth.from(form.getDate());
             return "redirect:" + LedgerRange.ofMonth(first).toUri();

@@ -75,7 +75,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions?period=2026-06"));
 
-        verify(transactionService).saveInstallments(eq(1L), eq(TV), eq(12), isNull());
+        verify(transactionService).saveInstallments(eq(1L), eq(TransactionType.EXPENSE), eq(TV), eq(12), isNull());
         verify(transactionService, never()).save(anyLong(), any(), any());
     }
 
@@ -85,7 +85,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions?period=2026-09"));
 
-        verify(transactionService).saveInstallments(1L, TV, 3, YearMonth.of(2026, 9));
+        verify(transactionService).saveInstallments(1L, TransactionType.EXPENSE, TV, 3, YearMonth.of(2026, 9));
     }
 
     @Test
@@ -97,21 +97,30 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(status().is3xxRedirection());
 
         verify(transactionService).save(1L, TransactionType.EXPENSE, TV);
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
-    void create_inInstallments_rejectsAnIncome() throws Exception {
+    void create_inInstallments_acceptsAnIncome_collectedInInstallments() throws Exception {
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
-                        .param("type", "INCOME").param("amount", "1200.00").param("currency", "EUR")
-                        .param("date", "2026-06-15").param("concept", "Salary")
-                        .param("installments", "true").param("installmentCount", "12"))
-                .andExpect(status().isOk())
-                .andExpect(view().name("confirm"))
-                .andExpect(model().attributeHasFieldErrorCode("form", "installments", "installments.expenseOnly"));
+                        .param("type", "INCOME").param("amount", "900.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Web service")
+                        .param("installments", "true").param("installmentCount", "3"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/transactions?period=2026-06"));
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService).saveInstallments(eq(1L), eq(TransactionType.INCOME), any(), eq(3), isNull());
         verify(transactionService, never()).save(anyLong(), any(), any());
+    }
+
+    @Test
+    void newForm_labelsTheOption_forPayingAndForCollecting() throws Exception {
+        String html = mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Pagar en cuotas").contains("Cobrar en cuotas")
+                .doesNotContain("fecha del gasto");
     }
 
     @Test
@@ -121,7 +130,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(model().attributeHasFieldErrorCode("form", "installmentCount",
                         "installments.count.required"));
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -135,7 +144,7 @@ class TransactionInstallmentsControllerTest {
             assertThat(html).as(count).contains("El número de cuotas debe estar entre 2 y 60.");
         }
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -148,7 +157,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(model().attributeHasFieldErrorCode("form", "installmentCount",
                         "installments.amount.tooSmall"));
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -157,7 +166,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(model().attributeHasFieldErrors("form", "installmentStart"));
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -173,7 +182,7 @@ class TransactionInstallmentsControllerTest {
             assertThat(html).as(start).contains("Todas las cuotas tienen que caer entre 1900 y 2200.");
         }
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -186,7 +195,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(model().attributeHasFieldErrorCode("form", "installmentStart",
                         "installments.start.range"));
 
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -275,7 +284,7 @@ class TransactionInstallmentsControllerTest {
                 .andExpect(status().is3xxRedirection());
 
         verify(transactionService).edit(1L, 9L, TV);
-        verify(transactionService, never()).saveInstallments(anyLong(), any(), anyInt(), any());
+        verify(transactionService, never()).saveInstallments(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test

@@ -23,18 +23,14 @@ final class FormValidation {
     }
 
     /**
-     * When the form asks to pay in installments: only an expense can, the count must be between
+     * When the form asks for installments (an expense paid, or an income collected, in installments): the count
+     * must be between
      * {@link InstallmentPlan#MIN_COUNT} and {@link InstallmentPlan#MAX_COUNT}, and the total must give every
      * installment at least one cent. Every installment must fall within the years the ledger shows
      * ({@link PeriodResolver#MIN_YEAR}-{@link PeriodResolver#MAX_YEAR}). Nothing is checked when the option is off.
      */
     static void requireValidInstallments(TransactionForm form, BindingResult bindingResult) {
         if (!form.isInstallments()) {
-            return;
-        }
-        if (form.getType() != TransactionType.EXPENSE) {
-            bindingResult.rejectValue("installments", "installments.expenseOnly",
-                    "Only an expense can be paid in installments");
             return;
         }
         if (bindingResult.hasFieldErrors("installmentCount")) {
