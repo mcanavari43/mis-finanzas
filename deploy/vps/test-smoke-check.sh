@@ -251,7 +251,8 @@ run_smoke staging "$STAGING"
 check "staging behind a proxy password prompt fails" rc_is 1
 
 # ---------- usage ----------
-for args in "" "prod" "stage https://x.example.org" "prod not-a-url" "prod ftp://x.example.org" \n  "prod https://x.example.org/path" "prod https://x.example.org extra"; do
+for args in "" "prod" "stage https://x.example.org" "prod not-a-url" "prod ftp://x.example.org" \
+  "prod https://x.example.org/path" "prod https://x.example.org extra"; do
   new_case
   # shellcheck disable=SC2086  # the words are split on purpose
   run_smoke $args
