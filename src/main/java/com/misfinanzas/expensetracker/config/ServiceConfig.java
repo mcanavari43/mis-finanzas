@@ -7,6 +7,7 @@ import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
 import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.TransactionSeriesRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
@@ -96,8 +97,11 @@ public class ServiceConfig {
 
     @Bean
     public TransactionService transactionService(TransactionRepository transactionRepository,
-                                                  CategoryNormalizer categoryNormalizer) {
-        return new TransactionService(transactionRepository, categoryNormalizer);
+                                                  CategoryNormalizer categoryNormalizer,
+                                                  TransactionSeriesRepository seriesRepository,
+                                                  PlatformTransactionManager transactionManager) {
+        return new TransactionService(transactionRepository, categoryNormalizer, seriesRepository,
+                transactionManager);
     }
 
     /** Per-user AI keys. */
