@@ -63,11 +63,25 @@ SELECT json_build_object(
                    'concept', x.concept,
                    'category_id', x.category_id,
                    'category', c.display_name,
+                   -- An installment of an expense paid in installments: its series and 1-based position.
+                   'series_id', x.series_id,
+                   'installment_number', x.installment_number,
                    'created_at', x.created_at,
                    'updated_at', x.updated_at) ORDER BY x.date, x.id)
         FROM transactions x
         JOIN target t ON x.user_id = t.id
         LEFT JOIN categories c ON c.id = x.category_id AND c.user_id = x.user_id), '[]'::json),
+    -- Expenses paid in installments, as entered: the total, the number of installments and the date of the
+    -- first one. The installments themselves are in transactions (series_id).
+    'transaction_series', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'id', s.id,
+                   'kind', s.kind,
+                   'total_amount', s.total_amount,
+                   'installment_count', s.installment_count,
+                   'start_date', s.start_date,
+                   'created_at', s.created_at) ORDER BY s.id)
+        FROM transaction_series s JOIN target t ON s.user_id = t.id), '[]'::json),
     'category_budgets', COALESCE((
         SELECT json_agg(json_build_object(
                    'category_id', b.category_id,

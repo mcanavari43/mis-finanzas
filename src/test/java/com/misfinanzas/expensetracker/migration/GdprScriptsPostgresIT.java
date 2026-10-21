@@ -88,7 +88,10 @@ class GdprScriptsPostgresIT {
                 """);
     }
 
-    /** Categories, transactions, a budget, AI settings, a remember-me login, a reset link and audit rows. */
+    /**
+     * Categories, transactions (two of them installments of a series), a budget, AI settings, a remember-me
+     * login, a reset link and audit rows.
+     */
     private static void seedFinances(long userId, String tag, long categoryId) throws Exception {
         String email = tag + "@example.org";
         sql("INSERT INTO categories (id, display_name, normalized_key, user_id) VALUES "
@@ -98,6 +101,14 @@ class GdprScriptsPostgresIT {
                 + "('EXPENSE', 12.50, 'EUR', '2026-03-01', 'Lunch " + tag + "', " + categoryId + ", now(), now(), " + userId + "), "
                 + "('EXPENSE', 700.00, 'EUR', '2026-03-02', 'Flat " + tag + "', " + (categoryId + 1) + ", now(), now(), " + userId + "), "
                 + "('INCOME', 2000.00, 'EUR', '2026-03-03', 'Salary " + tag + "', NULL, now(), now(), " + userId + ");"
+                + "INSERT INTO transaction_series (id, user_id, kind, total_amount, installment_count, start_date, created_at)"
+                + " VALUES (" + categoryId + ", " + userId + ", 'INSTALLMENT', 90.00, 2, '2026-04-05', now());"
+                + "INSERT INTO transactions (type, amount, currency, date, concept, category_id, created_at, updated_at,"
+                + " user_id, series_id, installment_number) VALUES "
+                + "('EXPENSE', 45.00, 'EUR', '2026-04-05', 'Phone " + tag + "', " + categoryId + ", now(), now(), "
+                + userId + ", " + categoryId + ", 1), "
+                + "('EXPENSE', 45.00, 'EUR', '2026-05-05', 'Phone " + tag + "', " + categoryId + ", now(), now(), "
+                + userId + ", " + categoryId + ", 2);"
                 + "INSERT INTO category_budgets (category_id, currency, effective_from, monthly_limit, user_id) VALUES "
                 + "(" + categoryId + ", 'EUR', '1900-01-01', 300.00, " + userId + "), "
                 + "(" + categoryId + ", 'EUR', '2026-11-01', NULL, " + userId + ");"
@@ -134,7 +145,8 @@ class GdprScriptsPostgresIT {
     private static Map<String, Long> rowsOf(long userId, String email) throws Exception {
         Map<String, Long> rows = new LinkedHashMap<>();
         rows.put("users", count("SELECT COUNT(*) FROM users WHERE id = " + userId));
-        for (String table : new String[] {"categories", "transactions", "category_budgets", "user_ai_settings"}) {
+        for (String table : new String[] {"categories", "transactions", "transaction_series", "category_budgets",
+                "user_ai_settings"}) {
             rows.put(table, count("SELECT COUNT(*) FROM " + table + " WHERE user_id = " + userId));
         }
         rows.put("persistent_logins", count("SELECT COUNT(*) FROM persistent_logins WHERE username = '" + email + "'"));
@@ -148,8 +160,8 @@ class GdprScriptsPostgresIT {
     /** Row counts of every table, to prove a refused deletion changed nothing. */
     private static Map<String, Long> allRows() throws Exception {
         Map<String, Long> rows = new LinkedHashMap<>();
-        for (String table : new String[] {"users", "categories", "transactions", "category_budgets",
-                "user_ai_settings", "persistent_logins", "account_token", "account_audit"}) {
+        for (String table : new String[] {"users", "categories", "transactions", "transaction_series",
+                "category_budgets", "user_ai_settings", "persistent_logins", "account_token", "account_audit"}) {
             rows.put(table, count("SELECT COUNT(*) FROM " + table));
         }
         rows.put("audit_without_target", count("SELECT COUNT(*) FROM account_audit WHERE target_user_id IS NULL"));
@@ -180,9 +192,19 @@ class GdprScriptsPostgresIT {
         assertThat(json.path("account").has("last_login_at")).isTrue();
         assertThat(json.path("account").has("password_reset_by_admin_at")).isTrue();
         assertThat(json.path("categories")).hasSize(2);
-        assertThat(json.path("transactions")).hasSize(3);
+        assertThat(json.path("transactions")).hasSize(5);
         assertThat(json.path("transactions").get(0).path("concept").asText()).isEqualTo("Lunch a");
         assertThat(json.path("transactions").get(0).path("category").asText()).isEqualTo("Food a");
+        assertThat(json.path("transactions").get(0).path("series_id").isNull()).isTrue();
+        assertThat(json.path("transactions").get(4).path("concept").asText()).isEqualTo("Phone a");
+        assertThat(json.path("transactions").get(4).path("series_id").asLong()).isEqualTo(10);
+        assertThat(json.path("transactions").get(4).path("installment_number").asInt()).isEqualTo(2);
+        assertThat(json.path("transaction_series")).hasSize(1);
+        assertThat(json.path("transaction_series").get(0).path("kind").asText()).isEqualTo("INSTALLMENT");
+        assertThat(json.path("transaction_series").get(0).path("total_amount").decimalValue())
+                .isEqualByComparingTo("90.00");
+        assertThat(json.path("transaction_series").get(0).path("installment_count").asInt()).isEqualTo(2);
+        assertThat(json.path("transaction_series").get(0).path("start_date").asText()).isEqualTo("2026-04-05");
         assertThat(json.path("category_budgets")).hasSize(2);
         assertThat(json.path("category_budgets").get(0).path("effective_from").asText()).isEqualTo("1900-01-01");
         assertThat(json.path("category_budgets").get(0).path("monthly_limit").decimalValue())
@@ -199,7 +221,7 @@ class GdprScriptsPostgresIT {
         assertThat(json.path("account_audit").get(0).path("action").asText()).isEqualTo("RESET_ISSUED");
 
         assertThat(out).doesNotContain("hash-of-", "ciphertext-of-", "series-of-", "remember-token-of-")
-                .doesNotContain("b@example.org", "Food b", "Lunch b", "kb42")
+                .doesNotContain("b@example.org", "Food b", "Lunch b", "Phone b", "kb42")
                 .doesNotContain("owner@example.org", "former-admin@example.org")
                 // No token hash (md5 hex) of any link.
                 .doesNotContainPattern("[0-9a-f]{32}");
@@ -288,14 +310,16 @@ class GdprScriptsPostgresIT {
         ExecResult result = delete("a@example.org", "A@example.org");
 
         assertThat(result.getExitCode()).as(result.getStderr()).isZero();
-        assertThat(result.getStderr()).contains("deleted transactions: 3", "deleted categories: 2",
+        assertThat(result.getStderr()).contains("deleted transactions: 5", "deleted transaction_series: 1",
+                "deleted categories: 2",
                 "deleted category_budgets: 2", "deleted user_ai_settings: 1", "deleted persistent_logins: 1",
                 "deleted account_token: 1", "anonymised account_audit (actions on this account): 3",
                 "deleted users: 1");
         assertThat(result.getStdout()).contains("Committed");
         assertThat(rowsOf(A, "a@example.org")).allSatisfy((table, rows) -> assertThat(rows).as(table).isZero());
         assertThat(rowsOf(B, "b@example.org")).isEqualTo(bBefore);
-        assertThat(bBefore.get("transactions")).isEqualTo(3);
+        assertThat(bBefore.get("transactions")).isEqualTo(5);
+        assertThat(bBefore.get("transaction_series")).isEqualTo(1);
         // The owner's own log keeps its three entries about A, without pointing at A.
         assertThat(count("SELECT COUNT(*) FROM account_audit")).isEqualTo(auditBefore);
         assertThat(count("SELECT COUNT(*) FROM account_audit WHERE target_user_id IS NULL"))

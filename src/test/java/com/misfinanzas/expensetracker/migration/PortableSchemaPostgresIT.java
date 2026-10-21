@@ -83,7 +83,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -312,6 +312,64 @@ class PortableSchemaPostgresIT {
                 userId)).containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1);
         assertThat(jdbc.queryForList("SELECT color_slot FROM categories WHERE user_id = ? ORDER BY id", Integer.class,
                 other)).containsExactly(1);
+    }
+
+    // ---------- V14 transaction series on a real PostgreSQL ----------
+
+    private long seriesOf(long owner) {
+        jdbc.update("""
+                INSERT INTO transaction_series (user_id, kind, total_amount, installment_count, start_date, created_at)
+                VALUES (?, 'INSTALLMENT', 100.00, 3, DATE '2026-06-10', now())
+                """, owner);
+        return jdbc.queryForObject("SELECT MAX(id) FROM transaction_series WHERE user_id = ?", Long.class, owner);
+    }
+
+    private void insertInstallment(long owner, long series, int number) {
+        jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, user_id, series_id,
+                                          installment_number, created_at, updated_at)
+                VALUES ('EXPENSE', 33.33, 'EUR', DATE '2026-06-10', 'TV', ?, ?, ?, now(), now())
+                """, owner, series, number);
+    }
+
+    @Test
+    void aTransactionMayJoinASeriesOfItsOwnUser() {
+        long series = seriesOf(userId);
+
+        insertInstallment(userId, series, 1);
+        insertInstallment(userId, series, 2);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE series_id = ?", Integer.class, series))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aTransactionCannotJoinAnotherUsersSeries() {
+        long theirSeries = seriesOf(secondUserId());
+
+        assertThatThrownBy(() -> insertInstallment(userId, theirSeries, 1))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_transactions_series_owner");
+    }
+
+    @Test
+    void anInstallmentPositionIsUniqueWithinItsSeries() {
+        long series = seriesOf(userId);
+        insertInstallment(userId, series, 1);
+
+        assertThatThrownBy(() -> insertInstallment(userId, series, 1))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_transactions_series_installment");
+    }
+
+    @Test
+    void anUnknownSeriesKindIsRejectedByTheCheck() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO transaction_series (user_id, kind, total_amount, installment_count, start_date, created_at)
+                VALUES (?, 'BOGUS', 100.00, 3, DATE '2026-06-10', now())
+                """, userId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transaction_series_kind");
     }
 
     @Test

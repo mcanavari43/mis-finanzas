@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
+import com.misfinanzas.expensetracker.service.DeleteScope;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
@@ -237,7 +238,7 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transactions"));
 
-        verify(transactionService).delete(1L, 7L);
+        verify(transactionService).delete(1L, 7L, DeleteScope.ONLY_THIS);
     }
 
     @Test
@@ -245,7 +246,7 @@ class TransactionControllerTest {
         mockMvc.perform(post("/transactions/7/delete").with(user(TestUsers.principal(1))))
                 .andExpect(status().isForbidden());
 
-        verify(transactionService, never()).delete(anyLong(), anyLong());
+        verify(transactionService, never()).delete(anyLong(), any(), any());
     }
 
     @Test
@@ -399,7 +400,7 @@ class TransactionControllerTest {
     @Test
     void delete_returnsCleanNotFound_whenIdDoesNotExist() throws Exception {
         org.mockito.Mockito.doThrow(new java.util.NoSuchElementException("Transaction not found: 999"))
-                .when(transactionService).delete(1L, 999L);
+                .when(transactionService).delete(1L, 999L, DeleteScope.ONLY_THIS);
 
         mockMvc.perform(post("/transactions/999/delete").with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isNotFound());
@@ -442,8 +443,8 @@ class TransactionControllerTest {
                 .andExpect(status().is3xxRedirection());
 
         verify(transactionService).find(2L, 5L);
-        verify(transactionService).delete(2L, 5L);
+        verify(transactionService).delete(2L, 5L, DeleteScope.ONLY_THIS);
         verify(transactionService, never()).find(eq(1L), any());
-        verify(transactionService, never()).delete(eq(1L), any());
+        verify(transactionService, never()).delete(eq(1L), any(), any());
     }
 }

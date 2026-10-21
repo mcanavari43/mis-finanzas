@@ -2,12 +2,17 @@ package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionSeries;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
+import com.misfinanzas.expensetracker.repository.TransactionSeriesRepository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -31,16 +36,28 @@ import java.util.stream.IntStream;
  * category names (by normalized key) are silently merged rather than
  * creating a new row (spec: "Silent Near-Duplicate Category Merge").
  * INCOME transactions never carry a category.
+ *
+ * <p>An expense paid in installments is stored as a {@link TransactionSeries}
+ * plus one ordinary EXPENSE per installment (see {@link InstallmentPlan}),
+ * all written in one database transaction. Deleting an installment takes a
+ * {@link DeleteScope}; a series left without installments is deleted with
+ * its last one.
  */
 public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final CategoryNormalizer categoryNormalizer;
+    private final TransactionSeriesRepository seriesRepository;
+    private final TransactionTemplate transaction;
 
     public TransactionService(TransactionRepository transactionRepository,
-                               CategoryNormalizer categoryNormalizer) {
+                               CategoryNormalizer categoryNormalizer,
+                               TransactionSeriesRepository seriesRepository,
+                               PlatformTransactionManager transactionManager) {
         this.transactionRepository = transactionRepository;
         this.categoryNormalizer = categoryNormalizer;
+        this.seriesRepository = seriesRepository;
+        this.transaction = new TransactionTemplate(transactionManager);
     }
 
     public Transaction save(long userId, TransactionType type, TransactionCommand command) {
@@ -50,6 +67,37 @@ public class TransactionService {
         return transactionRepository.save(transaction);
     }
 
+    /**
+     * An expense of {@code command.amount()} (the total) paid in {@code count} monthly installments: one series
+     * and {@code count} expenses with the command's concept, currency and category, created atomically. The
+     * first installment falls on {@code command.date()}, or in {@code startMonth} when given.
+     *
+     * @return the installments in order
+     * @throws IllegalArgumentException when the plan is invalid (see {@link InstallmentPlan#of}) or the category
+     *                                  is missing; nothing is written then
+     */
+    public List<Transaction> saveInstallments(long userId, TransactionCommand command, int count,
+                                              YearMonth startMonth) {
+        InstallmentPlan plan = InstallmentPlan.of(command.amount(), count, command.date(), startMonth);
+        // Resolved before the transaction, exactly like for a single expense.
+        Category category = resolveCategory(userId, TransactionType.EXPENSE, command);
+        return transaction.execute(status -> {
+            TransactionSeries series = seriesRepository.save(
+                    TransactionSeries.installments(userId, plan.total(), plan.count(), plan.startDate()));
+            List<Transaction> saved = new ArrayList<>(plan.count());
+            for (InstallmentPlan.Installment installment : plan.installments()) {
+                saved.add(transactionRepository.save(new Transaction(userId, TransactionType.EXPENSE,
+                        installment.amount(), command.currency(), installment.date(), command.concept(), category,
+                        series, installment.number())));
+            }
+            return saved;
+        });
+    }
+
+    /**
+     * Edits one transaction. For an installment only that row changes: its series, position and the other
+     * installments stay as they are.
+     */
     public Transaction edit(long userId, Long id, TransactionCommand command) {
         // Looked up first: an id that is not the user's must not create a category on the way to its 404.
         Transaction transaction = find(userId, id);
@@ -67,10 +115,35 @@ public class TransactionService {
                 .orElseThrow(() -> new NoSuchElementException("Transaction not found: " + id));
     }
 
+    /** Deletes only this transaction (for an installment, only that one). */
     public void delete(long userId, Long id) {
-        if (transactionRepository.deleteByIdAndUserId(id, userId) == 0) {
-            throw new NoSuchElementException("Transaction not found: " + id);
-        }
+        delete(userId, id, DeleteScope.ONLY_THIS);
+    }
+
+    /**
+     * Deletes the user's transaction, or for an installment with {@link DeleteScope#THIS_AND_FOLLOWING} it and
+     * every later installment of the series. When no installment of the series remains, the series goes too.
+     * Looked up through the owner first, so another user's id is a 404 and nothing is deleted.
+     *
+     * <p>For an installment the series row is locked first, so concurrent deletes in the same series serialize;
+     * the empty-series cleanup is then a single conditional delete ({@code NOT EXISTS}), never count-then-delete.
+     */
+    public void delete(long userId, Long id, DeleteScope scope) {
+        transaction.executeWithoutResult(status -> {
+            Transaction target = find(userId, id);
+            TransactionSeries series = target.getSeries();
+            if (series != null) {
+                seriesRepository.findForUpdateByIdAndUserId(series.getId(), userId);
+            }
+            if (series != null && scope == DeleteScope.THIS_AND_FOLLOWING) {
+                transactionRepository.deleteSeriesFrom(userId, series.getId(), target.getInstallmentNumber());
+            } else if (transactionRepository.deleteByIdAndUserId(id, userId) == 0) {
+                throw new NoSuchElementException("Transaction not found: " + id);
+            }
+            if (series != null) {
+                seriesRepository.deleteEmptyByIdAndUserId(series.getId(), userId);
+            }
+        });
     }
 
     /** The user's categories, alphabetical: the choices of the expense form. */

@@ -68,7 +68,7 @@ class LedgerQueriesTest {
         save(TransactionType.EXPENSE, "99.00", "USD", FROM.plusDays(5), "Joe's Pizza", food);
         save(TransactionType.EXPENSE, "500.00", "EUR", TO.plusDays(1), "Next month", food);
 
-        TransactionService service = new TransactionService(transactionRepository, null);
+        TransactionService service = new TransactionService(transactionRepository, null, null, null);
 
         assertThat(service.ledgerSummary(userId, FROM, TO))
                 .usingRecursiveFieldByFieldElementComparator(
@@ -81,6 +81,6 @@ class LedgerQueriesTest {
 
     @Test
     void ledgerSummary_isEmpty_whenRangeHasNoRows() {
-        assertThat(new TransactionService(transactionRepository, null).ledgerSummary(userId, FROM, TO)).isEmpty();
+        assertThat(new TransactionService(transactionRepository, null, null, null).ledgerSummary(userId, FROM, TO)).isEmpty();
     }
 }
