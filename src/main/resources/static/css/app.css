@@ -1022,6 +1022,12 @@ svg {
     margin-top: var(--space-2);
 }
 
+/* "Pay in installments" for an expense, "Collect in installments" for an income (no JS). */
+.form:has(input[name="type"][value="INCOME"]:checked) .installments-expense,
+.form:not(:has(input[name="type"][value="INCOME"]:checked)) .installments-income {
+    display: none;
+}
+
 /* No JS: the count and month show only while "Pay in installments" is checked (or carry an error). */
 .installments:not(:has(input[type="checkbox"]:checked)) .installments-fields:not(.is-open) {
     display: none;

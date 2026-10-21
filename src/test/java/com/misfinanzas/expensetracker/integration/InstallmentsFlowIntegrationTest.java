@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.integration;
 
+import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
@@ -177,13 +178,19 @@ class InstallmentsFlowIntegrationTest {
     }
 
     @Test
-    void anIncomeCannotBePaidInInstallments() throws Exception {
+    void anIncomeCanBeCollectedInInstallments_withoutACategory() throws Exception {
         mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(userId)))
                         .param("type", "INCOME").param("amount", "100.00").param("currency", "EUR")
-                        .param("date", "2026-01-31").param("concept", "Salary")
+                        .param("date", "2026-01-31").param("concept", "Web service")
                         .param("installments", "true").param("installmentCount", "3"))
-                .andExpect(status().isOk());
+                .andExpect(status().is3xxRedirection());
 
-        assertThat(installments()).isEmpty();
+        assertThat(installments()).hasSize(3).allSatisfy(income -> {
+            assertThat(income.getType()).isEqualTo(TransactionType.INCOME);
+            assertThat(income.getCategory()).isNull();
+        });
+        assertThat(installments()).extracting(Transaction::getAmount)
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("33.33"), new BigDecimal("33.33"), new BigDecimal("33.34"));
     }
 }

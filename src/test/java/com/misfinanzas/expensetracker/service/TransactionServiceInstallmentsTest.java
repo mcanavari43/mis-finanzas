@@ -75,7 +75,7 @@ class TransactionServiceInstallmentsTest {
         when(categoryNormalizer.find(USER, 3L)).thenReturn(home);
         savesReturnTheirArgument();
 
-        List<Transaction> installments = service().saveInstallments(USER, tv("100.00", LocalDate.of(2026, 1, 31)), 3,
+        List<Transaction> installments = service().saveInstallments(USER, TransactionType.EXPENSE, tv("100.00", LocalDate.of(2026, 1, 31)), 3,
                 null);
 
         assertThat(installments).extracting(Transaction::getInstallmentNumber).containsExactly(1, 2, 3);
@@ -105,7 +105,7 @@ class TransactionServiceInstallmentsTest {
         when(categoryNormalizer.find(USER, 3L)).thenReturn(new Category(USER, "Hogar", "hogar"));
         savesReturnTheirArgument();
 
-        List<Transaction> installments = service().saveInstallments(USER, tv("50.00", LocalDate.of(2026, 6, 10)), 2,
+        List<Transaction> installments = service().saveInstallments(USER, TransactionType.EXPENSE, tv("50.00", LocalDate.of(2026, 6, 10)), 2,
                 YearMonth.of(2026, 9));
 
         assertThat(installments).extracting(Transaction::getDate).containsExactly(LocalDate.of(2026, 9, 10),
@@ -118,7 +118,7 @@ class TransactionServiceInstallmentsTest {
         when(categoryNormalizer.find(USER, 3L)).thenReturn(new Category(USER, "Hogar", "hogar"));
         savesReturnTheirArgument();
 
-        service().saveInstallments(USER, tv("30.00", LocalDate.of(2026, 6, 10)), 3, null);
+        service().saveInstallments(USER, TransactionType.EXPENSE, tv("30.00", LocalDate.of(2026, 6, 10)), 3, null);
 
         InOrder order = inOrder(transactionManager, seriesRepository, transactionRepository);
         order.verify(transactionManager).getTransaction(any());
@@ -134,7 +134,7 @@ class TransactionServiceInstallmentsTest {
         when(transactionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0))
                 .thenThrow(new IllegalStateException("database down"));
 
-        assertThatThrownBy(() -> service().saveInstallments(USER, tv("30.00", LocalDate.of(2026, 6, 10)), 3, null))
+        assertThatThrownBy(() -> service().saveInstallments(USER, TransactionType.EXPENSE, tv("30.00", LocalDate.of(2026, 6, 10)), 3, null))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(transactionManager).rollback(any());
@@ -145,11 +145,11 @@ class TransactionServiceInstallmentsTest {
     void saveInstallments_rejectsAnInvalidPlanBeforeWritingAnything() {
         TransactionService service = service();
 
-        assertThatThrownBy(() -> service.saveInstallments(USER, tv("100.00", LocalDate.of(2026, 6, 10)), 1, null))
+        assertThatThrownBy(() -> service.saveInstallments(USER, TransactionType.EXPENSE, tv("100.00", LocalDate.of(2026, 6, 10)), 1, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.saveInstallments(USER, tv("100.00", LocalDate.of(2026, 6, 10)), 61, null))
+        assertThatThrownBy(() -> service.saveInstallments(USER, TransactionType.EXPENSE, tv("100.00", LocalDate.of(2026, 6, 10)), 61, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.saveInstallments(USER, tv("0.01", LocalDate.of(2026, 6, 10)), 2, null))
+        assertThatThrownBy(() -> service.saveInstallments(USER, TransactionType.EXPENSE, tv("0.01", LocalDate.of(2026, 6, 10)), 2, null))
                 .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(transactionRepository, seriesRepository, categoryNormalizer, transactionManager);
     }
@@ -158,9 +158,9 @@ class TransactionServiceInstallmentsTest {
     void saveInstallments_rejectsAPlanOutsideTheSupportedYears_beforeWritingAnything() {
         TransactionService service = service();
 
-        assertThatThrownBy(() -> service.saveInstallments(USER, tv("30.00", LocalDate.of(2026, 6, 10)), 3,
+        assertThatThrownBy(() -> service.saveInstallments(USER, TransactionType.EXPENSE, tv("30.00", LocalDate.of(2026, 6, 10)), 3,
                 YearMonth.of(1899, 12))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.saveInstallments(USER, tv("30.00", LocalDate.of(2026, 6, 10)), 3,
+        assertThatThrownBy(() -> service.saveInstallments(USER, TransactionType.EXPENSE, tv("30.00", LocalDate.of(2026, 6, 10)), 3,
                 YearMonth.of(2200, 11))).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(transactionRepository, seriesRepository, categoryNormalizer, transactionManager);
     }
@@ -170,10 +170,26 @@ class TransactionServiceInstallmentsTest {
         TransactionCommand noCategory = new TransactionCommand(new BigDecimal("30.00"), "EUR",
                 LocalDate.of(2026, 6, 10), "TV", null, null);
 
-        assertThatThrownBy(() -> service().saveInstallments(USER, noCategory, 3, null))
+        assertThatThrownBy(() -> service().saveInstallments(USER, TransactionType.EXPENSE, noCategory, 3, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("category is required");
         verifyNoInteractions(transactionRepository, seriesRepository);
+    }
+
+    @Test
+    void saveInstallments_ofAnIncome_savesIncomesWithoutACategory() {
+        savesReturnTheirArgument();
+        TransactionCommand service = new TransactionCommand(new BigDecimal("900.00"), "EUR",
+                LocalDate.of(2026, 6, 10), "Web service", null, null);
+
+        List<Transaction> installments = service().saveInstallments(USER, TransactionType.INCOME, service, 3, null);
+
+        assertThat(installments).hasSize(3).allSatisfy(income -> {
+            assertThat(income.getType()).isEqualTo(TransactionType.INCOME);
+            assertThat(income.getCategory()).isNull();
+            assertThat(income.getAmount()).isEqualByComparingTo("300.00");
+        });
+        verifyNoInteractions(categoryNormalizer);
     }
 
     // ---------- delete ----------
