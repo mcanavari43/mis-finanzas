@@ -2,9 +2,8 @@
 # Smoke check of a running Mis Finanzas instance, from the outside. Read-only:
 # only GET requests, no credentials, nothing is created or changed.
 #
-#   deploy/vps/smoke-check.sh <demo|staging|prod> <base-url>
+#   deploy/vps/smoke-check.sh <staging|prod> <base-url>
 #
-#   deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
 #   deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
 #   deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
 #   deploy/vps/smoke-check.sh prod http://127.0.0.1:9201   # on the VPS, bypassing nginx
@@ -13,9 +12,6 @@
 #   both  health is UP; the manifest is public; internal actuator endpoints are
 #         not exposed (404, or 302 to the app's own /login); /admin answers 404
 #         to an anonymous visitor
-#   demo  the dashboard opens with no login (the visitor is signed in as the
-#         demo user); the login, registration, reset, settings and contact
-#         routes are 404
 #   prod  the app's own login page is served (no proxy basic-auth prompt); / is
 #         the public landing page (200, with the guided tour); the privacy
 #         notice /privacidad and the "Quiero usarla" form /contacto are
@@ -33,14 +29,14 @@
 set -uo pipefail
 
 usage() {
-  echo "usage: ${0##*/} <demo|staging|prod> <base-url>" >&2
+  echo "usage: ${0##*/} <staging|prod> <base-url>" >&2
   exit 2
 }
 
 [[ $# -eq 2 ]] || usage
 readonly MODE="$1"
 BASE="$2"
-[[ "$MODE" == "demo" || "$MODE" == "staging" || "$MODE" == "prod" ]] || usage
+[[ "$MODE" == "staging" || "$MODE" == "prod" ]] || usage
 [[ "$BASE" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || usage
 BASE="${BASE%/}"
 readonly BASE
@@ -84,29 +80,21 @@ else
 fi
 expect_status /admin 404 "/admin answers 404 to an anonymous visitor"
 
-# ---------- per mode ----------
-if [[ "$MODE" == "demo" ]]; then
-  expect_status / 200 "the demo dashboard opens without logging in"
-  for path in /login /register /reset /settings /contacto; do
-    expect_status "$path" 404 "$path is not available in the demo"
-  done
-  PAGE=/
-else
-  expect_status /login 200 "the login page is served"
-  if [[ "$(body /login)" == *'type="password"'* ]]; then ok "  ... and is the app's own login form"; else bad "  ... but it is not the app's login form"; fi
-  # The bare domain is the public landing page; every app page still needs a session.
-  expect_status / 200 "the landing page is public"
-  if [[ "$(body /)" == *'class="tour-step"'* ]]; then ok "  ... and shows the guided tour"; else bad "  ... but it is not the landing page"; fi
-  # Linked from the sign-up form, so it must be readable before signing in.
-  expect_status /privacidad 200 "the privacy notice is public"
-  if [[ "$(body /privacidad)" == *'Garante per la protezione dei dati personali'* ]]; then ok "  ... and is the privacy notice"; else bad "  ... but it is not the privacy notice"; fi
-  # The landing's "Quiero usarla" button leads here, so it must be reachable without an account.
-  expect_status /contacto 200 "the contact form is public"
-  if [[ "$(body /contacto)" == *'name="wish"'* ]]; then ok "  ... and is the contact form"; else bad "  ... but it is not the contact form"; fi
-  got="$(headers /dashboard | awk 'tolower($1) == "location:" { print $2 }')"
-  if [[ "$(status /dashboard)" == "302" && "$got" == *"/login" ]]; then ok "the dashboard sends an anonymous visitor to /login"; else bad "the dashboard does not send an anonymous visitor to /login (location: ${got:-none})"; fi
-  PAGE=/login
-fi
+# ---------- the public pages ----------
+expect_status /login 200 "the login page is served"
+if [[ "$(body /login)" == *'type="password"'* ]]; then ok "  ... and is the app's own login form"; else bad "  ... but it is not the app's login form"; fi
+# The bare domain is the public landing page; every app page still needs a session.
+expect_status / 200 "the landing page is public"
+if [[ "$(body /)" == *'class="tour-step"'* ]]; then ok "  ... and shows the guided tour"; else bad "  ... but it is not the landing page"; fi
+# Linked from the sign-up form, so it must be readable before signing in.
+expect_status /privacidad 200 "the privacy notice is public"
+if [[ "$(body /privacidad)" == *'Garante per la protezione dei dati personali'* ]]; then ok "  ... and is the privacy notice"; else bad "  ... but it is not the privacy notice"; fi
+# The landing's "Quiero usarla" button leads here, so it must be reachable without an account.
+expect_status /contacto 200 "the contact form is public"
+if [[ "$(body /contacto)" == *'name="wish"'* ]]; then ok "  ... and is the contact form"; else bad "  ... but it is not the contact form"; fi
+got="$(headers /dashboard | awk 'tolower($1) == "location:" { print $2 }')"
+if [[ "$(status /dashboard)" == "302" && "$got" == *"/login" ]]; then ok "the dashboard sends an anonymous visitor to /login"; else bad "the dashboard does not send an anonymous visitor to /login (location: ${got:-none})"; fi
+PAGE=/login
 
 # ---------- https only: what nginx adds ----------
 if [[ "$BASE" == https://* ]]; then

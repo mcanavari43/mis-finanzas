@@ -80,7 +80,6 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in deploy/staging/.env}
       SERVER_ADDRESS: 0.0.0.0
       TZ: Europe/Madrid
-      APP_REPO_URL: ""
     networks:
       - default
       - db

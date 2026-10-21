@@ -10,7 +10,7 @@ import { test as guarded, expect, watchConsole } from '../console-guard';
  * E2E_PASSWORD, GitHub secrets that are never printed. Secrets are typed with
  * fillSecret(), not locator.fill(): fill() puts its value into the step title of
  * reports, and the staging run must not carry a password into any artifact.
- * playwright.config.ts also records no trace, screenshot or video off the demo.
+ * playwright.config.ts also records no trace, screenshot or video.
  */
 
 export type Credentials = { email: string; password: string };

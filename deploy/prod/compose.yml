@@ -95,7 +95,6 @@ services:
       # from loopback and the Docker bridge (server.tomcat.remoteip.internal-proxies);
       # the prod profile pins forward-headers-strategy=native and secure cookies.
       TZ: Europe/Madrid
-      APP_REPO_URL: ""
     # No volume: the app keeps nothing on disk (the database is PostgreSQL).
     # The old H2 volume of the interim instance (mis-finanzas-prod-data) is not
     # declared here on purpose, so compose never touches or removes it: it is

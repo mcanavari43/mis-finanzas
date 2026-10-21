@@ -42,15 +42,14 @@ check "the access log uses the query-free format" has "$WORK/block.conf" ' finan
 check "the query-free format logs the path, not the request line" has "$WORK/log_format.conf" '$uri'
 check "the query-free format never logs the query string"   lacks "$WORK/log_format.conf" '[$]request[^_]|[$]request_uri|[$]args|[$]query_string|[$]http_referer'
 # The app owns these headers (SecurityConfig); if nginx added them too, browsers
-# would see each one twice. Checked in both vhost files, comment lines ignored.
-DEMO_CONF="$HERE/demo.finanzas.omnigestion.app.conf"
+# would see each one twice. Checked in the vhost files, comment lines ignored.
 for header in Strict-Transport-Security X-Content-Type-Options Referrer-Policy X-Frame-Options Content-Security-Policy; do
-  for file in "$WORK/block.conf" "$DEMO_CONF" "$STAGING_CONF"; do
+  for file in "$WORK/block.conf" "$STAGING_CONF"; do
     check "nginx does not add $header ($(basename "$file"))" lacks "$file" "^[[:space:]]*add_header[[:space:]]+${header}[[:space:]]"
   done
 done
 check "Permissions-Policy (not sent by the app) is set at server level" grep -Eq "^    add_header Permissions-Policy .* always;" "$WORK/block.conf"
-check "Permissions-Policy (not sent by the app) is set in the demo" grep -Eq "^    add_header Permissions-Policy .* always;" "$DEMO_CONF"
+check "Permissions-Policy (not sent by the app) is set in staging" grep -Eq "^    add_header Permissions-Policy .* always;" "$STAGING_CONF"
 # shellcheck disable=SC2016  # nginx variables, not shell expansions
 check "the proxy overwrites X-Forwarded-For" has "$WORK/block.conf" 'proxy_set_header X-Forwarded-For   $remote_addr;'
 check "the general rate-limit zone is used" has "$WORK/block.conf" 'zone=finanzas_personal'
