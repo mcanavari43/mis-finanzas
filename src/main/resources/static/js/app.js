@@ -13,6 +13,16 @@
         }
     });
 
+    // Desktop browsers step a focused number input on mouse wheel, so scrolling
+    // the page could silently change an amount or installment count. Blur it
+    // instead: the value stays and the wheel scrolls the page as expected.
+    document.addEventListener('wheel', function (event) {
+        var input = event.target;
+        if (input === document.activeElement && input.matches && input.matches('input[type="number"]')) {
+            input.blur();
+        }
+    }, { passive: true });
+
     // Show the chosen receipt file name inside the upload drop zone and, on
     // the upload form, submit right away: no extra "Extract" tap needed.
     document.addEventListener('change', function (event) {
