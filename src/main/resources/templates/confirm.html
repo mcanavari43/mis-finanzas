@@ -18,6 +18,11 @@
         Could not read the photo.
     </p>
 
+    <p class="notice" role="status" th:if="${installment != null}"
+       th:text="#{confirm.installments.editNotice(${installment.installmentNumber}, ${installment.series.installmentCount})}">
+        Only this installment changes.
+    </p>
+
     <form class="card form" th:action="@{${formAction}}" method="post" th:object="${form}" novalidate>
         <fieldset class="field">
             <legend class="field-label" th:text="#{confirm.type}">Type</legend>
@@ -91,6 +96,43 @@
             <span id="newCategory-error" class="fieldError" th:if="${#fields.hasErrors('newCategory')}"
                   th:errors="*{newCategory}">Error</span>
         </div>
+        <!-- A new expense can be paid in monthly installments: the amount above is the total. Only on the
+             manual entry form (not the receipt confirm or edit); the bounds match InstallmentPlan (2..60). -->
+        <fieldset class="field installments" th:if="${formAction == '/transactions'}"
+                  th:classappend="${#fields.hasErrors('installments') or #fields.hasErrors('installmentCount')
+                        or #fields.hasErrors('installmentStart')} ? 'has-error'">
+            <legend class="field-label" th:text="#{confirm.installments.legend}">Installments</legend>
+            <label class="check-option">
+                <input type="checkbox" th:field="*{installments}"
+                       aria-describedby="installments-hint installments-error"/>
+                <span th:text="#{confirm.installments}">Pay in installments</span>
+            </label>
+            <span id="installments-hint" class="muted" th:text="#{confirm.installments.hint}">
+                The amount is the total.</span>
+            <span id="installments-error" class="fieldError" th:if="${#fields.hasErrors('installments')}"
+                  th:errors="*{installments}">Installments error</span>
+            <div class="field-row">
+                <div class="field field-grow">
+                    <label class="field-label" for="installmentCount" th:text="#{confirm.installments.count}">
+                        Number of installments</label>
+                    <input id="installmentCount" class="input" type="number" min="2" max="60" step="1"
+                           inputmode="numeric" th:field="*{installmentCount}"
+                           aria-describedby="installmentCount-error"/>
+                    <span id="installmentCount-error" class="fieldError"
+                          th:if="${#fields.hasErrors('installmentCount')}" th:errors="*{installmentCount}">
+                        Count error</span>
+                </div>
+                <div class="field field-grow">
+                    <label class="field-label" for="installmentStart" th:text="#{confirm.installments.start}">
+                        First installment (month)</label>
+                    <input id="installmentStart" class="input" type="month" th:field="*{installmentStart}"
+                           aria-describedby="installmentStart-error"/>
+                    <span id="installmentStart-error" class="fieldError"
+                          th:if="${#fields.hasErrors('installmentStart')}" th:errors="*{installmentStart}">
+                        Month error</span>
+                </div>
+            </div>
+        </fieldset>
         <!-- Ledger range to return to after saving (re-validated server side). -->
         <th:block th:if="${returnRange != null}">
             <th:block th:if="${returnRange.custom()}">

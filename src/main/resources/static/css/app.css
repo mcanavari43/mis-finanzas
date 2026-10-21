@@ -315,6 +315,15 @@ svg {
     font-size: 0.95rem;
 }
 
+/* A checkbox with its label on one line, at least one tap target high (e.g. "Pay in installments"). */
+.check-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap);
+    font-size: 0.95rem;
+}
+
 .locale-switch {
     display: inline-flex;
     padding: 3px;
@@ -930,6 +939,12 @@ svg {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* An installment's position ("3/12") next to its category. */
+.installment-position {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
 }
 
 .ledger-amount {

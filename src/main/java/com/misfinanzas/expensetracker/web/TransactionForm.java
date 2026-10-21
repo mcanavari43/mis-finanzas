@@ -11,6 +11,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Locale;
 
 /**
@@ -32,6 +33,12 @@ import java.util.Locale;
  * exactly three letters (ISO 4217 shape) so it fits the 3-char column
  * instead of failing at the database with a 500. Its localized message is
  * resolved from the {@code Pattern.currency} key.
+ *
+ * <p>A new expense can be paid in installments: {@code installments} turns it
+ * on, {@code installmentCount} is the number of monthly installments and the
+ * optional {@code installmentStart} the month of the first one (bound from the
+ * {@code yyyy-MM} value of {@code <input type="month">}). They only apply when
+ * creating; the controller checks them (see {@link FormValidation}).
  */
 public class TransactionForm {
 
@@ -63,6 +70,12 @@ public class TransactionForm {
     // Set when a receipt scan found no description; posted back in a hidden field so the hint survives a
     // re-render after a validation error. It only toggles a hint, so a tampered value is harmless.
     private boolean conceptMissing;
+
+    private boolean installments;
+
+    private Integer installmentCount;
+
+    private YearMonth installmentStart;
 
     public static TransactionForm fromTransaction(Transaction transaction) {
         TransactionForm form = new TransactionForm();
@@ -138,6 +151,30 @@ public class TransactionForm {
 
     public void setConceptMissing(boolean conceptMissing) {
         this.conceptMissing = conceptMissing;
+    }
+
+    public boolean isInstallments() {
+        return installments;
+    }
+
+    public void setInstallments(boolean installments) {
+        this.installments = installments;
+    }
+
+    public Integer getInstallmentCount() {
+        return installmentCount;
+    }
+
+    public void setInstallmentCount(Integer installmentCount) {
+        this.installmentCount = installmentCount;
+    }
+
+    public YearMonth getInstallmentStart() {
+        return installmentStart;
+    }
+
+    public void setInstallmentStart(YearMonth installmentStart) {
+        this.installmentStart = installmentStart;
     }
 
     /** The "no description on the receipt" hint shows while the scan had none and the field is still empty. */

@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.service.DeleteScope;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.validation.Valid;
@@ -32,6 +33,12 @@ import java.time.YearMonth;
  * {@code from}/{@code to} range. Edit and delete carry that range so the
  * user returns to the same view; a new transaction redirects to its own
  * month so the saved row is visible.
+ *
+ * <p>A new expense can be paid in installments (issue #132): the form's
+ * amount is the total, split into monthly expenses by the service, and the
+ * user lands on the month of the first installment. Editing an installment
+ * edits only that row; deleting one takes a {@link DeleteScope} (only this
+ * one, or this and the following ones).
  */
 @Controller
 @RequestMapping("/transactions")
@@ -63,11 +70,20 @@ public class TransactionController {
     public String create(@CurrentUserId long userId, @Valid @ModelAttribute("form") TransactionForm form,
                          BindingResult bindingResult, Model model) {
         FormValidation.requireCategoryForExpense(form, bindingResult);
+        FormValidation.requireValidInstallments(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected transaction creation due to validation errors: {}", bindingResult.getFieldErrors());
             model.addAttribute("formAction", "/transactions");
             addCategories(model, userId);
             return "confirm";
+        }
+        if (form.isInstallments()) {
+            transactionService.saveInstallments(userId, toCommand(form), form.getInstallmentCount(),
+                    form.getInstallmentStart());
+            log.info("Expense saved in {} installments", form.getInstallmentCount());
+            YearMonth first = form.getInstallmentStart() != null ? form.getInstallmentStart()
+                    : YearMonth.from(form.getDate());
+            return "redirect:" + LedgerRange.ofMonth(first).toUri();
         }
         transactionService.save(userId, form.getType(), toCommand(form));
         log.info("Transaction saved: type={}", form.getType());
@@ -83,6 +99,7 @@ public class TransactionController {
         Transaction transaction = transactionService.find(userId, id);
         model.addAttribute("form", TransactionForm.fromTransaction(transaction));
         addEditAttributes(model, id, returnRange(period, from, to));
+        addInstallment(model, transaction);
         addCategories(model, userId);
         return "confirm";
     }
@@ -100,6 +117,7 @@ public class TransactionController {
             log.warn("Rejected transaction update (id={}) due to validation errors: {}", id,
                     bindingResult.getFieldErrors());
             addEditAttributes(model, id, returnRange);
+            addInstallment(model, transactionService.find(userId, id));
             addCategories(model, userId);
             return "confirm";
         }
@@ -110,11 +128,12 @@ public class TransactionController {
 
     @PostMapping("/{id}/delete")
     public String delete(@CurrentUserId long userId, @PathVariable Long id,
+                         @RequestParam(defaultValue = "ONLY_THIS") DeleteScope scope,
                          @RequestParam(required = false) String period,
                          @RequestParam(required = false) String from,
                          @RequestParam(required = false) String to) {
-        transactionService.delete(userId, id);
-        log.info("Transaction deleted: id={}", id);
+        transactionService.delete(userId, id, scope);
+        log.info("Transaction deleted: id={}, scope={}", id, scope);
         return "redirect:" + ledgerUri(returnRange(period, from, to));
     }
 
@@ -161,6 +180,13 @@ public class TransactionController {
         model.addAttribute("editing", true);
         model.addAttribute("returnRange", returnRange);
         model.addAttribute("cancelUrl", ledgerUri(returnRange));
+    }
+
+    /** An installment being edited: {@code confirm.html} says that only this one changes. */
+    private static void addInstallment(Model model, Transaction transaction) {
+        if (transaction.isInstallment()) {
+            model.addAttribute("installment", transaction);
+        }
     }
 
     /** The user's categories, for the category select of {@code confirm.html}. */
