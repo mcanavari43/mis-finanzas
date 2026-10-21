@@ -115,24 +115,16 @@
                             ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})}
                             : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})}"
                        th:text="#{ledger.edit}">Edit</a>
-                    <form th:action="@{/transactions/{id}/delete(id=${tx.id})}" method="post"
-                          th:attr="data-confirm=${tx.installment} ? #{ledger.installment.deleteConfirm} : #{ledger.deleteConfirm}">
+                    <!-- An installment is deleted from its edit page, where the scope is chosen. -->
+                    <form th:unless="${tx.installment}" th:action="@{/transactions/{id}/delete(id=${tx.id})}"
+                          method="post" th:attr="data-confirm=#{ledger.deleteConfirm}">
                         <th:block th:if="${range.custom()}">
                             <input type="hidden" name="from" th:value="${range.from()}"/>
                             <input type="hidden" name="to" th:value="${range.to()}"/>
                         </th:block>
                         <input type="hidden" name="period" th:unless="${range.custom()}" th:value="${range.month()}"/>
                         <button class="button button-danger-ghost button-small" type="submit"
-                                th:unless="${tx.installment}" th:text="#{ledger.delete}">Delete</button>
-                        <!-- An installment is deleted alone or with the following ones (the last has none). -->
-                        <th:block th:if="${tx.installment}">
-                            <button class="button button-danger-ghost button-small" type="submit" name="scope"
-                                    value="ONLY_THIS" th:text="#{ledger.installment.deleteOne}">Delete this one</button>
-                            <button class="button button-danger-ghost button-small" type="submit" name="scope"
-                                    value="THIS_AND_FOLLOWING"
-                                    th:if="${tx.installmentNumber < tx.series.installmentCount}"
-                                    th:text="#{ledger.installment.deleteFollowing}">Delete this and following</button>
-                        </th:block>
+                                th:text="#{ledger.delete}">Delete</button>
                     </form>
                 </div>
             </li>

@@ -111,18 +111,24 @@
                 The amount is the total.</span>
             <span id="installments-error" class="fieldError" th:if="${#fields.hasErrors('installments')}"
                   th:errors="*{installments}">Installments error</span>
-            <div class="field-row">
-                <div class="field field-grow">
+            <!-- Stacked below the checkbox and shown only while it is checked (CSS :has(), no JS), or while one
+                 of them has an error (e.g. a malformed value sent unchecked), so an error is never hidden. No
+                 native min/max on the count: a hidden invalid field would block the submit silently;
+                 FormValidation enforces 2..60. -->
+            <div class="installments-fields"
+                 th:classappend="${#fields.hasErrors('installmentCount') or #fields.hasErrors('installmentStart')}
+                        ? 'is-open'">
+                <div class="field">
                     <label class="field-label" for="installmentCount" th:text="#{confirm.installments.count}">
                         Number of installments</label>
-                    <input id="installmentCount" class="input" type="number" min="2" max="60" step="1"
+                    <input id="installmentCount" class="input" type="number" step="1"
                            inputmode="numeric" th:field="*{installmentCount}"
                            aria-describedby="installmentCount-error"/>
                     <span id="installmentCount-error" class="fieldError"
                           th:if="${#fields.hasErrors('installmentCount')}" th:errors="*{installmentCount}">
                         Count error</span>
                 </div>
-                <div class="field field-grow">
+                <div class="field">
                     <label class="field-label" for="installmentStart" th:text="#{confirm.installments.start}">
                         First installment (month)</label>
                     <input id="installmentStart" class="input" type="month" th:field="*{installmentStart}"
@@ -147,6 +153,26 @@
             <a class="button button-ghost" th:href="@{${cancelUrl != null ? cancelUrl : '/transactions'}}"
                th:text="#{common.cancel}">Cancel</a>
         </div>
+    </form>
+
+    <!-- An installment is deleted here, not from the ledger: alone or with the following ones (the last has none).
+         Its own form (forms cannot nest), carrying the same ledger range to return to. -->
+    <form class="installment-delete" th:if="${installment != null}"
+          th:action="@{/transactions/{id}/delete(id=${installment.id})}" method="post"
+          th:attr="data-confirm=#{ledger.installment.deleteConfirm}">
+        <th:block th:if="${returnRange != null}">
+            <th:block th:if="${returnRange.custom()}">
+                <input type="hidden" name="from" th:value="${returnRange.from()}"/>
+                <input type="hidden" name="to" th:value="${returnRange.to()}"/>
+            </th:block>
+            <input type="hidden" name="period" th:unless="${returnRange.custom()}"
+                   th:value="${returnRange.month()}"/>
+        </th:block>
+        <button class="button button-danger-ghost" type="submit" name="scope" value="ONLY_THIS"
+                th:text="#{ledger.installment.deleteOne}">Delete this installment</button>
+        <button class="button button-danger-ghost" type="submit" name="scope" value="THIS_AND_FOLLOWING"
+                th:if="${installment.installmentNumber < installment.series.installmentCount}"
+                th:text="#{ledger.installment.deleteFollowing}">Delete this and following</button>
     </form>
 </main>
 </body>

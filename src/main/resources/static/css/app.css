@@ -1009,6 +1009,24 @@ svg {
     color: var(--text-muted);
 }
 
+/* Installments on the new-expense form: the checkbox, then the count and first month stacked full width.
+   A legend is not a flex item of its fieldset, so it gets the label gap itself. */
+.installments > legend {
+    margin-bottom: var(--space-1);
+}
+
+.installments-fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin-top: var(--space-2);
+}
+
+/* No JS: the count and month show only while "Pay in installments" is checked (or carry an error). */
+.installments:not(:has(input[type="checkbox"]:checked)) .installments-fields:not(.is-open) {
+    display: none;
+}
+
 .input,
 input[type="month"] {
     width: 100%;
@@ -1115,6 +1133,20 @@ input[type="month"]:focus {
 }
 
 .form-actions .button {
+    width: 100%;
+}
+
+/* Deleting an installment, below the edit form: alone or with the following ones. */
+.installment-delete {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+}
+
+.installment-delete .button {
     width: 100%;
 }
 
@@ -1231,6 +1263,16 @@ input[type="month"]:focus {
     }
 
     .form-actions .button {
+        width: auto;
+    }
+
+    .installment-delete {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .installment-delete .button {
         width: auto;
     }
 
