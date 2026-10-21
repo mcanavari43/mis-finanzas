@@ -26,6 +26,8 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
-/** The new-expense form can split an expense into monthly installments; the ledger shows and deletes them. */
+/** The new-expense form can split an expense into monthly installments; the ledger shows them and their edit page deletes them. */
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @Import(PinnedClockConfig.class)
@@ -205,9 +207,39 @@ class TransactionInstallmentsControllerTest {
         assertThat(es).containsPattern("<input[^>]*type=\"checkbox\"[^>]*name=\"installments\"")
                 .containsPattern("<input[^>]*type=\"number\"[^>]*name=\"installmentCount\"")
                 .containsPattern("<input[^>]*type=\"month\"[^>]*name=\"installmentStart\"")
-                .containsPattern("min=\"2\"").containsPattern("max=\"60\"")
                 .contains("Pagar en cuotas");
+        // No native min/max: the field can be hidden while invalid, and the browser would then block the
+        // submit with no visible message. FormValidation enforces 2..60 instead.
+        assertThat(es).doesNotContainPattern("<input(?=[^>]*name=\"installmentCount\")[^>]*\\s(min|max)=");
         assertThat(it).contains("Paga a rate");
+    }
+
+    @Test
+    void newForm_stacksTheInstallmentFields_inTheirOwnBlock_belowTheCheckbox() throws Exception {
+        String html = mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        Matcher fieldset = Pattern.compile("<fieldset[^>]*class=\"[^\"]*installments[^\"]*\"[^>]*>(.*?)</fieldset>",
+                Pattern.DOTALL).matcher(html);
+        assertThat(fieldset.find()).isTrue();
+        String block = fieldset.group(1);
+        // Shown only while the checkbox is checked (CSS :has()), stacked rather than side by side.
+        assertThat(block).doesNotContain("field-row")
+                .containsPattern("(?s)name=\"installments\".*class=\"installments-fields\".*"
+                        + "name=\"installmentCount\".*name=\"installmentStart\"");
+    }
+
+    @Test
+    void newForm_keepsTheInstallmentFieldsVisible_whenOneOfThemHasAnError_evenUnchecked() throws Exception {
+        String html = mockMvc.perform(post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "1200.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "TV").param("categoryId", "4")
+                        .param("installmentCount", "abc"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).containsPattern("class=\"installments-fields is-open\"");
     }
 
     // ---------- existing installments ----------
@@ -247,7 +279,7 @@ class TransactionInstallmentsControllerTest {
     }
 
     @Test
-    void ledger_showsTheInstallmentPosition_andBothDeleteScopes() throws Exception {
+    void ledger_showsTheInstallmentPosition_andOnlyAnEditLinkForIt() throws Exception {
         Transaction plain = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("4.00"), "EUR",
                 LocalDate.of(2026, 6, 15), "Café", new Category(1L, "Ocio", "ocio"));
         ReflectionTestUtils.setField(plain, "id", 8L);
@@ -259,22 +291,91 @@ class TransactionInstallmentsControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(html).contains(">3/12<").contains("Cuota 3 de 12")
-                .containsPattern("<button[^>]*name=\"scope\"[^>]*value=\"ONLY_THIS\"[^>]*>Eliminar esta cuota<")
-                .containsPattern("<button[^>]*name=\"scope\"[^>]*value=\"THIS_AND_FOLLOWING\"[^>]*>"
-                        + "Eliminar esta y las siguientes<");
+                .contains("/transactions/9/edit")
+                .doesNotContain("/transactions/9/delete")
+                .doesNotContain("name=\"scope\"");
+        // A plain row keeps its own delete button.
+        assertThat(html).contains("action=\"/transactions/8/delete\"")
+                .containsPattern("<button[^>]*type=\"submit\"[^>]*>Eliminar<");
         // The concept is the user's text, never "TV 3/12".
         assertThat(html).doesNotContain("TV 3/12");
-        assertThat(html.split("name=\"scope\"", -1)).as("only the installment offers scopes").hasSize(3);
+    }
+
+    /** The delete form of the edit page, which must stand on its own (no nested forms). */
+    private static String deleteForm(String html, long id) {
+        Matcher matcher = Pattern.compile("<form[^>]*action=\"/transactions/" + id + "/delete\"[^>]*>(.*?)</form>",
+                Pattern.DOTALL).matcher(html);
+        assertThat(matcher.find()).as("delete form").isTrue();
+        return matcher.group();
+    }
+
+    /** The edit form of the edit page, up to its own closing tag. */
+    private static String editForm(String html, long id) {
+        Matcher matcher = Pattern.compile("<form[^>]*action=\"/transactions/" + id + "\"[^>]*>(.*?)</form>",
+                Pattern.DOTALL).matcher(html);
+        assertThat(matcher.find()).as("edit form").isTrue();
+        return matcher.group();
     }
 
     @Test
-    void ledger_theLastInstallmentHasNoFollowingOnesToDelete() throws Exception {
-        when(transactionService.transactionsInPeriod(eq(1L), any(), any())).thenReturn(List.of(installment(9, 12, 12)));
+    void editForm_ofAnInstallment_offersBothDeleteScopes_inItsOwnForm_returningToTheLedgerMonth() throws Exception {
+        when(transactionService.find(1L, 9L)).thenReturn(installment(9, 3, 12));
 
-        String html = mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))))
+        String html = mockMvc.perform(get("/transactions/9/edit").param("period", "2026-06")
+                        .with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(html).contains(">12/12<").contains("value=\"ONLY_THIS\"").doesNotContain("THIS_AND_FOLLOWING");
+        String delete = deleteForm(html, 9);
+        assertThat(delete).contains("method=\"post\"")
+                .contains("data-confirm=\"¿Eliminar las cuotas elegidas?")
+                .containsPattern("<input[^>]*name=\"period\"[^>]*value=\"2026-06\"")
+                .containsPattern("<button[^>]*name=\"scope\"[^>]*value=\"ONLY_THIS\"[^>]*>Eliminar esta cuota<")
+                .containsPattern("<button[^>]*name=\"scope\"[^>]*value=\"THIS_AND_FOLLOWING\"[^>]*>"
+                        + "Eliminar esta y las siguientes<");
+        assertThat(editForm(html, 9)).doesNotContain("/delete").doesNotContain("name=\"scope\"");
+        assertThat(html.indexOf(delete)).as("below the edit form").isGreaterThan(html.indexOf(editForm(html, 9)));
+    }
+
+    @Test
+    void editForm_ofAnInstallment_carriesACustomLedgerRangeToTheDeleteForm() throws Exception {
+        when(transactionService.find(1L, 9L)).thenReturn(installment(9, 3, 12));
+
+        String html = mockMvc.perform(get("/transactions/9/edit").param("from", "2026-05-01").param("to", "2026-06-30")
+                        .with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(deleteForm(html, 9))
+                .containsPattern("<input[^>]*name=\"from\"[^>]*value=\"2026-05-01\"")
+                .containsPattern("<input[^>]*name=\"to\"[^>]*value=\"2026-06-30\"")
+                .doesNotContain("name=\"period\"");
+    }
+
+    @Test
+    void editForm_ofTheLastInstallment_hasNoFollowingOnesToDelete() throws Exception {
+        when(transactionService.find(1L, 9L)).thenReturn(installment(9, 12, 12));
+
+        String html = mockMvc.perform(get("/transactions/9/edit").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(deleteForm(html, 9)).contains("value=\"ONLY_THIS\"");
+        assertThat(html).doesNotContain("THIS_AND_FOLLOWING");
+    }
+
+    @Test
+    void editForm_ofAPlainTransaction_offersNoInstallmentDelete() throws Exception {
+        Transaction plain = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("4.00"), "EUR",
+                LocalDate.of(2026, 6, 15), "Café", new Category(1L, "Ocio", "ocio"));
+        ReflectionTestUtils.setField(plain, "id", 8L);
+        when(transactionService.find(1L, 8L)).thenReturn(plain);
+
+        String html = mockMvc.perform(get("/transactions/8/edit").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).doesNotContain("/transactions/8/delete").doesNotContain("name=\"scope\"");
     }
 
     @Test
