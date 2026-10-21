@@ -34,7 +34,7 @@ public record TransactionCommand(BigDecimal amount, String currency, LocalDate d
         return value != null && "null".equalsIgnoreCase(value.trim());
     }
 
-    /** A command that names its category only by name (e.g. the demo seeder). */
+    /** A command that names its category only by name. */
     public TransactionCommand(BigDecimal amount, String currency, LocalDate date, String concept,
                               String categoryName) {
         this(amount, currency, date, concept, null, categoryName);

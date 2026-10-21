@@ -13,7 +13,7 @@ import java.time.Clock;
 /**
  * Nightly H2 backups for the interim personal instance. Off unless
  * {@code app.backup.enabled=true}, which only deploy/prod/compose.yml sets
- * (never the demo or the tests).
+ * (never the tests).
  */
 @Configuration
 @ConditionalOnProperty(name = "app.backup.enabled", havingValue = "true")

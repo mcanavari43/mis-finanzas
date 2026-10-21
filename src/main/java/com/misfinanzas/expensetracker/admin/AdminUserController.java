@@ -2,7 +2,6 @@ package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,13 +15,12 @@ import java.util.Optional;
 /**
  * The admin's account list: enable and disable accounts, issue password-reset links for normal users
  * and revoke pending ones. Only {@code ROLE_ADMIN} reaches {@code /admin/**} (everyone else gets 404,
- * see the security configuration); the routes do not exist in the demo profile.
+ * see the security configuration).
  *
  * <p>A reset link is rendered in the response of the POST that creates it and nowhere else: it is
  * never put in a redirect, a flash attribute or a URL. Ids travel in the request body, not the path.
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/admin")
 public class AdminUserController {
 

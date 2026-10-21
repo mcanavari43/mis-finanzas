@@ -14,8 +14,7 @@ import java.util.Locale;
  * {@link CategoryService#translateDefaults}). The account comes from the security context, never from the
  * request; an anonymous visitor and an unsupported language change nothing.
  *
- * <p>A failure is logged and never stops the switch. Not used in the demo profile, whose one demo account is
- * shared by every visitor: one visitor's switch would rename the categories under everyone else.
+ * <p>A failure is logged and never stops the switch.
  */
 public class DefaultCategoriesOnLanguageSwitch {
 

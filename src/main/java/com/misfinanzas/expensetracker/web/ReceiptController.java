@@ -61,10 +61,6 @@ public class ReceiptController {
     @PostMapping("/upload")
     public String upload(@CurrentUserId long userId, @RequestParam("photo") MultipartFile photo, Model model,
                          HttpServletResponse response) {
-        if (receiptExtractor.isDisabled()) {
-            // Scanning is off (e.g. the public demo): go straight to manual entry.
-            return "redirect:/transactions/new?type=EXPENSE";
-        }
         if (!rateLimiter.tryAcquire("upload:" + userId, MAX_UPLOADS_PER_HOUR, UPLOAD_WINDOW)) {
             log.warn("Receipt upload rate limit reached: userId={}", userId);
             response.setStatus(429);

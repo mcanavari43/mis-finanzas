@@ -93,18 +93,6 @@ class TabBarTest {
     }
 
     @Test
-    void withoutReceiptScanningTheMenuOffersOnlyExpenseAndIncome() throws Exception {
-        when(receiptExtractor.isDisabled()).thenReturn(true);
-
-        String bar = tabBar("es");
-
-        assertThat(bar).doesNotContain("href=\"/upload\"", "Escanear ticket")
-                .contains("aria-label=\"Añadir: un gasto o un ingreso\"")
-                .contains("href=\"/transactions/new?type=EXPENSE\"", "href=\"/transactions/new?type=INCOME\"");
-        assertThat(items(bar)).containsExactly("/dashboard", "/transactions", "+", "/insights", "/customize");
-    }
-
-    @Test
     void theLabelsAreItalianForAnItalianBrowser() throws Exception {
         String bar = tabBar("it");
 

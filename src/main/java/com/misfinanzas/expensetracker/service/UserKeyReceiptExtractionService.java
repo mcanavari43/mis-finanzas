@@ -72,8 +72,4 @@ public class UserKeyReceiptExtractionService implements ReceiptExtractionService
         return repository.findByUserId(userId).isPresent();
     }
 
-    @Override
-    public boolean isDisabled() {
-        return false;
-    }
 }

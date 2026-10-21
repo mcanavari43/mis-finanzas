@@ -26,8 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The strategy runs the migrations and then creates the first account: the
- * admin from the environment (normal profiles) or the demo user (demo
- * profile), only into an empty table. Each test gets its own in-memory H2.
+ * admin from the environment, only into an empty table. Each test gets its own in-memory H2.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class OwnerBootstrapMigrationStrategyTest {
@@ -66,8 +65,8 @@ class OwnerBootstrapMigrationStrategyTest {
         return db.jdbc().queryForObject("SELECT COUNT(*) FROM " + table + " WHERE user_id = ?", Integer.class, userId);
     }
 
-    private OwnerBootstrapMigrationStrategy strategy(String email, String password, boolean demo) {
-        return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, demo, encoder,
+    private OwnerBootstrapMigrationStrategy strategy(String email, String password) {
+        return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, false, encoder,
                 PinnedClockConfig.clockAt(PinnedClockConfig.TODAY)));
     }
 
@@ -79,7 +78,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void anEmptyDatabaseWithTheEnvironmentGetsAnAdmin() {
         Db db = freshDatabase();
 
-        strategy("  Owner@Example.com ", PASSWORD, false).migrate(db.flyway());
+        strategy("  Owner@Example.com ", PASSWORD).migrate(db.flyway());
 
         List<Map<String, Object>> users = users(db);
         assertThat(users).hasSize(1);
@@ -98,7 +97,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void theFirstAdminGetsTheSpanishDefaultCategories() {
         Db db = freshDatabase();
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(categoryNames(db, "owner@example.com"))
                 .isEqualTo(DefaultCategories.namesFor(Locale.forLanguageTag("es")));
@@ -111,10 +110,10 @@ class OwnerBootstrapMigrationStrategyTest {
     @Test
     void aRestartDoesNotSeedTheAdminAgain() {
         Db db = freshDatabase();
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
         db.jdbc().update("DELETE FROM categories WHERE normalized_key = 'ocio'");
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(categoryNames(db, "owner@example.com")).hasSize(11).doesNotContain("Ocio");
     }
@@ -123,26 +122,17 @@ class OwnerBootstrapMigrationStrategyTest {
     void anAdminAdoptingLegacyDataKeepsOnlyThoseCategories() {
         Db db = databaseAtV4WithData();
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(categoryNames(db, "owner@example.com")).containsExactly("Food", "Fun");
     }
 
     @Test
-    void theDemoUserGetsNoDefaultCategories() {
-        Db db = freshDatabase();
-
-        strategy("", "", true).migrate(db.flyway());
-
-        assertThat(count(db, "categories")).isZero();
-    }
-
-    @Test
     void existingUsersMakeTheEnvironmentIrrelevant() {
         Db db = freshDatabase();
-        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("first@example.com", PASSWORD).migrate(db.flyway());
 
-        strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
+        strategy("second@example.com", "another-long-password").migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1).first().satisfies(user -> assertThat(user).containsEntry("email", "first@example.com"));
     }
@@ -151,7 +141,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void withoutTheEnvironmentNoUserIsCreatedAndStartupContinues() {
         Db db = freshDatabase();
 
-        strategy("", "", false).migrate(db.flyway());
+        strategy("", "").migrate(db.flyway());
 
         assertThat(users(db)).isEmpty();
         assertThat(db.jdbc().queryForObject("SELECT COUNT(*) FROM flyway_schema_history", Integer.class)).isPositive();
@@ -162,8 +152,8 @@ class OwnerBootstrapMigrationStrategyTest {
         Db onlyEmail = freshDatabase();
         Db onlyPassword = freshDatabase();
 
-        strategy("owner@example.com", "", false).migrate(onlyEmail.flyway());
-        strategy("", PASSWORD, false).migrate(onlyPassword.flyway());
+        strategy("owner@example.com", "").migrate(onlyEmail.flyway());
+        strategy("", PASSWORD).migrate(onlyPassword.flyway());
 
         assertThat(users(onlyEmail)).isEmpty();
         assertThat(users(onlyPassword)).isEmpty();
@@ -173,7 +163,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void aPasswordBreakingThePolicyFailsStartupWithoutEchoingIt() {
         Db db = freshDatabase();
 
-        assertThatThrownBy(() -> strategy("owner@example.com", "short", false).migrate(db.flyway()))
+        assertThatThrownBy(() -> strategy("owner@example.com", "short").migrate(db.flyway()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_ADMIN_PASSWORD")
                 .hasMessageNotContaining("short");
@@ -184,7 +174,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void anInvalidEmailFailsStartup() {
         Db db = freshDatabase();
 
-        assertThatThrownBy(() -> strategy("not-an-email", PASSWORD, false).migrate(db.flyway()))
+        assertThatThrownBy(() -> strategy("not-an-email", PASSWORD).migrate(db.flyway()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_ADMIN_EMAIL");
         assertThat(users(db)).isEmpty();
@@ -205,50 +195,11 @@ class OwnerBootstrapMigrationStrategyTest {
     }
 
     @Test
-    void theDemoProfileCreatesTheDemoUserAndIgnoresTheAdminEnvironment() {
-        Db db = freshDatabase();
-
-        strategy("owner@example.com", PASSWORD, true).migrate(db.flyway());
-
-        List<Map<String, Object>> users = users(db);
-        assertThat(users).hasSize(1);
-        assertThat(users.get(0)).containsEntry("email", UserBootstrap.DEMO_EMAIL).containsEntry("role", "USER")
-                .containsEntry("enabled", true);
-        assertThat(encoder.matches(PASSWORD, (String) users.get(0).get("password_hash"))).isFalse();
-    }
-
-    @Test
-    void theDemoUserIsCreatedOnceAcrossRestartsAndAlsoNextToOtherUsers() {
-        Db db = freshDatabase();
-        strategy("", "", true).migrate(db.flyway());
-        strategy("", "", true).migrate(db.flyway());
-        assertThat(users(db)).hasSize(1);
-
-        Db other = freshDatabase();
-        strategy("owner@example.com", PASSWORD, false).migrate(other.flyway());
-        strategy("", "", true).migrate(other.flyway());
-        assertThat(users(other)).extracting(user -> user.get("email"))
-                .containsExactly("owner@example.com", UserBootstrap.DEMO_EMAIL);
-    }
-
-    @Test
-    void aDatabaseHoldingOnlyTheDemoUserStillGetsItsAdmin() {
-        Db db = freshDatabase();
-        strategy("", "", true).migrate(db.flyway()); // leaves just the demo row, e.g. a profile switch
-
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
-
-        assertThat(users(db)).extracting(user -> user.get("email"))
-                .containsExactly(UserBootstrap.DEMO_EMAIL, "owner@example.com");
-        assertThat(users(db).get(1)).containsEntry("role", "ADMIN");
-    }
-
-    @Test
     void settingTheAdminVariablesWhenAccountsExistWarnsWithoutLeakingValues(CapturedOutput output) {
         Db db = freshDatabase();
-        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("first@example.com", PASSWORD).migrate(db.flyway());
 
-        strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
+        strategy("second@example.com", "another-long-password").migrate(db.flyway());
 
         assertThat(output.getAll()).contains("APP_ADMIN_EMAIL").contains("ignored")
                 .doesNotContain("second@example.com").doesNotContain("another-long-password");
@@ -257,9 +208,9 @@ class OwnerBootstrapMigrationStrategyTest {
     @Test
     void noWarningAboutIgnoredVariablesWhenTheyAreNotSet(CapturedOutput output) {
         Db db = freshDatabase();
-        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("first@example.com", PASSWORD).migrate(db.flyway());
 
-        strategy("", "", false).migrate(db.flyway());
+        strategy("", "").migrate(db.flyway());
 
         assertThat(output.getAll()).doesNotContain("ignored");
     }
@@ -270,7 +221,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void aFreshDatabaseGetsItsAdminAndReachesTheLatestSchema() {
         Db db = freshDatabase();
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1);
         assertThat(db.flyway().info().pending()).isEmpty();
@@ -281,7 +232,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void aV4DatabaseWithDataAndNoUsersGetsTheOwnerBeforeTheBackfill() {
         Db db = databaseAtV4WithData();
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         long ownerId = db.jdbc().queryForObject("SELECT id FROM users WHERE role = 'ADMIN'", Long.class);
         assertThat(countOwnedBy(db, "categories", ownerId)).isEqualTo(2);
@@ -297,7 +248,7 @@ class OwnerBootstrapMigrationStrategyTest {
         db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
                 + " VALUES ('old@example.com', 'x', 'ADMIN', TRUE, NOW())");
 
-        strategy("ignored@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("ignored@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1);
         long ownerId = db.jdbc().queryForObject("SELECT id FROM users", Long.class);
@@ -308,7 +259,7 @@ class OwnerBootstrapMigrationStrategyTest {
     void aV4DatabaseWithDataAndNoOwnerFailsBeforeTouchingTheSchemaAndPointsAtTheRunbook() {
         Db db = databaseAtV4WithData();
 
-        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
+        assertThatThrownBy(() -> strategy("", "").migrate(db.flyway()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("deploy/README.md")
                 .hasMessageContaining("13.2")
@@ -319,23 +270,12 @@ class OwnerBootstrapMigrationStrategyTest {
     }
 
     @Test
-    void aV4DatabaseWithDataHoldingOnlyTheDemoRowRefusesToGiveItsDataToTheDemoUser() {
-        Db db = databaseAtV4WithData();
-        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
-                + " VALUES (?, 'x', 'USER', TRUE, NOW())", UserBootstrap.DEMO_EMAIL);
-
-        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("13.2");
-        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
-    }
-
-    @Test
     void aMigratedDatabaseWithoutUsersStillBootstrapsTheAdminAfterMigrating() {
         Db db = freshDatabase();
-        strategy("", "", false).migrate(db.flyway()); // reaches the latest schema with no users
+        strategy("", "").migrate(db.flyway()); // reaches the latest schema with no users
         assertThat(users(db)).isEmpty();
 
-        strategy("owner@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1).first().satisfies(user -> assertThat(user).containsEntry("role", "ADMIN"));
     }
@@ -343,43 +283,14 @@ class OwnerBootstrapMigrationStrategyTest {
     @Test
     void aMigratedDatabaseWithUsersIsNotStagedAndGetsNoNewUser() {
         Db db = freshDatabase();
-        strategy("first@example.com", PASSWORD, false).migrate(db.flyway());
+        strategy("first@example.com", PASSWORD).migrate(db.flyway());
         db.jdbc().update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES ('Food', 'food', 1)");
         int categories = count(db, "categories"); // the admin's defaults plus Food
 
-        strategy("second@example.com", "another-long-password", false).migrate(db.flyway());
+        strategy("second@example.com", "another-long-password").migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1);
         assertThat(count(db, "categories")).isEqualTo(categories);
-    }
-
-    @Test
-    void theDemoProfileDiscardsTheDisposableRowsOfAV4DatabaseInsteadOfFailing() {
-        Db db = databaseAtV4WithData();
-
-        strategy("", "", true).migrate(db.flyway());
-
-        assertThat(users(db)).extracting(user -> user.get("email")).containsExactly(UserBootstrap.DEMO_EMAIL);
-        assertThat(count(db, "transactions")).isZero();
-        assertThat(count(db, "categories")).isZero();
-        assertThat(count(db, "category_budgets")).isZero();
-        assertThat(db.flyway().info().pending()).isEmpty();
-    }
-
-    @Test
-    void theDemoProfileNeverWipesADatabaseThatHoldsARealAccount() {
-        Db db = databaseAtV4WithData();
-        db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
-                + " VALUES ('real@example.com', 'x', 'ADMIN', TRUE, NOW())");
-
-        assertThatThrownBy(() -> strategy("", "", true).migrate(db.flyway()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("demo")
-                .hasMessageContaining("real account");
-        assertThat(count(db, "transactions")).isEqualTo(2);
-        assertThat(count(db, "categories")).isEqualTo(2);
-        assertThat(count(db, "category_budgets")).isEqualTo(1);
-        assertThat(db.flyway().info().current().getVersion().getVersion()).isEqualTo("4");
     }
 
     @Test
@@ -388,7 +299,7 @@ class OwnerBootstrapMigrationStrategyTest {
         db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
                 + " VALUES ('off@example.com', 'x', 'ADMIN', FALSE, NOW())");
 
-        assertThatThrownBy(() -> strategy("", "", false).migrate(db.flyway()))
+        assertThatThrownBy(() -> strategy("", "").migrate(db.flyway()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("enabled admin")
                 .hasMessageContaining("13.2");
@@ -403,7 +314,7 @@ class OwnerBootstrapMigrationStrategyTest {
         db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
                 + " VALUES ('on@example.com', 'secret-hash', 'ADMIN', TRUE, NOW())");
 
-        strategy("", "", false).migrate(db.flyway());
+        strategy("", "").migrate(db.flyway());
 
         assertThat(output.getAll()).contains("on@example.com").doesNotContain("secret-hash")
                 .doesNotContain("off@example.com");
@@ -417,7 +328,7 @@ class OwnerBootstrapMigrationStrategyTest {
         db.jdbc().update("INSERT INTO users (email, password_hash, role, enabled, created_at)"
                 + " VALUES ('on@example.com', 'x', 'ADMIN', TRUE, NOW())");
 
-        strategy("", "", false).migrate(db.flyway());
+        strategy("", "").migrate(db.flyway());
 
         long enabledId = db.jdbc().queryForObject("SELECT id FROM users WHERE email = 'on@example.com'", Long.class);
         assertThat(countOwnedBy(db, "transactions", enabledId)).isEqualTo(2);
@@ -426,7 +337,7 @@ class OwnerBootstrapMigrationStrategyTest {
     }
 
     private OwnerBootstrapMigrationStrategy strictStrategy(String email, String password) {
-        return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, false, true, encoder,
+        return new OwnerBootstrapMigrationStrategy(new UserBootstrap(email, password, true, encoder,
                 PinnedClockConfig.clockAt(PinnedClockConfig.TODAY)));
     }
 

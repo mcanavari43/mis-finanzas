@@ -15,7 +15,7 @@ import java.util.function.BiConsumer;
  * category is never changed, and the check is one count query.
  *
  * <p>This backfills accounts created before registration seeded the defaults. A failure is logged and never
- * stops the sign-in. Not used in the demo profile, whose seeder brings its own categories.
+ * stops the sign-in.
  */
 public class DefaultCategoriesOnSignIn implements BiConsumer<HttpServletRequest, AppUserPrincipal> {
 

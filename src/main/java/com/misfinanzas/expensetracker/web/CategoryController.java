@@ -6,7 +6,6 @@ import com.misfinanzas.expensetracker.service.CategoryRejectedException;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,11 +19,9 @@ import java.util.function.Supplier;
 /**
  * Changes to the signed-in user's categories: create, rename, recolour, merge or delete one. The forms live on the Customize page ({@link CustomizeController}); each POST
  * (CSRF tokens rendered by th:action) is answered with a redirect back there and a flashed notice or
- * explanation. An id that is not the user's is a 404. The old list page redirects to Customize. Absent in the
- * demo profile (the routes answer 404).
+ * explanation. An id that is not the user's is a 404. The old list page redirects to Customize.
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/categories")
 public class CategoryController {
 

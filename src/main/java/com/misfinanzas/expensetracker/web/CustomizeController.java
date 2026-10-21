@@ -32,8 +32,7 @@ import java.util.Set;
  * one month ({@code ?month=2026-11}, the current month by default). A budget is saved "from that month on":
  * it does not touch earlier months. All budgets are saved with one submit (an empty limit means no budget from
  * that month on); the category changes post to
- * {@link CategoryController}, which answers back here. In the demo profile the category management is
- * absent, so the page only edits budgets there.
+ * {@link CategoryController}, which answers back here.
  */
 @Controller
 @RequestMapping("/customize")

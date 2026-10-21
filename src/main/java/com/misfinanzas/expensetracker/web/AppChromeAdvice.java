@@ -1,11 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
-import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -15,11 +11,8 @@ import org.springframework.web.servlet.HandlerMapping;
 import java.util.Set;
 
 /**
- * Model attributes every page's chrome needs: whether this is the public
- * demo (banner), the optional repository link ({@code app.repo-url}, empty
- * means no link) and whether receipt scanning is available (otherwise the
- * scan action becomes manual entry), plus the insights tone and the current
- * page URL for the tone selector.
+ * Model attributes every page's chrome needs: the insights tone and the current page URL for the tone selector,
+ * plus the CSRF token loaded before the view renders.
  */
 @ControllerAdvice
 public class AppChromeAdvice {
@@ -31,24 +24,16 @@ public class AppChromeAdvice {
     private static final Set<Class<?>> FORM_FREE_PAGES = Set.of(LandingController.class, PrivacyController.class,
             ContactSentController.class);
 
-    private final Environment environment;
-    private final ObjectProvider<ReceiptExtractionService> receiptExtractor;
     private final ObjectProvider<TonePreferenceResolver> toneResolver;
-    private final String repoUrl;
 
-    public AppChromeAdvice(Environment environment, ObjectProvider<ReceiptExtractionService> receiptExtractor,
-                           ObjectProvider<TonePreferenceResolver> toneResolver, @Value("${app.repo-url:}") String repoUrl) {
-        this.environment = environment;
-        this.receiptExtractor = receiptExtractor;
+    public AppChromeAdvice(ObjectProvider<TonePreferenceResolver> toneResolver) {
         this.toneResolver = toneResolver;
-        this.repoUrl = repoUrl == null ? "" : repoUrl.trim();
     }
 
     /**
      * Loads the CSRF token before the view renders. Spring Security defers it until the first form asks for it,
      * and a new token is stored in the session. When that form comes after the first buffer of HTML was already
-     * sent, the session can no longer be created and the page is cut off mid-body. The demo signs visitors in
-     * without a session, so its pages always need a new one.
+     * sent, the session can no longer be created and the page is cut off mid-body.
      */
     @ModelAttribute
     public void loadCsrfToken(HttpServletRequest request) {
@@ -59,17 +44,6 @@ public class AppChromeAdvice {
         if (request.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken token) {
             token.getToken();
         }
-    }
-
-    @ModelAttribute("demoMode")
-    public boolean demoMode() {
-        return environment.acceptsProfiles(Profiles.of("demo"));
-    }
-
-    @ModelAttribute("repoUrl")
-    public String repoUrl() {
-        // Only absolute https links are rendered.
-        return repoUrl.startsWith("https://") ? repoUrl : "";
     }
 
     @ModelAttribute("tone")
@@ -89,9 +63,4 @@ public class AppChromeAdvice {
         return query == null ? uri : uri + "?" + query;
     }
 
-    @ModelAttribute("scanEnabled")
-    public boolean scanEnabled() {
-        ReceiptExtractionService extractor = receiptExtractor.getIfAvailable();
-        return extractor == null || !extractor.isDisabled();
-    }
 }

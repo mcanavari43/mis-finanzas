@@ -11,9 +11,7 @@ import java.security.Principal;
  * The bare domain. Anonymous visitors get the public landing page (a short
  * guided tour of the app); a signed-in user goes straight to the dashboard.
  *
- * <p>Only the production chain lets anonymous visitors reach {@code /}
- * (SecurityConfig). The demo signs every visitor in, so there {@code /} always
- * redirects to the dashboard, as before.
+ * <p>Anonymous visitors reach {@code /} (SecurityConfig).
  */
 @Controller
 public class LandingController {

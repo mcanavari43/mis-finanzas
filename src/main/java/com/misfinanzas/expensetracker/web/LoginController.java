@@ -3,7 +3,6 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.security.LoginEmailMemory;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,10 +10,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 /**
  * The login page. Spring Security handles the POST; this only renders the form
  * (and its generic error, sign-in-paused or signed-out notice), prefilling the email
- * typed in the last failed attempt once. It does not exist in the demo.
+ * typed in the last failed attempt once.
  */
 @Controller
-@Profile("!demo")
 public class LoginController {
 
     @GetMapping("/login")

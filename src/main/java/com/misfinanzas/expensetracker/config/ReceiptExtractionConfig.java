@@ -2,7 +2,6 @@ package com.misfinanzas.expensetracker.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.misfinanzas.expensetracker.extraction.GeminiReceiptExtractor;
-import com.misfinanzas.expensetracker.extraction.ManualOnlyReceiptExtractionService;
 import com.misfinanzas.expensetracker.extraction.OpenAiCompatibleReceiptExtractor;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractorFactory;
@@ -17,7 +16,6 @@ import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -26,20 +24,13 @@ import java.time.Duration;
 /**
  * Wires receipt extraction. API keys are per user (stored encrypted, see
  * {@link UserKeyReceiptExtractionService}); only what is shared stays in
- * properties: base URLs, model chains, retries and timeouts. The {@code demo}
- * profile has no keys and no cipher, so it is manual entry only.
+ * properties: base URLs, model chains, retries and timeouts.
+
  */
 @Configuration
 public class ReceiptExtractionConfig {
 
     @Bean
-    @Profile("demo")
-    public ReceiptExtractionService demoReceiptExtractionService() {
-        return new ManualOnlyReceiptExtractionService("demo profile");
-    }
-
-    @Bean
-    @Profile("!demo")
     public ReceiptExtractorFactory receiptExtractorFactory(
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,
@@ -79,7 +70,6 @@ public class ReceiptExtractionConfig {
     }
 
     @Bean
-    @Profile("!demo")
     public ReceiptExtractionService userKeyReceiptExtractionService(UserAiSettingsRepository repository,
                                                                     SecretCipher cipher,
                                                                     ReceiptExtractorFactory factory,

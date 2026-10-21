@@ -349,7 +349,7 @@ class ReceiptControllerTest {
                 .andExpect(view().name("upload"))
                 .andExpect(content().string(
                         org.hamcrest.Matchers.containsString("El archivo debe ser una imagen JPEG, PNG, GIF o WebP.")));
-        // No extraction attempt (only the cheap isDisabled() availability check).
+        // No extraction attempt.
         verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }
 
@@ -390,7 +390,7 @@ class ReceiptControllerTest {
 
         org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
         org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);
-        // No extraction attempt (only the cheap isDisabled() availability check).
+        // No extraction attempt.
         verify(receiptExtractor, never()).extract(anyLong(), any(), any());
     }
 
@@ -493,15 +493,4 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString("Para leer recibos automáticamente"))));
     }
 
-    @Test
-    void postUpload_whenScanningIsDisabled_goesStraightToManualEntryWithoutSpendingTheQuota() throws Exception {
-        when(receiptExtractor.isDisabled()).thenReturn(true);
-        MockMultipartFile photo = new MockMultipartFile("photo", "r.jpg", "image/jpeg", JPEG);
-
-        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
-                .andExpect(redirectedUrl("/transactions/new?type=EXPENSE"));
-
-        verify(rateLimiter, never()).tryAcquire(any(), anyInt(), any());
-        verify(receiptExtractor, never()).extract(anyLong(), any(), any());
-    }
 }

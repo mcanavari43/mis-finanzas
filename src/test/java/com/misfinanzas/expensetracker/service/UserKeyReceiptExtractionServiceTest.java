@@ -116,6 +116,5 @@ class UserKeyReceiptExtractionServiceTest {
 
         assertThat(service.hasKey(5L)).isFalse();
         assertThat(service.hasKey(6L)).isTrue();
-        assertThat(service.isDisabled()).isFalse();
     }
 }

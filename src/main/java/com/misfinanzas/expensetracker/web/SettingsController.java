@@ -14,7 +14,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
-import org.springframework.context.annotation.Profile;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -31,10 +30,9 @@ import java.util.Optional;
  * The signed-in user's settings. Today that is the receipt-reading provider and
  * API key. The key field is write-only: a blank value keeps the stored key, the
  * stored key is shown only as a masked hint, and nothing here logs or echoes the
- * submitted value. Absent in the demo profile (the routes answer 404).
+ * submitted value.
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/settings")
 public class SettingsController {
 

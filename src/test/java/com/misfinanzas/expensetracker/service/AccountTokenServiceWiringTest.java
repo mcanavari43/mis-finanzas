@@ -16,7 +16,7 @@ import java.time.temporal.ChronoUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
-/** The service is a bean outside the demo profile, with the 7-day invitation TTL unless configured. */
+/** The service is a bean, with the 7-day invitation TTL unless configured. */
 @SpringBootTest
 @Transactional
 class AccountTokenServiceWiringTest {

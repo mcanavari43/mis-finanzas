@@ -159,7 +159,7 @@ class InsightsPageIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(angryKey).matches("insight\\.aboveAverage\\.angry\\.[1-8]");
         org.assertj.core.api.Assertions.assertThat(angry).isNotEqualTo(normal(aboveAverage)).contains("80%");
 
-        // The signed-in user's tone comes from users.tone (the cookie only serves the demo and anonymous cases).
+        // The signed-in user's tone comes from users.tone (the cookie only serves anonymous visitors).
         userRepository.updateTone(userId, "angry");
         mockMvc.perform(get("/insights").with(user(TestUsers.principal(userId))).param("period", "2026-06").param("currency", "EUR"))
                 .andExpect(status().isOk())

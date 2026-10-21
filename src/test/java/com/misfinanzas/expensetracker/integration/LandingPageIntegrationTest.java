@@ -80,7 +80,6 @@ class LandingPageIntegrationTest {
                 .doesNotContain(" style=\"")
                 .doesNotContainPattern("\\son[a-z]+=\"")
                 .doesNotContain("data:")
-                .doesNotContain("demo-banner")
                 .doesNotContain("class=\"tabbar\"");
     }
 

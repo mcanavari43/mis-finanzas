@@ -1,7 +1,6 @@
 package com.misfinanzas.expensetracker.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.misfinanzas.expensetracker.extraction.ManualOnlyReceiptExtractionService;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractorFactory;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
@@ -34,12 +33,11 @@ class ReceiptExtractionConfigTest {
             .withBean(TransactionService.class, () -> mock(TransactionService.class));
 
     @Test
-    void outsideDemo_usesTheUserKeyServiceAndAFactory() {
+    void usesTheUserKeyServiceAndAFactory() {
         contextRunner.run(context -> {
             assertThat(context).hasSingleBean(ReceiptExtractionService.class).hasSingleBean(ReceiptExtractorFactory.class);
             assertThat(context.getBean(ReceiptExtractionService.class))
                     .isInstanceOf(UserKeyReceiptExtractionService.class);
-            assertThat(context.getBean(ReceiptExtractionService.class).isDisabled()).isFalse();
         });
     }
 
@@ -55,21 +53,6 @@ class ReceiptExtractionConfigTest {
     void anInsecureBaseUrlStopsTheStartup() {
         contextRunner.withPropertyValues("openrouter.base-url=http://evil.example.com/v1")
                 .run(context -> assertThat(context).hasFailed());
-    }
-
-    @Test
-    void inTheDemo_scanningIsManualOnlyWithNoCipherNeeded() {
-        new ApplicationContextRunner()
-                .withInitializer(ctx -> ctx.getEnvironment().setActiveProfiles("demo"))
-                .withUserConfiguration(ReceiptExtractionConfig.class)
-                .withBean(RestClient.Builder.class, RestClient::builder)
-                .withBean(ObjectMapper.class, ObjectMapper::new)
-                .run(context -> {
-                    assertThat(context).hasSingleBean(ReceiptExtractionService.class);
-                    assertThat(context.getBean(ReceiptExtractionService.class))
-                            .isInstanceOf(ManualOnlyReceiptExtractionService.class);
-                    assertThat(context).doesNotHaveBean(ReceiptExtractorFactory.class);
-                });
     }
 
     @Test
