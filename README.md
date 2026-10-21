@@ -14,10 +14,11 @@ cp .env.example .env     # then fill in the values (see the comments inside)
 | Goal | Command |
 |---|---|
 | Normal run (H2 file in `./data/expenses`) | `./mvnw spring-boot:run` |
-| Demo with fictitious data (H2 file in `./data/demo`, no login, scan off) | `./mvnw spring-boot:run -Dspring-boot.run.profiles=demo` |
 | Production profile (PostgreSQL) | only through `deploy/prod/compose.yml`, see [deploy/README.md](deploy/README.md) |
 
-Outside the `demo` profile the app aborts at startup unless `APP_MASTER_KEY`, `APP_PUBLIC_BASE_URL` and (on an empty database) `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` are set. A `.env` file in the working directory is read automatically (real environment variables win). Plain http on a LAN address needs `SESSION_COOKIE_SECURE=false`.
+The app aborts at startup unless `APP_MASTER_KEY`, `APP_PUBLIC_BASE_URL` and (on an empty database) `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` are set. A `.env` file in the working directory is read automatically (real environment variables win). Plain http on a LAN address needs `SESSION_COOKIE_SECURE=false`.
+
+The public demo was removed in #110. It is preserved in the git tag `archive/demo-final` (`git checkout archive/demo-final`, then follow the `deploy/README.md` of that tag to bring it back).
 
 ## Architecture
 
@@ -35,7 +36,6 @@ Base package `com.misfinanzas.expensetracker`:
 | `security` | Login, throttling, password policy, secret encryption |
 | `extraction` | Receipt scanning: Gemini and OpenAI-compatible (OpenRouter) extractors, model fallback and retries |
 | `config` | Spring configuration, startup guards, owner bootstrap |
-| `demo` | Demo profile seeder and nightly reset |
 | `backup`, `migration` | H2 backup job; importer used by the H2 to PostgreSQL migration |
 
 Security notes:
@@ -52,7 +52,7 @@ Security notes:
 |---|---|---|
 | Unit | `./mvnw test` | Fast, in-memory H2, no Docker |
 | Integration | `./mvnw verify` | Adds the `*IT` classes (failsafe). The PostgreSQL ITs use Testcontainers and **skip themselves without Docker**; they run in CI |
-| End-to-end | `cd e2e && npm ci && npx playwright test tests/<suite>` | Playwright, in `e2e/`. Runs against a deployed instance: `E2E_BASE_URL` plus `E2E_EMAIL` / `E2E_PASSWORD` for `tests/staging`. The main Pipeline runs it against staging and the demo |
+| End-to-end | `cd e2e && npm ci && npx playwright test tests/<suite>` | Playwright, in `e2e/`. Runs against a deployed instance: `E2E_BASE_URL` plus `E2E_EMAIL` / `E2E_PASSWORD` for `tests/staging`. The main Pipeline runs it against staging |
 
 ## CI/CD
 
@@ -61,7 +61,7 @@ Details live in [deploy/README.md](deploy/README.md) (section 12 and 15).
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | Every pull request | `./mvnw verify` (including PostgreSQL ITs), plus deploy-script, nginx and compose checks. The merge gate |
-| `pipeline.yml` | Push to `main` | Unit tests, PostgreSQL ITs and script tests, then one image build; deploys staging and runs E2E. The demo deploy and its E2E run only when the repository variable `DEMO_ENABLED` is `true` |
+| `pipeline.yml` | Push to `main` | Unit tests, PostgreSQL ITs and script tests, then one image build; deploys staging and runs E2E. |
 | `deploy-prod.yml` | Manual | Deploys an image tag to prod, but first requires a green Pipeline run for that tag's commit on `main` (`allow_unverified` is the emergency bypass) |
 | `ai-review.yml` | Pull request | Advisory AI review only |
 
@@ -69,7 +69,7 @@ Details live in [deploy/README.md](deploy/README.md) (section 12 and 15).
 
 | File | What it is |
 |---|---|
-| [deploy/README.md](deploy/README.md) | VPS runbook: demo, interim instance, production cutover, staging, CI/CD, secrets |
+| [deploy/README.md](deploy/README.md) | VPS runbook: interim instance, production cutover, staging, CI/CD, secrets |
 | [docs/machete-operaciones.md](docs/machete-operaciones.md) | One-page operations cheat sheet (in Spanish) |
 | [docs/runbook-h2-to-postgres.md](docs/runbook-h2-to-postgres.md) | Moving the interim H2 data into the multi-user PostgreSQL stack |
 | [ops/gdpr/](ops/gdpr) | Scripts to export and delete one user's data (privacy requests) |

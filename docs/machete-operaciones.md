@@ -7,7 +7,6 @@ ante cualquier duda, manda la sección enlazada.
 
 | Qué | Dónde está |
 |---|---|
-| Demo (`mis-finanzas-demo`) | `deploy/demo/compose.yml`, `127.0.0.1:9200`, https://demo.finanzas.omnigestion.app |
 | Producción (`mis-finanzas-prod`, base `mis-finanzas-prod-db`) | `deploy/prod/compose.yml`, `127.0.0.1:9201`, https://finanzas.omnigestion.app |
 | Staging (`mis-finanzas-staging`, base `mis-finanzas-staging-db`, solo datos de prueba) | `deploy/staging/compose.yml`, `127.0.0.1:9204`, https://staging.finanzas.omnigestion.app |
 | Checkout del repo | `/opt/mis-finanzas` |
@@ -33,7 +32,7 @@ git log --oneline -1
 ```
 
 Los despliegues **no** hacen `git pull`: hay que hacerlo a mano cuando un merge cambie
-`deploy/demo/compose.yml`, `deploy/staging/compose.yml` o `deploy/vps/deploy.sh` ([README 12.1](../deploy/README.md#121-switch-the-vps-checkout-to-main)).
+`deploy/prod/compose.yml`, `deploy/staging/compose.yml` o `deploy/vps/deploy.sh` ([README 12.1](../deploy/README.md#121-switch-the-vps-checkout-to-main)).
 
 ## Reinstalar deploy.sh (tras cambiarlo en `main`)
 
@@ -48,17 +47,14 @@ ls -l /opt/mis-finanzas-deploy/deploy.sh       # -rwxr-xr-x root root
 
 ```bash
 # Logs (nombres de contenedor según los compose)
-docker compose -f /opt/mis-finanzas/deploy/demo/compose.yml logs -f --tail=100   # demo
-docker logs mis-finanzas-demo                                                    # demo, por nombre
 docker logs mis-finanzas-prod                                                    # producción
 
 # Salud (desde el VPS)
-curl -fsS http://127.0.0.1:9200/actuator/health; echo   # demo: {"status":"UP"}
 curl -fsS http://127.0.0.1:9201/actuator/health         # prod: {"status":"UP"}
 
 # Último despliegue
 sudo tail -n 50 /var/log/mis-finanzas-deploy/deploy.log
-sudo cat /var/lib/mis-finanzas-deploy/dev.tag           # tag desplegado en la demo
+sudo cat /var/lib/mis-finanzas-deploy/staging.tag       # tag desplegado en staging
 
 # Reiniciar la app de producción (conserva la base)
 cd /opt/mis-finanzas
@@ -66,8 +62,7 @@ docker compose -f deploy/prod/compose.yml stop app
 docker compose -f deploy/prod/compose.yml start app
 ```
 
-Reiniciar la demo la vuelve a sembrar con datos nuevos; es lo esperado.
-Fuentes: [README 8](../deploy/README.md#8-verify), [README 12.8](../deploy/README.md#128-first-run-and-checks),
+Fuentes: [README 12.8](../deploy/README.md#128-first-run-and-checks),
 [runbook paso 4](runbook-h2-to-postgres.md#4-start-the-new-stack-on-an-empty-postgresql),
 [runbook, restaurar backup](runbook-h2-to-postgres.md#restore-a-postgresql-backup).
 
@@ -75,32 +70,11 @@ Fuentes: [README 8](../deploy/README.md#8-verify), [README 12.8](../deploy/READM
 
 - Web: pestaña **Actions** → la ejecución fallida → **Re-run failed jobs**.
 - CLI (en tu PC): `gh run rerun <id> --failed`
-- Si la demo quedó con una imagen vieja: comparar `dev.tag` con el último commit de `main` y relanzar el job "Deploy dev (demo)" de la ejecución más nueva ([README 12.11](../deploy/README.md#1211-known-limitations)).
+- Si staging quedó con una imagen vieja: comparar `staging.tag` con el último commit de `main` y relanzar el job "Deploy staging" de la ejecución más nueva ([README 12.11](../deploy/README.md#1211-known-limitations)).
 - Staging apagado en el Pipeline: sus jobs salen "skipped" mientras la variable `STAGING_ENABLED` no sea `true` ([README 15.7](../deploy/README.md#157-github-settings)).
 - Si falla "E2E staging": ver el log del job (no se sube informe, a propósito) y relanzar con **Re-run failed jobs**; los datos de prueba llevan el número de intento, así que no chocan.
 - Desplegar prod a mano: `gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234` ([README 12.9](../deploy/README.md#129-deploy-to-prod)).
 
-## Demo: actualizar y volver atrás a mano
-
-```bash
-# Actualizar desde el código (README 9)
-cd /opt/mis-finanzas
-IMG=ghcr.io/mcanavari43/mis-finanzas
-docker tag "$IMG:local" "$IMG:local-previous"
-git tag -f demo-previous
-git fetch && git checkout "$DEPLOY_BRANCH" && git pull --ff-only
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
-docker compose -f deploy/demo/compose.yml ps               # esperar "healthy"
-
-# Volver a una imagen de CI anterior (README 10)
-IMAGE_TAG=sha-<previous> docker compose -f deploy/demo/compose.yml up -d --no-build --pull never
-
-# Volver a la imagen previa tras un build manual (README 10)
-docker tag "$IMG:local-previous" "$IMG:local"
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --no-build
-```
-
-[README 9](../deploy/README.md#9-update-manual-fallback), [README 10](../deploy/README.md#10-roll-back).
 El rollback de producción está en [README 14.7](../deploy/README.md#147-rollback).
 
 ## Staging
@@ -148,8 +122,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Si `nginx -t` falla, no recargar: restaurar la copia de seguridad del vhost.
 Las cabeceras de seguridad las envía la app; nginx solo añade `Permissions-Policy`
-(y `X-Robots-Tag: noindex, nofollow` en producción y staging)
-([README 8.1](../deploy/README.md#81-apply-the-single-owner-headers-to-the-running-demo)).
+(y `X-Robots-Tag: noindex, nofollow` en producción y staging).
 
 ## Backups
 
@@ -166,7 +139,6 @@ sudo find /var/backups/mis-finanzas -name 'finanzas-*.dump' -mmin -1560 | grep -
 ```bash
 cd /opt/mis-finanzas   # o cualquier checkout del repo
 deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
-deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
 deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
 ```
 
