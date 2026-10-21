@@ -15,8 +15,9 @@
 -- Any error rolls everything back (ON_ERROR_STOP, one transaction). Prints what it deleted.
 --
 -- What happens to each table (V1..V8 have no ON DELETE CASCADE except user_ai_settings):
---   transactions, category_budgets, categories  deleted (user_id); in this order because of the
---                                               composite (category_id, user_id) foreign keys
+--   transactions, transaction_series,           deleted (user_id); in this order because of the
+--   category_budgets, categories                composite (category_id, user_id) and
+--                                               (series_id, user_id) foreign keys
 --   user_ai_settings                            deleted (user_id)
 --   persistent_logins                           deleted (username = the email; no foreign key)
 --   account_token                               deleted where user_id is the account (its reset
@@ -94,6 +95,10 @@ BEGIN
     DELETE FROM transactions WHERE user_id = v_user.id;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     RAISE NOTICE 'deleted transactions: %', v_n;
+
+    DELETE FROM transaction_series WHERE user_id = v_user.id;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    RAISE NOTICE 'deleted transaction_series: %', v_n;
 
     DELETE FROM category_budgets WHERE user_id = v_user.id;
     GET DIAGNOSTICS v_n = ROW_COUNT;
