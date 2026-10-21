@@ -44,6 +44,19 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
 
     long countByUserId(Long userId);
 
+    /**
+     * Deletes the user's installments of a series from position {@code fromNumber} on ("this and the following
+     * ones"); returns the number deleted, 0 for another user's series.
+     */
+    @Transactional
+    @Modifying
+    @Query("""
+            DELETE FROM Transaction t
+            WHERE t.userId = :userId AND t.series.id = :seriesId AND t.installmentNumber >= :fromNumber
+            """)
+    int deleteSeriesFrom(@Param("userId") Long userId, @Param("seriesId") Long seriesId,
+                         @Param("fromNumber") int fromNumber);
+
     long countByUserIdAndCategoryId(Long userId, Long categoryId);
 
     /** Number of transactions per category of the user (categories without any are absent). */

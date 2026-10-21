@@ -40,7 +40,8 @@ class BudgetEffectiveMonthMigrationTest {
                 + " VALUES (1, 'EUR', 150.00, 1)");
         jdbc.update("INSERT INTO category_budgets (category_id, currency, monthly_limit, user_id)"
                 + " VALUES (1, 'USD', 100.00, 1)");
-        flyway = Flyway.configure().dataSource(dataSource).load();
+        // Up to V13 only: this test is about that migration, whatever comes after it.
+        flyway = Flyway.configure().dataSource(dataSource).target("13").load();
     }
 
     private void insert(String currency, String effectiveFrom, String limit) {

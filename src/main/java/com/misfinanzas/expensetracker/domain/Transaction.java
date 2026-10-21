@@ -31,6 +31,12 @@ import java.time.LocalDate;
  * <p>{@code userId} is the owner: a plain column, not an association, set once
  * at creation. The database also enforces that the category belongs to the
  * same user (composite foreign key, V5).
+ *
+ * <p>An installment of an expense paid in installments belongs to a
+ * {@link TransactionSeries} and carries its 1-based {@code installmentNumber}
+ * (V14); both are set once at creation, and the database only accepts a series
+ * of the same user. The concept stays the user's own text: the position
+ * ("3/12") is rendered from these fields.
  */
 @Entity
 @Table(name = "transactions")
@@ -66,6 +72,13 @@ public class Transaction {
     @JoinColumn(name = "category_id")
     private Category category;
 
+    @ManyToOne
+    @JoinColumn(name = "series_id", updatable = false)
+    private TransactionSeries series;
+
+    @Column(updatable = false)
+    private Integer installmentNumber;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -85,6 +98,15 @@ public class Transaction {
         this.date = date;
         this.concept = concept;
         this.category = category;
+    }
+
+    /** The installment {@code installmentNumber} (1-based) of {@code series}, which must be the same user's. */
+    public Transaction(Long userId, TransactionType type, BigDecimal amount, String currency,
+                       LocalDate date, String concept, Category category, TransactionSeries series,
+                       int installmentNumber) {
+        this(userId, type, amount, currency, date, concept, category);
+        this.series = series;
+        this.installmentNumber = installmentNumber;
     }
 
     @PrePersist
@@ -153,6 +175,19 @@ public class Transaction {
 
     public void setCategory(Category category) {
         this.category = category;
+    }
+
+    public TransactionSeries getSeries() {
+        return series;
+    }
+
+    public Integer getInstallmentNumber() {
+        return installmentNumber;
+    }
+
+    /** True for an installment of a series (rendered with its position, deleted with a scope). */
+    public boolean isInstallment() {
+        return series != null;
     }
 
     public Instant getCreatedAt() {

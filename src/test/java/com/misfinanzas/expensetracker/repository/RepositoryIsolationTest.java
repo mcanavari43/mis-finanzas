@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.repository;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.domain.Transaction;
+import com.misfinanzas.expensetracker.domain.TransactionSeries;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,9 +29,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Behavioural proof of tenant isolation for every read method of the three
+ * Behavioural proof of tenant isolation for every read method of the
  * financial repositories. User B owns a full data set (transaction, category,
- * budget) and user A owns nothing, so any row a method returns for A is B's.
+ * budget, installment series) and user A owns nothing, so any row a method returns for A is B's.
  * The methods are found by reflection and their arguments are chosen by
  * parameter name, so a new read method either is covered automatically or fails
  * the build until its arguments are mapped here. The same arguments with B's id
@@ -55,6 +56,9 @@ class RepositoryIsolationTest {
     private CategoryBudgetRepository budgets;
 
     @Autowired
+    private TransactionSeriesRepository series;
+
+    @Autowired
     private UserRepository users;
 
     private long userA;
@@ -69,12 +73,17 @@ class RepositoryIsolationTest {
         Transaction expense = transactions.save(new Transaction(userB, TransactionType.EXPENSE,
                 new BigDecimal("987654.32"), "EUR", LocalDate.of(2026, 6, 10), "Theirs", category));
         CategoryBudget budget = budgets.save(new CategoryBudget(userB, category, "EUR", BUDGET_MONTH, new BigDecimal("999.00")));
-        idsOfB = Map.of("transactionId", expense.getId(), "categoryId", category.getId(), "budgetId", budget.getId());
+        TransactionSeries installments = series.save(TransactionSeries.installments(userB, new BigDecimal("200.00"), 2,
+                LocalDate.of(2026, 6, 20)));
+        transactions.save(new Transaction(userB, TransactionType.EXPENSE, new BigDecimal("100.00"), "EUR",
+                LocalDate.of(2026, 6, 20), "Their TV", category, installments, 1));
+        idsOfB = Map.of("transactionId", expense.getId(), "categoryId", category.getId(), "budgetId", budget.getId(),
+                "seriesId", installments.getId());
     }
 
     private List<Object[]> readMethods() {
         List<Object[]> reads = new ArrayList<>();
-        for (Object repository : List.of(transactions, categories, budgets)) {
+        for (Object repository : List.of(transactions, categories, budgets, series)) {
             Class<?> type = repositoryInterface(repository);
             for (Method method : type.getMethods()) {
                 if (!NOT_READS.contains(method.getName()) && !method.isAnnotationPresent(Modifying.class)) {
@@ -100,8 +109,11 @@ class RepositoryIsolationTest {
             arguments[i] = switch (name) {
                 case "userId" -> owner;
                 case "id" -> repository == TransactionRepository.class ? idsOfB.get("transactionId")
-                        : repository == CategoryRepository.class ? idsOfB.get("categoryId") : idsOfB.get("budgetId");
+                        : repository == CategoryRepository.class ? idsOfB.get("categoryId")
+                        : repository == TransactionSeriesRepository.class ? idsOfB.get("seriesId")
+                        : idsOfB.get("budgetId");
                 case "categoryId" -> idsOfB.get("categoryId");
+                case "seriesId" -> idsOfB.get("seriesId");
                 case "from" -> FROM;
                 case "to" -> TO;
                 case "month", "effectiveFrom" -> BUDGET_MONTH;
