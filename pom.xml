@@ -65,7 +65,7 @@
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <!-- Production database (prod profile); H2 stays for dev, demo and fast tests. -->
+            <!-- Production database (prod profile); H2 stays for dev and fast tests. -->
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>

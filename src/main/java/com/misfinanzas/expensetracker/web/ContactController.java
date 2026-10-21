@@ -10,7 +10,6 @@ import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -31,7 +30,7 @@ import java.util.regex.Pattern;
 
 /**
  * The public "Quiero usarla" page: a short form whose answers the owner reads and replies to personally.
- * Public on the production chain (SecurityConfig); absent in the demo, which has no landing page. The
+ * Public on the production chain (SecurityConfig). The
  * thank-you page after a submission is {@link ContactSentController}.
  *
  * <p>Anti-spam, with no captcha and no third party:
@@ -51,7 +50,6 @@ import java.util.regex.Pattern;
  * </ul>
  */
 @Controller
-@Profile("!demo")
 @RequestMapping(ContactController.PATH)
 public class ContactController {
 

@@ -1,1 +1,0 @@
-org.springframework.boot.env.EnvironmentPostProcessor=com.misfinanzas.expensetracker.config.ProfileGuard

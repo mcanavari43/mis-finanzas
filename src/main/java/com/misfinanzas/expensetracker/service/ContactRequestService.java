@@ -27,7 +27,7 @@ import java.util.stream.Collectors;
  * Stores the "Quiero usarla" requests from the public contact form and lets the admin answer, invite and
  * delete them. The web layer validates the form; this class only normalizes what it stores: blank optional
  * texts become {@code null}, the "which app" answer is kept only for {@link ContactMethod#OTHER_APP}, and
- * the language is either {@code es} or {@code it}. Absent in the demo profile.
+ * the language is either {@code es} or {@code it}.
  *
  * <p>The invitation sent in reply is issued by the admin code and only linked here. Its state is read
  * from the invitation itself every time: once the person registers with it, the request counts as handled

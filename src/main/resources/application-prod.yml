@@ -1,5 +1,5 @@
 # Production profile (--spring.profiles.active=prod): PostgreSQL, configured
-# only through the environment. Never combined with the demo profile.
+# only through the environment.
 #
 # Required environment (the app aborts at startup without them):
 #   DB_URL, DB_USER, DB_PASSWORD  PostgreSQL connection (deploy/prod/compose.yml

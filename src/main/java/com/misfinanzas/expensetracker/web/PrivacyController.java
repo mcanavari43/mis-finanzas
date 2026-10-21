@@ -9,7 +9,7 @@ import java.security.Principal;
 /**
  * The public privacy notice. Anonymous visitors reach it on the production
  * chain (SecurityConfig); signed-in users see the same page with a way back to
- * the app. The demo signs every visitor in, so there it is simply a page.
+ * the app.
  */
 @Controller
 public class PrivacyController {

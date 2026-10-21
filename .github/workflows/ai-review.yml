@@ -82,7 +82,7 @@ jobs:
 
             You are reviewing a pull request for Mis Finanzas, a Spring Boot 3 /
             Java 22 personal finance app (Thymeleaf, Flyway, H2),
-            deployed as a public demo and, later, as a multi-user instance.
+            deployed as a multi-user instance.
             Read the diff with `gh pr diff` and the description with `gh pr view`.
 
             Your review is advisory: CI is the merge gate. Report only real,

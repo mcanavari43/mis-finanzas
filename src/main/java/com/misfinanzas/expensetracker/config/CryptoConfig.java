@@ -4,22 +4,18 @@ import com.misfinanzas.expensetracker.security.SecretCipher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 
 import java.util.Arrays;
 import java.util.Base64;
 
 /**
- * Builds the cipher that protects every user's AI key. Outside the demo
- * profile the application refuses to start without a valid
+ * Builds the cipher that protects every user's AI key. The application refuses to start without a valid
  * {@code APP_MASTER_KEY} (base64 of exactly 32 bytes): running without one
- * would mean storing keys unprotected or silently losing them. The demo has no
- * cipher at all because it never stores a key.
+ * would mean storing keys unprotected or silently losing them.
  *
  * <p>The failure message never echoes the configured value.
  */
 @Configuration
-@Profile("!demo")
 public class CryptoConfig {
 
     static final String SETUP_HINT = "Generate one with `openssl rand -base64 32` and set it as APP_MASTER_KEY "
@@ -30,7 +26,7 @@ public class CryptoConfig {
         String encoded = configured == null ? "" : configured.trim();
         if (encoded.isEmpty()) {
             throw new IllegalStateException("APP_MASTER_KEY is not set. It encrypts the users' AI keys and is "
-                    + "required outside the demo profile. " + SETUP_HINT);
+                    + "required. " + SETUP_HINT);
         }
         byte[] decoded;
         try {

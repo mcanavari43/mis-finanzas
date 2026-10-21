@@ -1,368 +1,8 @@
-# Deploying the public demo
-
-> **The public demo is OFF since 2026-10-16.** The Pipeline jobs "Deploy dev
-> (demo)" and "E2E dev" are skipped unless the repository variable
-> `DEMO_ENABLED` is `'true'`, and the container is stopped on the VPS. Full
-> removal of the demo (and of this runbook) is tracked in #110. Everything
-> below describes the demo as it was; use it only to turn it back on.
-
-Runbook for **https://demo.finanzas.omnigestion.app**, the public demo with
-fictitious data that resets every night. The interim personal instance on
-https://finanzas.omnigestion.app is in section 13, and the multi-user
-production stack that replaces it (PostgreSQL, the app's own login, the data
-migration and the rollback) is in section 14. Staging
-(https://staging.finanzas.omnigestion.app, a pre-production copy of that stack
-with test data) is in section 15.
-
-Day-to-day operations cheat sheet (in Spanish): [`docs/machete-operaciones.md`](../docs/machete-operaciones.md).
-
-## What you get
-
-(While the demo is off, none of this is running.)
-
-| Piece | Where |
-|---|---|
-| Container `mis-finanzas-demo` (profile `demo`, in-memory H2, no API keys) | `deploy/demo/compose.yml` |
-| Published port | `127.0.0.1:9200` (loopback only) |
-| Port of the production instance (sections 13 and 14) | `127.0.0.1:9201`, do not use it for anything else |
-| Port of staging (section 15) | `127.0.0.1:9204`, do not use it for anything else |
-| nginx server block | `deploy/nginx/demo.finanzas.omnigestion.app.conf` |
-| nginx rate-limit zone (http context) | `deploy/nginx/finanzas-demo-ratelimit.conf` |
-
-How the demo behaves:
-
-- Receipt scanning is always off in the demo. Uploads go to manual entry.
-- A banner on every page says the data is fictitious and that **nothing
-  entered is kept**.
-- Every night at 04:00 Europe/Madrid, and on every container restart, the
-  data is wiped and a fresh year ending today is seeded.
-- The image ships with Chart.js vendored, so pages need nothing from a CDN.
-  That is why a strict, self-only Content-Security-Policy works.
-
-Things on the server that must **not** change:
-
-- The existing vhost `finanzas.omnigestion.app` (proxying to
-  `localhost:8095`) and its certificate. It is reserved for the real
-  instance.
-- Any other site in `/etc/nginx`. Never overwrite existing files, and
-  always run `sudo nginx -t` before reloading.
-
-Assumed: Ubuntu 24.04 with Docker 29 and Compose v5. nginx and certbot (with
-the nginx plugin) are installed on the host. The commands run as a sudo-capable
-user. `$USER` below is that user.
-
-**Day-to-day deploys are automated** (see [CI/CD](#12-cicd)): every merge to
-`main` builds an image once and pushes it to GHCR; it is deployed to the demo
-only while `DEMO_ENABLED` is `'true'` (currently not).
-Steps 1-8 below are the one-time server setup; steps 5, 9 and 10 also work as
-a manual fallback that builds from source under the local-only tag `local`.
-
-Every command below uses `DEPLOY_BRANCH`:
-
-```bash
-export DEPLOY_BRANCH=main
-```
-
-Set it again in every new shell session, or add the line to `~/.bashrc`.
-
----
-
-## 1. Pre-flight checks
-
-```bash
-docker --version && docker compose version
-nginx -v
-certbot --version
-# Port 9200 (demo) must be free; 9201 belongs to the personal instance (section 13).
-sudo ss -ltnp | grep -E ':(9200|9201)\b' || echo "9200/9201 free"
-# conf.d must be included in the http block (true on stock Ubuntu nginx).
-grep -n 'conf.d/\*.conf' /etc/nginx/nginx.conf
-```
-
-## 2. Add 2 GB of swap (the server has none)
-
-```bash
-swapon --show                      # expect no output; if a swap file already exists, skip this step
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swappiness.conf
-sudo sysctl --system >/dev/null
-free -h
-```
-
-## 3. DNS
-
-A wildcard record already points `*.finanzas.omnigestion.app` to
-`169.58.188.239`. Check it:
-
-```bash
-dig +short A demo.finanzas.omnigestion.app      # expect 169.58.188.239
-dig +short AAAA demo.finanzas.omnigestion.app   # expect empty, or this server's IPv6
-```
-
-If an AAAA record exists and points somewhere else, fix or remove it before
-running certbot. Otherwise the HTTP-01 challenge can fail over IPv6.
-
-## 4. Clone the private repository with a read-only deploy key
-
-The key is generated **on the VPS**, and only its public half goes to GitHub.
-Never paste a password or personal access token anywhere.
-
-```bash
-# 4.1 Generate a dedicated key without a passphrase (used only for git pull).
-ssh-keygen -t ed25519 -f ~/.ssh/mis-finanzas-deploy -N "" -C "mis-finanzas demo deploy key (read-only)"
-cat ~/.ssh/mis-finanzas-deploy.pub
-```
-
-On GitHub, open **mcanavari43/mis-finanzas → Settings → Deploy keys → Add
-deploy key**. Paste the `.pub` line and title it `VPS demo (read-only)`. Leave
-**"Allow write access" UNCHECKED**.
-
-```bash
-# 4.2 Use that key only for this repository through a host alias.
-cat >> ~/.ssh/config <<'EOF'
-
-Host github-mis-finanzas
-    HostName github.com
-    User git
-    IdentityFile ~/.ssh/mis-finanzas-deploy
-    IdentitiesOnly yes
-EOF
-chmod 600 ~/.ssh/config
-
-# 4.3 First connection: compare the fingerprint shown with GitHub's published
-# ED25519 fingerprint before answering "yes":
-# https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
-# (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU at the time of writing)
-ssh -T git@github-mis-finanzas      # expect: "Hi mcanavari43/mis-finanzas! You've successfully authenticated..."
-
-# 4.4 Clone the deployed branch (pushed to GitHub beforehand, see the prerequisite above).
-sudo mkdir -p /opt/mis-finanzas
-sudo chown "$USER": /opt/mis-finanzas
-git clone -b "$DEPLOY_BRANCH" git@github-mis-finanzas:mcanavari43/mis-finanzas.git /opt/mis-finanzas
-cd /opt/mis-finanzas
-git log --oneline -1
-```
-
-## 5. Build and start the container
-
-```bash
-cd /opt/mis-finanzas
-# Manual build from source. With CI/CD in place, deploy.sh pulls the image instead.
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
-# The first build downloads Maven and dependencies (a few minutes).
-docker compose -f deploy/demo/compose.yml ps       # wait for "healthy"
-curl -fsS http://127.0.0.1:9200/actuator/health; echo   # {"status":"UP"}
-curl -fsS http://127.0.0.1:9200/dashboard | grep -c 'demo-banner'   # 1
-```
-
-## 6. Install the nginx site (without touching other sites)
-
-**Check for an older demo site first.** If an earlier set of instructions had
-you create `/etc/nginx/sites-available/demo-finanzas` with the same
-`server_name`, disable it now. `-` sorts before `.`, so nginx would silently
-pick that file and skip the repo's CSP and rate limit.
-
-```bash
-ls -l /etc/nginx/sites-enabled/
-sudo grep -rl 'server_name demo.finanzas.omnigestion.app' /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ || echo "no existing demo site"
-# If demo-finanzas shows up: disable it, but keep the file in sites-available as a backup.
-sudo rm -f /etc/nginx/sites-enabled/demo-finanzas
-```
-
-The older `/etc/nginx/conf.d/finanzas-ratelimit.conf` (zone `finanzas`), if
-you created it, can stay or be removed. It does not collide with the
-`finanzas_demo` zone used here.
-
-Now install the site. The guards **stop** if a file with the same name
-already exists, so nothing is overwritten:
-
-```bash
-cd /opt/mis-finanzas
-(
-  set -e
-  test ! -e /etc/nginx/conf.d/finanzas-demo-ratelimit.conf \
-    || { echo "ABORT: /etc/nginx/conf.d/finanzas-demo-ratelimit.conf exists; compare it by hand"; exit 1; }
-  test ! -e /etc/nginx/sites-available/demo.finanzas.omnigestion.app \
-    || { echo "ABORT: sites-available/demo.finanzas.omnigestion.app exists; compare it by hand"; exit 1; }
-  test ! -e /etc/nginx/sites-enabled/demo.finanzas.omnigestion.app \
-    || { echo "ABORT: sites-enabled/demo.finanzas.omnigestion.app exists; compare it by hand"; exit 1; }
-  sudo cp deploy/nginx/finanzas-demo-ratelimit.conf /etc/nginx/conf.d/finanzas-demo-ratelimit.conf
-  sudo cp deploy/nginx/demo.finanzas.omnigestion.app.conf /etc/nginx/sites-available/demo.finanzas.omnigestion.app
-  sudo ln -s /etc/nginx/sites-available/demo.finanzas.omnigestion.app /etc/nginx/sites-enabled/demo.finanzas.omnigestion.app
-  sudo nginx -t
-  sudo systemctl reload nginx
-)
-
-# Exactly ONE server block may claim the demo name (before certbot).
-sudo nginx -T 2>/dev/null | grep -c 'server_name demo.finanzas.omnigestion.app'   # expect 1
-curl -fsSI http://demo.finanzas.omnigestion.app/dashboard | head -n 1             # HTTP/1.1 200
-```
-
-If `nginx -t` fails, the subshell stops before the reload. Remove the
-symlink (`sudo rm /etc/nginx/sites-enabled/demo.finanzas.omnigestion.app`),
-run `sudo nginx -t` again and investigate.
-
-## 7. TLS with Let's Encrypt
-
-```bash
-sudo certbot --nginx -d demo.finanzas.omnigestion.app --redirect
-# certbot edits only this site's file: it adds the 443 listener and the
-# certificate to the server block, plus a separate HTTP->HTTPS redirect block.
-sudo nginx -t
-sudo certbot renew --dry-run
-
-# After certbot there are two server blocks for the demo name: the HTTPS one
-# and the port-80 redirect.
-sudo nginx -T 2>/dev/null | grep -c 'server_name demo.finanzas.omnigestion.app'   # expect 2
-```
-
-There is **no HSTS step** after certbot: the app sends HSTS itself
-(`max-age=31536000`, no `includeSubDomains`, no `preload`) on every request
-nginx forwards with `X-Forwarded-Proto: https`. Do **NOT** add a
-`Strict-Transport-Security` `add_header` to the vhost: browsers would then get
-the header twice.
-
-## 8. Verify
-
-The app is the single owner of `Strict-Transport-Security`,
-`X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy` and
-`Referrer-Policy`; nginx adds only `Permissions-Policy`.
-
-```bash
-# Each security header must appear exactly once: every line must end in 1.
-for h in strict-transport-security x-content-type-options x-frame-options content-security-policy referrer-policy permissions-policy; do
-  printf '%s: ' "$h"; curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -ci "^$h:"
-done
-curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -iE '^(strict-transport|referrer-policy|content-security)'
-# Expect: strict-transport-security: max-age=31536000   (no includeSubDomains, no preload)
-#         referrer-policy: same-origin
-#         content-security-policy: default-src 'self'; script-src 'self'; ... frame-ancestors 'none'
-curl -fsSI http://demo.finanzas.omnigestion.app/ | head -n 3            # 301 to https
-curl -fsS https://demo.finanzas.omnigestion.app/actuator/health; echo   # {"status":"UP"}
-curl -fsSI https://finanzas.omnigestion.app/ | head -n 1                # existing site still answers as before
-```
-
-Then on a phone, open https://demo.finanzas.omnigestion.app:
-
-- The banner is visible.
-- Add an expense: saving works, which proves the CSRF token and the forwarded
-  headers work behind the proxy.
-- The dashboard chart renders.
-
-Logs, including the nightly `Demo data reset: ...` line:
-
-```bash
-docker compose -f /opt/mis-finanzas/deploy/demo/compose.yml logs -f --tail=100
-```
-
-### 8.1 Apply the single-owner headers to the running demo
-
-Older copies of the demo vhost added the five headers in nginx as well, so the
-live demo sent each one twice. Remove them **after** an app image with the
-single-owner headers is deployed (otherwise the old image's weaker CSP is all
-that is left).
-
-Do **not** copy the repo file over the live vhost: certbot edited the live file
-(the `listen 443 ssl` listener, the `ssl_certificate*` lines, the
-`options-ssl-nginx.conf` include and the HTTP->HTTPS redirect block), and the
-repo file only holds the plain-HTTP block, so a copy would drop TLS. Delete
-only the five `add_header` lines instead:
-
-```bash
-V=/etc/nginx/sites-available/demo.finanzas.omnigestion.app
-H='^[[:space:]]*add_header[[:space:]]+(Strict-Transport-Security|X-Content-Type-Options|X-Frame-Options|Content-Security-Policy|Referrer-Policy)[[:space:]]'
-B=/root/demo.finanzas.vhost.pre-single-owner.bak
-sudo test -e "$B" || sudo cp -a "$V" "$B"                        # the rollback copy; a re-run keeps the original
-sudo grep -nE "$H" "$V"                                          # the lines that will go
-sudo sed -i -E "/$H/d" "$V"
-sudo grep -cE "$H" "$V"                                          # expect 0
-sudo grep -c 'listen 443 ssl' "$V"                               # certbot's listener is still there (expect 1 or more)
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-Then check that each header appears exactly once (every line must end in 1):
-
-```bash
-for h in strict-transport-security x-content-type-options x-frame-options content-security-policy referrer-policy permissions-policy; do
-  printf '%s: ' "$h"; curl -sI https://demo.finanzas.omnigestion.app/dashboard | grep -ci "^$h:"
-done
-```
-
-If `nginx -t` fails, nothing was reloaded: restore the copy and test again
-(`sudo cp -a "$B" "$V" && sudo nginx -t`).
-
-nginx-generated responses (429 from `limit_req`, 413, 502/504 while the app is
-down) now carry only `Permissions-Policy`; they are static bodies without user
-data, so this is accepted.
-The personal instance gets the same change in 14.3.
-
-## 9. Update (manual fallback)
-
-With CI/CD this happens on every merge to `main`. By hand, from source:
-
-```bash
-cd /opt/mis-finanzas
-IMG=ghcr.io/mcanavari43/mis-finanzas
-docker tag "$IMG:local" "$IMG:local-previous"             # keep the running image for rollback
-git tag -f demo-previous                                  # remember the deployed commit
-git fetch && git checkout "$DEPLOY_BRANCH" && git pull --ff-only
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
-docker compose -f deploy/demo/compose.yml ps               # wait for "healthy"
-```
-
-A restart reseeds the demo, which is expected.
-
-## 10. Roll back
-
-With CI/CD, `deploy.sh` rolls back on its own when the health check fails.
-To go back to an earlier CI image by hand (images already on the server need
-no registry login; see `docker images ghcr.io/mcanavari43/mis-finanzas`):
-
-```bash
-cd /opt/mis-finanzas
-IMAGE_TAG=sha-<previous> docker compose -f deploy/demo/compose.yml up -d --no-build --pull never
-```
-
-Note that the next merge to `main` deploys again. To pin a version, revert the
-bad commit on `main` instead.
-
-After a manual build (step 9), back to the previous image:
-
-```bash
-cd /opt/mis-finanzas
-IMG=ghcr.io/mcanavari43/mis-finanzas
-docker tag "$IMG:local-previous" "$IMG:local"
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --no-build
-```
-
-Or rebuild an earlier commit (or tag) of the deployed branch:
-
-```bash
-cd /opt/mis-finanzas
-git log --oneline -10 "$DEPLOY_BRANCH"
-git checkout --detach demo-previous      # or: git checkout --detach <good-commit-of-$DEPLOY_BRANCH>
-IMAGE_TAG=local docker compose -f deploy/demo/compose.yml up -d --build
-# The next update (step 9) checks out "$DEPLOY_BRANCH" again before pulling.
-```
-
-If a change to the nginx site is the problem, restore the file from the repo
-(or from certbot's edited copy), then run `sudo nginx -t && sudo systemctl reload nginx`.
-
-## 11. Remove the demo completely
-
-```bash
-cd /opt/mis-finanzas
-docker compose -f deploy/demo/compose.yml down
-sudo rm /etc/nginx/sites-enabled/demo.finanzas.omnigestion.app
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot delete --cert-name demo.finanzas.omnigestion.app
-# Optional: sudo rm /etc/nginx/sites-available/demo.finanzas.omnigestion.app /etc/nginx/conf.d/finanzas-demo-ratelimit.conf
-#           (then: sudo nginx -t && sudo systemctl reload nginx)
-```
+# Deploying Mis Finanzas
+
+VPS runbook for staging and production. The public demo and its runbook (sections 1-11) were removed in #110;
+they live on in the git tag `archive/demo-final`. The section numbers below keep their old values so that links
+from other documents still resolve.
 
 ## 12. CI/CD
 
@@ -373,10 +13,9 @@ PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge 
               └─► AI review: advisory comments, never blocks
 push to main ──► Pipeline (one chained graph):
 
-  Unit tests ─────────┐                ┌─► Deploy dev (demo) ─► E2E dev ─────┐
-  PostgreSQL ITs ─────┼─► Build image ─┤                                     ├─► Deploy prod
-  Deploy script tests ┘                └─► Deploy staging ─► E2E staging ────┘   (skipped unless enabled)
-                                           (skipped unless STAGING_ENABLED)
+  Unit tests ─────────┐
+  PostgreSQL ITs ─────┼─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
+  Deploy script tests ┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
 
 manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
 ```
@@ -396,22 +35,17 @@ Pipeline jobs:
 | PostgreSQL ITs | — | failsafe `*IT` classes only (Testcontainers PostgreSQL) |
 | Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
 | Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
-| Deploy dev (demo) | Build image | Environment `dev`; SSH `deploy dev sha-<shortsha>`. Concurrency group `deploy-dev`: never overlaps another dev deploy |
-| E2E dev | Deploy dev | Playwright (`e2e/tests/demo`), matrix `desktop-chromium` + `iphone-webkit`, against https://demo.finanzas.omnigestion.app after `/actuator/health` is UP and `/` redirects to `/dashboard`. Writes one `E2E <run id>` expense (the demo resets nightly). HTML report uploaded on failure |
 | Deploy staging | Build image | **Skipped unless the repository variable `STAGING_ENABLED` is `true`** (15.7). Environment `staging`; SSH `deploy staging sha-<shortsha>`, health on 127.0.0.1:9204, rollback to the previous staging tag on failure. Concurrency group `deploy-staging` |
 | E2E staging | Deploy staging | Playwright (`e2e/tests/staging`), same matrix, against https://staging.finanzas.omnigestion.app after health is UP and `/` redirects to `/login`. Signs in with `E2E_EMAIL` / `E2E_PASSWORD`; covers the dashboard chart, an expense added and deleted, settings, an invitation used by a new account (disabled afterwards), the lockout message and the security headers. List reporter only, no report upload (nothing produced with the credentials leaves the runner) |
-| Deploy prod | E2E dev (and E2E staging once `STAGING_ENABLED` is `true`) | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag dev tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
+| Deploy prod | E2E staging (once `STAGING_ENABLED` is `true`) | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag staging tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
 
-Run the E2E checks locally (Node 20+). The target host picks the suite
-(`tests/demo` for the demo, `tests/staging` for anything else; `E2E_SUITE`
-overrides it):
+Run the E2E checks locally (Node 20+):
 
 ```bash
 cd e2e
 npm ci
 npx playwright install chromium webkit
-E2E_BASE_URL=https://demo.finanzas.omnigestion.app npx playwright test tests/demo
-# Staging: the E2E account from Bitwarden, typed at the prompt so it stays out of the history.
+# The E2E account from Bitwarden, typed at the prompt so it stays out of the history.
 read -r -p 'E2E email: ' E2E_EMAIL; read -r -s -p 'E2E password: ' E2E_PASSWORD; echo
 E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
   E2E_BASE_URL=https://staging.finanzas.omnigestion.app npx playwright test tests/staging
@@ -419,7 +53,7 @@ E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
 
 On the VPS, GitHub Actions can do exactly one thing: run
 `/opt/mis-finanzas-deploy/deploy.sh` as the user `finanzas-deploy`, which
-accepts only `deploy <dev|staging|prod> sha-<hex>`. The job's `GITHUB_TOKEN` (valid
+accepts only `deploy <staging|prod> sha-<hex>`. The job's `GITHUB_TOKEN` (valid
 only while the job runs) is sent over stdin so the VPS can log in to GHCR,
 pull, and log out. No long-lived token is stored on the VPS. Prod is refused
 until `deploy/prod/compose.yml` exists.
@@ -441,7 +75,7 @@ git log --oneline -1
 ```
 
 Deploys do **not** run `git pull`. When a merge changes
-`deploy/demo/compose.yml` or `deploy/vps/deploy.sh`, pull here by hand (and
+`deploy/prod/compose.yml`, `deploy/staging/compose.yml` or `deploy/vps/deploy.sh`, pull here by hand (and
 reinstall the script, step 12.3).
 
 ### 12.2 Create the deploy user
@@ -565,7 +199,7 @@ so the Claude GitHub App is not needed).
 
 `GITHUB_TOKEN` is provided by Actions; do not create it.
 
-Environments `dev` and `prod`: the workflows reference them, and GitHub
+Environments `staging` and `prod`: the workflows reference them, and GitHub
 creates a referenced environment that does not exist yet when the workflow
 runs. On a **private** repo on the Free plan you cannot create them by hand,
 and environment secrets, required reviewers and wait timers are unavailable.
@@ -573,9 +207,9 @@ That is why the secrets above are repository secrets. Once the repo is public:
 
 1. Settings → Environments → `prod` → **Required reviewers** → add yourself.
    Manual prod deploys then wait for your approval.
-2. In `prod` and `dev` → **Deployment branches and tags** → Selected
+2. In `prod` and `staging` → **Deployment branches and tags** → Selected
    branches → `main`.
-3. Move the `VPS_*` secrets into the `prod` (and `dev`) environment and
+3. Move the `VPS_*` secrets into the `prod` (and `staging`) environment and
    delete the repository copies.
 
 **Until then, anyone with write access can effectively deploy prod.** The
@@ -588,7 +222,6 @@ Check what exists with `gh api repos/mcanavari43/mis-finanzas/environments`.
 
 | Repository variable | Value |
 |---|---|
-| `DEMO_ENABLED` | `true` turns on the Pipeline's "Deploy dev (demo)" and "E2E dev" jobs. Unset since 2026-10-16: the public demo is off and its container is stopped on the VPS (`docker compose -f deploy/demo/compose.yml down`). |
 | `STAGING_ENABLED` | `true` turns on the Pipeline's "Deploy staging" and "E2E staging" jobs. Set it only once the VPS side of section 15 exists (15.7). |
 | `PROD_PIPELINE_ENABLED` | `true` turns on the Pipeline's "Deploy prod" job. Leave it unset (or anything else) while the repo is private: without required reviewers on `prod`, every push to `main` would deploy prod with no approval. |
 
@@ -607,11 +240,11 @@ rm -f ./finanzas-actions
 ```
 
 Then merge a PR to `main` and watch the Pipeline: tests → Build image →
-Deploy dev (demo) → E2E dev. On the VPS:
+Deploy staging → E2E staging. On the VPS:
 
 ```bash
 sudo tail -n 50 /var/log/mis-finanzas-deploy/deploy.log
-sudo cat /var/lib/mis-finanzas-deploy/dev.tag    # currently deployed tag
+sudo cat /var/lib/mis-finanzas-deploy/staging.tag    # currently deployed tag
 ```
 
 The first push creates the private package `ghcr.io/mcanavari43/mis-finanzas`,
@@ -628,7 +261,7 @@ the host first); the workflow is for the deploys after it.
 
 **From the Pipeline** (once the repo is public and `prod` has required
 reviewers): set the repository variable, then every push to `main` that
-passes E2E dev waits at "Deploy prod" for your approval (**Review
+passes E2E staging waits at "Deploy prod" for your approval (**Review
 deployments**):
 
 ```bash
@@ -639,7 +272,7 @@ gh variable set PROD_PIPELINE_ENABLED -R mcanavari43/mis-finanzas --body true
 
 Actions → **Deploy prod** → Run workflow (branch `main`) → `image_tag` =
 `sha-<shortsha>` of an image the Pipeline already built, for example the one
-on dev:
+on staging:
 
 ```bash
 gh workflow run deploy-prod.yml -R mcanavari43/mis-finanzas -f image_tag=sha-abc1234
@@ -666,17 +299,17 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 
 ### 12.11 Known limitations
 
-- **Deploy ordering.** Dev deploys share the `deploy-dev` concurrency group
+- **Deploy ordering.** Staging deploys share the `deploy-staging` concurrency group
   and never cancel a running deploy; a newer pending deploy replaces an older
   pending one. GitHub still does not strictly guarantee push order, so if two
   merges land close together, the older image can be deployed last. Check
-  `/var/lib/mis-finanzas-deploy/dev.tag` against the latest commit on `main`,
-  and re-run the newest Pipeline run's "Deploy dev (demo)" job if they differ.
+  `/var/lib/mis-finanzas-deploy/staging.tag` against the latest commit on `main`,
+  and re-run the newest Pipeline run's "Deploy staging" job if they differ.
 - **Prod deploys from the Pipeline stay off.** Keep `PROD_PIPELINE_ENABLED`
   unset until the `prod` environment can have required reviewers (a public
   repo or a paid plan). Without them, every push to `main` that passes E2E
-  dev would deploy prod with nobody approving it.
-- **E2E against a moving target.** E2E dev tests whatever the demo serves when
+  staging would deploy prod with nobody approving it.
+- **E2E against a moving target.** E2E staging tests whatever staging serves when
   it runs. If a newer run deploys in between, the older run tests the newer
   image.
 - **Personal-instance backups are neither offsite nor encrypted.** The
@@ -711,9 +344,9 @@ The app has no login yet, so nginx puts **HTTP basic auth** in front of it.
 | nginx blocks for the existing certbot vhost | `deploy/nginx/finanzas.omnigestion.app.conf` |
 | nginx rate-limit zone (http context) | `deploy/nginx/finanzas-personal-ratelimit.conf` |
 
-The profile is the default one on purpose: not `demo`, and not `prod`, which
+The profile is the default one on purpose: not `prod`, which
 is reserved for the multi-user PostgreSQL profile. Deploys over CI use the
-same forced command as the demo: `deploy prod sha-<shortsha>` (12.9).
+same forced command as staging: `deploy prod sha-<shortsha>` (12.9).
 
 Run everything on the VPS as your sudo user, after this change is merged and
 pulled into `/opt/mis-finanzas` (12.1), and after reinstalling the deploy
@@ -785,10 +418,7 @@ disabled admin never becomes the owner; the startup log names the chosen
 owner by email), so a database that already holds data and has no enabled
 admin **will not start** without the two variables: the container exits
 with a message pointing back to this section, before it changes the schema.
-Set them and restart. The demo does not use them (it discards its own
-fictitious rows and reseeds them for the demo user, but only when the
-database holds no account other than the demo user; with a real account
-present it refuses to start instead of wiping anything).
+Set them and restart.
 
 ### 13.3 Start the container
 
@@ -958,7 +588,7 @@ the app's settings page; it is the only key used to read that user's receipts
 that read `GEMINI_API_KEY` / `OPENROUTER_API_KEY` from this file, open
 `/settings` and enter your provider key**, or uploads fall back to manual
 entry. Those keys are encrypted with AES-256-GCM using a
-master key that lives only in the environment. **Outside the demo profile the
+master key that lives only in the environment. **The
 app refuses to start without a valid `APP_MASTER_KEY`**, which includes this
 instance (default profile): add it to `deploy/prod/.env` **before** deploying
 any image that includes the AI settings, or the container exits at startup
@@ -985,8 +615,6 @@ manual entry). Financial data (transactions, categories, budgets) and the
 accounts are not encrypted with this key and are unaffected. Do not rotate it
 casually, and keep it out of the backups of the data volume.
 
-The demo does not use it (it never stores a key).
-
 ### 13.11 Public address for invitation and reset links (APP_PUBLIC_BASE_URL)
 
 The admin panel (`/admin`, visible to administrators only) creates invitation
@@ -1002,8 +630,8 @@ URL with no trailing path, no query string and no credentials:
 APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 ```
 
-- **There is no default, and the value is required.** Outside the demo
-  profile the app refuses to start without `APP_PUBLIC_BASE_URL` (the message
+- **There is no default, and the value is required.** The app
+  refuses to start without `APP_PUBLIC_BASE_URL` (the message
   names the variable and this section). This includes this instance (default
   profile): add the line to `deploy/prod/.env` **before** deploying any image
   that includes the admin panel, or the container exits at startup.
@@ -1036,12 +664,11 @@ APP_PUBLIC_BASE_URL=https://finanzas.omnigestion.app
 
 An anonymous visitor to `/` sees a public landing page: what the app does, a
 "Beta" notice, a six-step guided tour with screenshots and a link to the
-sign-in page. A signed-in user going to `/` is still sent to `/dashboard`, and
-the demo (which signs every visitor in) is unchanged. The page has no form and
+sign-in page. A signed-in user going to `/` is still sent to `/dashboard`. The page has no form and
 collects nothing; it sets no cookie of its own.
 
 Its **"Quiero usarla"** button leads to `/contacto`, a public form (production
-and staging only; it does not exist in the demo) where a visitor leaves a name,
+and staging only) where a visitor leaves a name,
 a way to be contacted, how they track spending today, what other apps got wrong
 and what they would like the app to do:
 
@@ -1058,10 +685,10 @@ and what they would like the app to do:
 - The page needs a session for its CSRF token; the landing page and
   `/privacidad` still open none.
 - The smoke check (14.5) asserts that `/contacto` is public in prod and staging
-  and absent (404) in the demo.
+  .
 - The screenshots live in `src/main/resources/static/landing/` (WebP, light and
-  dark). They come from the public demo (fictitious data only) and are
-  regenerated with `cd e2e && node scripts/capture-landing-screenshots.cjs`.
+  dark). They were captured from the public demo (fictitious data only), which was removed in #110;
+  the capture script is in the git tag `archive/demo-final`.
 - Search engines: the landing page should be indexable, so the prod nginx block
   no longer adds `X-Robots-Tag: noindex, nofollow` (staging keeps it). The
   sign-in, registration, reset and admin pages carry their own
@@ -1306,7 +933,7 @@ sudo -u finanzas-deploy env IMAGE_TAG=sha-<shortsha> \
 
 Until the first successful start the deploy script's automatic rollback is not
 meaningful (see the runbook, step 4). After it, `deploy prod sha-<shortsha>`
-works as for the demo: pull, `compose up`, wait for health, roll back to the
+works as for staging: pull, `compose up`, wait for health, roll back to the
 previous tag on failure. Run the "Deploy prod" workflow once with the same sha
 after the cutover so the state file records it.
 
@@ -1317,7 +944,6 @@ From your PC or any host (read-only GET requests, no credentials):
 ```bash
 cd /opt/mis-finanzas   # or any checkout of the repo
 deploy/vps/smoke-check.sh prod https://finanzas.omnigestion.app
-deploy/vps/smoke-check.sh demo https://demo.finanzas.omnigestion.app
 ```
 
 It checks health, that `/login` is the app's own form (not a basic-auth
@@ -1369,7 +995,7 @@ Every **prod** deploy first takes a fresh, verified backup: `deploy.sh` runs
 `sudo -n /opt/mis-finanzas-deploy/backup-postgres.sh` (the same script as the cron
 job) before logging in to GHCR, pulling or touching any container. If it fails, the
 deploy stops (exit 8) and nothing changes; the log names the dump
-(`pre-deploy backup OK: finanzas-<stamp>.dump`). Dev and staging are unchanged.
+(`pre-deploy backup OK: finanzas-<stamp>.dump`). Staging is unchanged.
 
 Why sudo to the existing script instead of something fancier: the dumps directory is
 root-only, and the deploy user only needs to *trigger* a backup, never to read it.
@@ -1622,7 +1248,7 @@ Browsers that still hold the old `mf_device` cookie keep sending it; nginx ignor
 it now and it expires on its own (90 days).
 
 `PROD_PIPELINE_ENABLED` stays unset until you want every merge to `main` that
-passes E2E dev to wait for your approval at "Deploy prod" (12.9, 12.11). The app
+passes E2E staging to wait for your approval at "Deploy prod" (12.9, 12.11). The app
 signs people in itself now, so the interim-instance warning no longer applies,
 but the 12.11 reason (required reviewers need a public repo or a paid plan)
 still does.
@@ -1645,8 +1271,7 @@ A pre-production copy of the multi-user stack on
 **https://staging.finanzas.omnigestion.app**: the same image as prod, the `prod`
 profile, PostgreSQL, the app's own login. It holds **test data only**. Every
 merge to `main` deploys it and runs the browser E2E suite (`e2e/tests/staging`)
-against it while signed in as a dedicated E2E account. The demo (sections 1-11)
-keeps running next to it for now; it goes away in a later change.
+against it while signed in as a dedicated E2E account.
 
 | Piece | Where |
 |---|---|
@@ -1713,7 +1338,7 @@ free -m                                                # "available" must leave 
 docker stats --no-stream
 ```
 
-The demo, prod and staging together stay under about 2.8 GB of limits; the VPS
+Prod and staging together stay under about 2.8 GB of limits; the VPS
 has about 5.6 GB available. If `available` is below 1.5 GB, stop here.
 
 ### 15.3 Environment file
@@ -1733,13 +1358,13 @@ to expand them.
 
 ### 15.4 First start (by hand)
 
-Use the image the demo already runs (it is on the host, so nothing needs a
+Use the image prod already runs (it is on the host, so nothing needs a
 registry login), and the pinned PostgreSQL image (compose runs with
 `--pull never`):
 
 ```bash
 cd /opt/mis-finanzas
-TAG="$(sudo cat /var/lib/mis-finanzas-deploy/dev.tag)"; echo "$TAG"     # sha-<shortsha>
+TAG="$(sudo cat /var/lib/mis-finanzas-deploy/prod.tag)"; echo "$TAG"     # sha-<shortsha>
 docker image inspect "ghcr.io/mcanavari43/mis-finanzas:$TAG" --format '{{.Id}}'
 sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml pull postgres
 sudo -u finanzas-deploy env IMAGE_TAG="$TAG" \
@@ -1869,7 +1494,7 @@ gh secret delete E2E_EMAIL -R mcanavari43/mis-finanzas && gh secret delete E2E_P
 ```
 
 Set `STAGING_ENABLED` **last**: from the next push to `main` the Pipeline runs
-Deploy staging → E2E staging next to the demo jobs, and, if
+Deploy staging → E2E staging and, if
 `PROD_PIPELINE_ENABLED` is on, Deploy prod also waits for E2E staging. Check
 the first run on the VPS:
 
@@ -1901,8 +1526,8 @@ it gets noisy.
   Re-run jobs). As for prod, an image older than the schema refuses to start;
   on staging the simple way out is the data reset below.
 
-- **Pause the Pipeline's staging jobs** (they are skipped, the demo and prod
-  jobs keep working):
+- **Pause the Pipeline's staging jobs** (they are skipped; the prod
+  job keeps working):
 
   ```bash
   gh variable set STAGING_ENABLED -R mcanavari43/mis-finanzas --body false
@@ -1936,19 +1561,3 @@ it gets noisy.
   # and deploy/staging/.env.
   ```
 
-## Notes
-
-- **Security posture.** Several measures limit what the public instance can
-  be used for:
-  - The container listens only on loopback.
-  - It runs as a non-root user with a read-only filesystem, dropped
-    capabilities and a 768 MB memory limit.
-  - It carries no API keys (the demo never stores or reads one).
-  - Only `/actuator/health` is exposed, without details.
-  - nginx rate-limits each client IP to 10 requests/s with a burst of 40.
-- **Forwarded headers.** The demo profile trusts `X-Forwarded-*`
-  (`server.forward-headers-strategy=framework`). nginx overwrites all of these
-  headers, and the app port is only reachable from the host itself.
-- **Changing the reset time.** Edit `DEMO_RESET_CRON` in
-  `deploy/demo/compose.yml` (Spring cron: `sec min hour day month weekday`),
-  then run `up -d`.

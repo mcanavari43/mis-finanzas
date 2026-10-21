@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * R4.5: admin code must not reach any user's financial data. The rule is an allow-list, not a
- * deny-list: from the application's own persistence, service, extraction and demo layers the
+ * deny-list: from the application's own persistence, service and extraction layers the
  * admin package may use ONLY the account types named below, so a new financial repository,
  * service or entity is off limits to it without anyone having to remember to extend a list.
  * Framework and JDK types are not restricted.
@@ -51,7 +51,7 @@ class AdminIsolationArchTest {
             ROOT + ".domain.ContactAddress");
 
     private static final Set<String> GUARDED_PACKAGES = Set.of(
-            ROOT + ".domain", ROOT + ".repository", ROOT + ".service", ROOT + ".extraction", ROOT + ".demo");
+            ROOT + ".domain", ROOT + ".repository", ROOT + ".service", ROOT + ".extraction");
 
     private static JavaClasses classes;
 
@@ -69,7 +69,7 @@ class AdminIsolationArchTest {
 
     private static DescribedPredicate<JavaClass> financialOrUnlistedApplicationType() {
         return new DescribedPredicate<>("application types outside the account types: financial repositories, "
-                + "services, entities, extraction and demo code") {
+                + "services, entities and extraction code") {
             @Override
             public boolean test(JavaClass target) {
                 return GUARDED_PACKAGES.contains(target.getPackageName()) && !isAllowedAccountType(target);

@@ -3,7 +3,6 @@ package com.misfinanzas.expensetracker.admin;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -20,10 +19,9 @@ import java.util.Optional;
 /**
  * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
  * that creates it and nowhere else: never in a redirect, a flash attribute or a URL, and never again
- * from the list (the database holds only a hash). Absent in the demo profile.
+ * from the list (the database holds only a hash).
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/admin/invitations")
 public class AdminInvitationController {
 

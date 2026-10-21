@@ -7,7 +7,6 @@ import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.ContactRequestService.Row;
 import org.springframework.context.MessageSource;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +24,7 @@ import java.util.Optional;
  * it is no longer needed. {@code ?filter=all} lists every request; by default only the open ones (not answered,
  * no accepted invitation) are listed. {@code ?selected=<id>} opens one request's detail; an id that is not a
  * number or matches no request selects nothing. Like the rest of {@code /admin/**}, only {@code ROLE_ADMIN}
- * reaches it (everyone else gets 404); absent in the demo.
+ * reaches it (everyone else gets 404).
  *
  * <p>"Invitar" issues an ordinary invitation (same lifetime, audit entry and pending list as the Invitations
  * tab) with the person's name as its note, and links it to the request. Like there, the link is rendered in
@@ -35,7 +34,6 @@ import java.util.Optional;
  * existed (no channel) keep the detection on their free text.
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/admin/requests")
 public class AdminContactRequestController {
 

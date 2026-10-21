@@ -1,10 +1,8 @@
 # The delivery pipeline for main, one chained graph per push:
 #
-#                                           (skipped unless DEMO_ENABLED)
-#   Unit tests ─────────┐                ┌─► Deploy dev (demo) ─► E2E dev ─────┐
-#   PostgreSQL ITs ─────┼─► Build image ─┤                                     ├─► Deploy prod
-#   Deploy script tests ┘                └─► Deploy staging ─► E2E staging ────┘   (skipped unless enabled)
-#                                            (skipped unless STAGING_ENABLED)
+#   Unit tests ─────────┐
+#   PostgreSQL ITs ─────┼─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
+#   Deploy script tests ┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
 #
 # Staging (staging.finanzas.omnigestion.app, port 9204) runs the production
 # profile on its own PostgreSQL with test data, and its E2E signs in with a
@@ -21,10 +19,10 @@
 # Pull requests do NOT run this workflow: they only need the tests (ci.yml).
 #
 # The image is built ONCE from this push's commit (github.sha) and tagged
-# sha-<shortsha>; dev, staging and prod deploy that same tag, so prod only ever
+# sha-<shortsha>; staging and prod deploy that same tag, so prod only ever
 # gets an image that passed the E2E checks.
 #
-# Environments: dev, staging and prod are referenced so deployments show up in
+# Environments: staging and prod are referenced so deployments show up in
 # the repo's Environments view. On a PRIVATE repo on the Free plan, environment
 # secrets and protection rules are unavailable, so VPS_* (and, until then,
 # E2E_EMAIL / E2E_PASSWORD) are REPOSITORY secrets. A job with `environment:`
@@ -246,135 +244,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy-dev:
-    name: Deploy dev (demo)
-    needs: build
-    # SKIPPED unless the repository variable DEMO_ENABLED is 'true'. The public
-    # demo is off (2026-10-16): it cost pipeline minutes and fixes of its own.
-    # E2E dev is skipped with it. Turning it back on also needs the demo
-    # container running on the VPS (deploy/README.md, demo section).
-    if: vars.DEMO_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: dev
-      url: https://demo.finanzas.omnigestion.app
-    # Dev deploys queue instead of overlapping or cancelling a running one (a
-    # half-finished deploy is worse than a late one). A newer queued run
-    # replaces an older pending one, so the newest image wins.
-    concurrency:
-      group: deploy-dev
-      cancel-in-progress: false
-    # packages: read lets this job's short-lived GITHUB_TOKEN pull from GHCR on
-    # the VPS. The token expires when the job ends; no PAT lives on the VPS.
-    permissions:
-      packages: read
-    steps:
-      - name: Deploy over SSH (pinned host key)
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          SSH_KEY: ${{ secrets.VPS_DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          TAG: ${{ needs.build.outputs.tag }}
-          REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ "$TAG" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error::unexpected image tag: $TAG"; exit 1; }
-          for v in VPS_HOST SSH_KEY KNOWN_HOSTS; do
-            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
-          done
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
-          # The VPS forced command ignores everything except "deploy <env> <tag>".
-          # The registry token travels only over stdin.
-          printf '%s\n%s\n' "$REGISTRY_USER" "$REGISTRY_TOKEN" | ssh \
-            -i ~/.ssh/deploy_key \
-            -o IdentitiesOnly=yes \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            -o ConnectTimeout=20 \
-            "finanzas-deploy@$VPS_HOST" "deploy dev $TAG"
-
-      - name: Remove the SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
-
-  e2e-dev:
-    name: E2E dev
-    needs: deploy-dev
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - project: desktop-chromium
-            browser: chromium
-          - project: iphone-webkit
-            browser: webkit
-    defaults:
-      run:
-        working-directory: e2e
-    env:
-      E2E_BASE_URL: https://demo.finanzas.omnigestion.app
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Install ${{ matrix.browser }}
-        env:
-          BROWSER: ${{ matrix.browser }}
-        run: npx playwright install --with-deps "$BROWSER"
-
-      - name: Wait for the demo (health UP and / -> /dashboard)
-        run: |
-          set -uo pipefail
-          deadline=$((SECONDS + 180))
-          until curl -fsS --max-time 5 "$E2E_BASE_URL/actuator/health" | grep -q '"status":"UP"' &&
-                [ "$(curl -sS --max-time 5 -o /dev/null -w '%{redirect_url}' "$E2E_BASE_URL/")" = "$E2E_BASE_URL/dashboard" ]; do
-            if ((SECONDS >= deadline)); then
-              echo "::error::$E2E_BASE_URL is not ready after 3 minutes"
-              exit 1
-            fi
-            sleep 5
-          done
-          echo "$E2E_BASE_URL is ready"
-
-      # The demo suite writes data (a manual expense); the demo resets nightly.
-      # No login: the demo profile runs an interim permitAll chain today, and
-      # once multi-user auto-login lands the demo stays login-free too.
-      - name: Run the demo E2E tests
-        env:
-          PROJECT: ${{ matrix.project }}
-        run: npx playwright test tests/demo --project="$PROJECT"
-
-      - name: Upload the HTML report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report-dev-${{ matrix.project }}
-          path: e2e/playwright-report/
-          if-no-files-found: ignore
-          retention-days: 7
-
   deploy-staging:
     name: Deploy staging
     needs: build
@@ -394,7 +263,7 @@ jobs:
     steps:
       # deploy.sh waits for /actuator/health on 127.0.0.1:9204 and rolls back to
       # the previous staging tag (failing this job) if it never turns UP. It holds
-      # one VPS-wide lock, so this and the dev deploy run one after the other.
+      # one VPS-wide lock, so two deploys never overlap.
       - name: Deploy over SSH (pinned host key)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -489,7 +358,7 @@ jobs:
 
       # Signs in as the E2E account and creates test data under unique names
       # (run id, attempt, project, retry), cleaning up what the app allows.
-      # List reporter only and NO report upload: off the demo the config records
+      # List reporter only and NO report upload: the config records
       # no trace, screenshot or video, and nothing produced with the staging
       # credentials leaves the runner. GitHub masks the secrets in this log.
       - name: Run the staging E2E tests
@@ -506,9 +375,9 @@ jobs:
 
   deploy-prod:
     name: Deploy prod
-    needs: [build, e2e-dev, e2e-staging]
+    needs: [build, e2e-staging]
     # SKIPPED unless the repository variable PROD_PIPELINE_ENABLED is 'true'.
-    # E2E dev must pass while DEMO_ENABLED is 'true'; E2E staging must pass too once STAGING_ENABLED is 'true'
+    # E2E staging must pass once STAGING_ENABLED is 'true'
     # (while staging is off its jobs are skipped, which must not block prod).
     #
     # On a public repo, configure required reviewers on the `prod` environment
@@ -520,7 +389,6 @@ jobs:
       !cancelled() &&
       vars.PROD_PIPELINE_ENABLED == 'true' &&
       needs.build.result == 'success' &&
-      (vars.DEMO_ENABLED != 'true' || needs.e2e-dev.result == 'success') &&
       (vars.STAGING_ENABLED != 'true' || needs.e2e-staging.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -534,7 +402,7 @@ jobs:
     permissions:
       packages: read
     steps:
-      # The SAME sha-<shortsha> image that dev (and staging) just tested. The VPS refuses
+      # The SAME sha-<shortsha> image that staging just tested. The VPS refuses
       # prod until deploy/prod/compose.yml exists there. deploy.sh waits for
       # /actuator/health on 127.0.0.1:9201; if it never turns UP it rolls back
       # to the previous prod tag and exits non-zero, failing this job.

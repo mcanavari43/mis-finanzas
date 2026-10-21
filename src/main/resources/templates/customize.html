@@ -15,7 +15,6 @@
     <p class="notice notice-error" role="alert" th:if="${error != null}" th:text="#{${error}(${errorArg})}">
         Refused.</p>
 
-    <!-- Category management does not exist in the demo (its routes answer 404): there the page edits budgets only. -->
     <section class="card empty-state" th:if="${rows.isEmpty()}">
         <p th:text="#{categories.empty}">You have no categories yet.</p>
     </section>
@@ -65,7 +64,7 @@
                 <span class="fieldError" th:if="${invalidLimits != null and invalidLimits.contains(c.id)}"
                       th:text="#{budgets.limitInvalid}">Invalid limit</span>
             </div>
-            <details class="category-actions" th:unless="${demoMode}">
+            <details class="category-actions">
                 <summary th:text="#{categories.edit}">Edit</summary>
                 <form class="category-action" th:action="@{/categories/{id}/rename(id=${c.id})}" method="post">
                     <label class="field-label" th:for="'rename-' + ${c.id}" th:text="#{categories.rename}">Rename</label>
@@ -148,7 +147,7 @@
         </p>
     </form>
 
-    <form class="card form" th:unless="${demoMode}" th:action="@{/categories}" method="post">
+    <form class="card form" th:action="@{/categories}" method="post">
         <h2 class="card-title" th:text="#{customize.newCategory}">+ New category</h2>
         <div class="field">
             <label class="field-label" for="new-category-name" th:text="#{categories.name}">Name</label>

@@ -7,7 +7,6 @@ import com.misfinanzas.expensetracker.service.RegistrationRejectedException;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -25,14 +24,13 @@ import java.util.Locale;
  * link (read-only) and renders the form with the token in a hidden field;
  * {@code POST /register} redeems it, so the token travels in a query string
  * once (the invitation link) and in a request body afterwards, never in a URL
- * this controller builds. Absent in the demo profile (the route answers 404).
+ * this controller builds.
  *
  * <p>Failed attempts on either verb are throttled per remote address ({@value #ATTEMPT_LIMIT} per
  * 15 minutes). Invalid, used, revoked, expired and unknown links are
  * indistinguishable. Neither the token nor a password is ever logged or echoed.
  */
 @Controller
-@Profile("!demo")
 @RequestMapping("/register")
 public class RegistrationController {
 

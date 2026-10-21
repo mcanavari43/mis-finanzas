@@ -74,12 +74,6 @@ class CryptoConfigTest {
         });
     }
 
-    @Test
-    void theDemoProfileNeedsNoKeyAndHasNoCipher() {
-        runner.withInitializer(context -> context.getEnvironment().setActiveProfiles("demo"))
-                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(SecretCipher.class));
-    }
-
     private static Throwable rootCause(Throwable t) {
         Throwable cause = t;
         while (cause.getCause() != null) {

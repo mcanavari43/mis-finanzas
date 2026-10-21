@@ -6,7 +6,6 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -17,8 +16,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -28,9 +25,8 @@ import static org.mockito.Mockito.when;
 class UserTonePreferenceResolverTest {
 
     private final UserRepository users = mock(UserRepository.class);
-    private final MockEnvironment environment = new MockEnvironment();
     private final UserTonePreferenceResolver resolver =
-            new UserTonePreferenceResolver(users, new CookieTonePreferenceResolver(), environment);
+            new UserTonePreferenceResolver(users, new CookieTonePreferenceResolver());
     private final MockHttpServletRequest request = new MockHttpServletRequest();
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -113,16 +109,4 @@ class UserTonePreferenceResolverTest {
         verifyNoInteractions(users);
     }
 
-    @Test
-    void inTheDemoEveryVisitorIsTheSameUser_soTheToneStaysInTheVisitorsCookie() {
-        environment.setActiveProfiles("demo");
-        request.setCookies(new Cookie("tone", "angry"));
-
-        assertThat(resolver.resolve(request)).isEqualTo(Tone.ANGRY);
-        resolver.store(request, response, Tone.PASSIVE);
-
-        assertThat(response.getHeader("Set-Cookie")).contains("tone=passive");
-        verify(users, never()).updateTone(anyLong(), anyString());
-        verify(users, never()).findToneById(anyLong());
-    }
 }

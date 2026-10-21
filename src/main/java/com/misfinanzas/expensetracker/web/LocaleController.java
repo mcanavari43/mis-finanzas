@@ -24,7 +24,7 @@ import java.util.Locale;
  * redirects back to whichever page the switch was requested from, so the
  * UI language changes without a restart or data loss. A signed-in account's
  * default categories follow the new language (see
- * {@link DefaultCategoriesOnLanguageSwitch}; absent in the demo profile).
+ * {@link DefaultCategoriesOnLanguageSwitch}).
  */
 @Controller
 public class LocaleController {

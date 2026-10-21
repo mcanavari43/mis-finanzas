@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for smoke-check.sh against a stubbed curl: a healthy demo and prod
+# Tests for smoke-check.sh against a stubbed curl: a healthy prod and staging
 # pass, and each way an instance can be wrong makes it fail. Nothing is
 # contacted. Run from anywhere:
 #
@@ -66,12 +66,6 @@ healthy_common() {
   route "$1/manifest.webmanifest" 200 '{}'
 }
 
-healthy_demo() { # healthy_demo <base> [extra headers...]
-  local base="$1"; shift
-  healthy_common "$base"
-  route "$base/" 200 '<html>demo</html>' "${SECURITY_HEADERS[@]}" "$@"
-}
-
 healthy_prod() { # healthy_prod <base>
   local base="$1"
   healthy_common "$base"
@@ -112,16 +106,10 @@ check() { # check <description> <condition...>
 rc_is() { [[ "$RC" == "$1" ]]; }
 reports() { [[ "$OUT" == *"$1"* ]]; }
 
-DEMO=https://demo.example.org
 PROD=https://finanzas.example.org
 STAGING=https://staging.example.org
 
 # ---------- healthy instances pass ----------
-new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"
-run_smoke demo "$DEMO"
-check "a healthy demo passes" rc_is 0
-check "  ... and reports no failure" bash -c "[[ '$OUT' != *FAIL* ]]"
-
 new_case; healthy_prod "$PROD"; http_redirect "$PROD"
 run_smoke prod "$PROD/"
 check "a healthy prod passes (trailing slash accepted)" rc_is 0
@@ -245,22 +233,6 @@ new_case; healthy_prod "$PROD"
 run_smoke prod "$PROD"
 check "plain http that does not redirect fails" rc_is 1
 
-new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/" 302 '' "location: $DEMO/login"
-run_smoke demo "$DEMO"
-check "a demo that asks for a login fails" rc_is 1
-
-new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/login" 200 '<form>'
-run_smoke demo "$DEMO"
-check "a demo that serves the login page fails" rc_is 1
-
-new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/settings" 200 '<form>'
-run_smoke demo "$DEMO"
-check "a demo that serves settings fails" rc_is 1
-
-new_case; healthy_demo "$DEMO"; http_redirect "$DEMO"; route "$DEMO/contacto" 200 '<form>'
-run_smoke demo "$DEMO"
-check "a demo that serves the contact form fails" rc_is 1
-
 new_case; healthy_prod "$STAGING"; http_redirect "$STAGING"
 run_smoke staging "$STAGING"
 check "staging without the noindex header fails" rc_is 1
@@ -279,8 +251,8 @@ run_smoke staging "$STAGING"
 check "staging behind a proxy password prompt fails" rc_is 1
 
 # ---------- usage ----------
-for args in "" "demo" "stage https://x.example.org" "demo not-a-url" "demo ftp://x.example.org" \
-  "demo https://x.example.org/path" "demo https://x.example.org extra"; do
+for args in "" "prod" "stage https://x.example.org" "prod not-a-url" "prod ftp://x.example.org" \
+  "prod https://x.example.org/path" "prod https://x.example.org extra"; do
   new_case
   # shellcheck disable=SC2086  # the words are split on purpose
   run_smoke $args

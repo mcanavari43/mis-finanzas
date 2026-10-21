@@ -18,7 +18,4 @@ public interface ReceiptExtractionService {
 
     /** True when the user has saved a provider key, so scanning can work for them. */
     boolean hasKey(long userId);
-
-    /** True when receipts are never read (the public demo); the UI then offers manual entry only. */
-    boolean isDisabled();
 }

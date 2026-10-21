@@ -3,7 +3,6 @@ package com.misfinanzas.expensetracker.admin;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
@@ -14,7 +13,6 @@ import org.springframework.web.bind.annotation.ModelAttribute;
  */
 @ControllerAdvice(assignableTypes = {AdminUserController.class, AdminInvitationController.class,
         AdminContactRequestController.class})
-@Profile("!demo")
 public class AdminNavAdvice {
 
     private final ObjectProvider<ContactRequestService> requests;

@@ -2,10 +2,8 @@ package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
-import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
-import com.misfinanzas.expensetracker.security.DemoAutoLoginFilter;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
@@ -21,7 +19,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.server.CookieSameSiteSupplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -43,7 +40,6 @@ import org.springframework.security.web.authentication.rememberme.JdbcTokenRepos
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
 import org.springframework.web.servlet.LocaleResolver;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -60,14 +56,10 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
 /**
- * Authentication for everything except the public demo. Two chains share
- * {@link #common}: the production chain (form login by email, CSRF tokens,
- * DB-backed remember-me, session registry) and the demo chain, which signs
- * every visitor in as the demo user.
+ * Authentication: form login by email, CSRF tokens, DB-backed remember-me and a session registry, plus a
+ * separate chain for the static files of the PWA shell. Both share {@link #common}.
  *
  * <p>CSRF uses Spring Security's default session-backed token (rendered by
  * Thymeleaf's {@code th:action}); there is no origin check any more.
@@ -90,7 +82,7 @@ public class SecurityConfig {
     };
 
     /**
-     * Static files of the PWA shell: served by {@link #staticAssetsFilterChain} (and by the demo chain). That chain
+     * Static files of the PWA shell: served by {@link #staticAssetsFilterChain}. That chain
      * is permitAll, so never map a controller under these prefixes.
      */
     private static final String[] STATIC_PATHS = {"/css/**", "/js/**", "/icons/**", "/landing/**", "/manifest.webmanifest"};
@@ -122,14 +114,12 @@ public class SecurityConfig {
         return CookieSameSiteSupplier.ofLax().whenHasName(REMEMBER_ME_COOKIE);
     }
 
-    /** Also present in the demo: the upload limit lives in a controller, whatever the profile. */
     @Bean
     public RateLimiter rateLimiter(Clock clock) {
         return new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
 
     @Bean
-    @Profile("!demo")
     public PersistentTokenRepository persistentTokenRepository(DataSource dataSource) {
         JdbcTokenRepositoryImpl repository = new JdbcTokenRepositoryImpl();
         repository.setDataSource(dataSource);
@@ -144,17 +134,14 @@ public class SecurityConfig {
     }
 
     @Bean
-    @Profile("!demo")
     public SessionRevoker sessionRevoker(SessionRegistry sessionRegistry, PersistentTokenRepository tokens) {
         return new SessionRevoker(sessionRegistry, tokens);
     }
 
     /**
      * Runs on form login and on remember-me sign-in: an account without categories gets the default ones.
-     * Not in the demo, whose seeder brings the demo user's categories.
      */
     @Bean
-    @Profile("!demo")
     public DefaultCategoriesOnSignIn defaultCategoriesOnSignIn(CategoryService categoryService,
                                                                LocaleResolver localeResolver) {
         return new DefaultCategoriesOnSignIn(categoryService, localeResolver);
@@ -162,16 +149,13 @@ public class SecurityConfig {
 
     /**
      * Runs when the ES/IT switch changes the language: the signed-in account's default categories follow it.
-     * Not in the demo, whose one account is shared by every visitor.
      */
     @Bean
-    @Profile("!demo")
     public DefaultCategoriesOnLanguageSwitch defaultCategoriesOnLanguageSwitch(CategoryService categoryService) {
         return new DefaultCategoriesOnLanguageSwitch(categoryService);
     }
 
     @Bean
-    @Profile("!demo")
     public PersistentTokenBasedRememberMeServices rememberMeServices(
             UserDetailsService userDetailsService, PersistentTokenRepository tokens,
             DefaultCategoriesOnSignIn onSignIn, Clock clock,
@@ -194,7 +178,6 @@ public class SecurityConfig {
      */
     @Bean
     @Order(1)
-    @Profile("!demo")
     public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http) throws Exception {
         common(http);
         http.securityMatcher(staticPathMatchers())
@@ -213,7 +196,6 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    @Profile("!demo")
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
                                               SessionRegistry sessionRegistry, RateLimiter rateLimiter,
                                               UserRepository users, Clock clock,
@@ -225,7 +207,6 @@ public class SecurityConfig {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         // The public landing page (LandingController); a signed-in user is sent on to the dashboard.
-                        // Production chain only: the demo signs every visitor in, so its "/" stays the dashboard.
                         .requestMatchers(LANDING_PATH).permitAll()
                         // The privacy notice (PrivacyController): exactly this path, readable before signing up.
                         .requestMatchers(PrivacyController.PATH).permitAll()
@@ -274,38 +255,6 @@ public class SecurityConfig {
         LinkedHashMap<RequestMatcher, AccessDeniedHandler> byPath = new LinkedHashMap<>();
         byPath.put(adminPaths, hiddenAdmin);
         return new RequestMatcherDelegatingAccessDeniedHandler(byPath, new AccessDeniedHandlerImpl());
-    }
-
-    /**
-     * Demo chain: no form login, remember-me or logout. {@link DemoAutoLoginFilter}
-     * signs every request in as the seeded demo user before anonymous handling,
-     * so the usual authorization and CSRF still apply. The filter is created
-     * here with {@code new} and is deliberately not a bean (see its javadoc).
-     */
-    @Bean
-    @Profile("demo")
-    public SecurityFilterChain demoFilterChain(HttpSecurity http, UserRepository users) throws Exception {
-        common(http);
-        http.authorizeHttpRequests(requests -> requests
-                        .requestMatchers(PUBLIC_PATHS).permitAll()
-                        .requestMatchers(STATIC_PATHS).permitAll()
-                        .anyRequest().authenticated())
-                .addFilterBefore(new DemoAutoLoginFilter(demoUserSupplier(users)), AnonymousAuthenticationFilter.class);
-        return http.build();
-    }
-
-    /** Looks the demo user up once; fails closed if the bootstrap did not create it. */
-    private static Supplier<AppUserPrincipal> demoUserSupplier(UserRepository users) {
-        AtomicReference<AppUserPrincipal> cached = new AtomicReference<>();
-        return () -> {
-            AppUserPrincipal principal = cached.get();
-            if (principal == null) {
-                principal = users.findByEmail(UserBootstrap.DEMO_EMAIL).map(AppUserPrincipal::from)
-                        .orElseThrow(() -> new IllegalStateException("The demo user has not been created"));
-                cached.set(principal);
-            }
-            return principal;
-        };
     }
 
     /**

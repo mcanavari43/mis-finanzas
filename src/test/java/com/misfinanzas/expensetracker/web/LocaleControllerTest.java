@@ -23,7 +23,7 @@ class LocaleControllerTest {
     @Mock
     private LocaleResolver localeResolver;
 
-    /** Without the language-switch hook, as in the demo profile. */
+    /** Without the language-switch hook. */
     private LocaleController controller() {
         return new LocaleController(localeResolver, new StaticListableBeanFactory()
                 .getBeanProvider(DefaultCategoriesOnLanguageSwitch.class));

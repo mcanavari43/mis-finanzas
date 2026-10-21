@@ -30,7 +30,6 @@ import com.misfinanzas.expensetracker.service.TransactionService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -101,9 +100,8 @@ public class ServiceConfig {
         return new TransactionService(transactionRepository, categoryNormalizer);
     }
 
-    /** Per-user AI keys. No cipher exists in the demo profile, so neither does this service. */
+    /** Per-user AI keys. */
     @Bean
-    @Profile("!demo")
     public AiSettingsService aiSettingsService(UserAiSettingsRepository repository, SecretCipher cipher,
                                                Clock clock) {
         return new AiSettingsService(repository, cipher, clock);
@@ -111,13 +109,11 @@ public class ServiceConfig {
 
     /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
     @Bean
-    @Profile("!demo")
     public AccountAuditRecorder accountAuditRecorder(AccountAuditRepository audit, Clock clock) {
         return new AccountAuditRecorder(audit, clock);
     }
 
     @Bean
-    @Profile("!demo")
     public TokenCodec tokenCodec() {
         return new TokenCodec();
     }
@@ -125,10 +121,8 @@ public class ServiceConfig {
     /**
      * Invitations live {@code app.tokens.invitation-ttl} (48 hours by default) and password-reset links
      * {@code app.tokens.reset-ttl} (24 hours). Neither may exceed 48 hours: startup fails otherwise.
-     * No accounts are issued in the demo.
      */
     @Bean
-    @Profile("!demo")
     public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
                                                    @Value("${app.tokens.invitation-ttl:48h}") Duration invitationTtl,
                                                    @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl) {
@@ -136,14 +130,12 @@ public class ServiceConfig {
     }
 
     @Bean
-    @Profile("!demo")
     public PasswordPolicy passwordPolicy() {
         return PasswordPolicy.bundled();
     }
 
-    /** Invitation-only sign-up. There is no registration in the demo profile. */
+    /** Invitation-only sign-up. */
     @Bean
-    @Profile("!demo")
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock,
@@ -165,7 +157,6 @@ public class ServiceConfig {
 
     /** Changing one's own password; also the second half of a reset-link redemption. */
     @Bean
-    @Profile("!demo")
     public PasswordChangeService passwordChangeService(UserRepository users, AccountTokenService tokens,
                                                        PasswordEncoder encoder, PasswordPolicy policy,
                                                        SessionRevoker sessionRevoker, RateLimiter limiter,
@@ -174,18 +165,16 @@ public class ServiceConfig {
                 transactionManager, clock);
     }
 
-    /** Redemption of an admin-issued reset link. There is no reset in the demo profile. */
+    /** Redemption of an admin-issued reset link. */
     @Bean
-    @Profile("!demo")
     public PasswordResetService passwordResetService(AccountTokenService tokens, UserRepository users,
                                                      PasswordChangeService passwordChange,
                                                      AccountAuditRecorder audit) {
         return new PasswordResetService(tokens, users, passwordChange, audit);
     }
 
-    /** The "Quiero usarla" requests. Not in the demo, which has no landing page and no admin panel. */
+    /** The "Quiero usarla" requests. */
     @Bean
-    @Profile("!demo")
     public ContactRequestService contactRequestService(ContactRequestRepository requests,
                                                        AccountTokenRepository tokens, AccountAuditRecorder audit,
                                                        Clock clock) {
@@ -196,10 +185,9 @@ public class ServiceConfig {
      * Account administration. Invitation and reset links are built from {@code app.public-base-url},
      * never from the request, so a forged Host header cannot redirect them. There is no default: startup
      * fails if it is missing, not an absolute URL, or plain http for anything but localhost (and under the
-     * prod profile it must be https). There is no admin panel in the demo profile.
+     * prod profile it must be https).
      */
     @Bean
-    @Profile("!demo")
     public AdminAccountService adminAccountService(UserRepository users, AccountTokenService tokens,
                                                    AccountAuditRepository audit, AccountAuditRecorder recorder,
                                                    ContactRequestService contactRequests,
