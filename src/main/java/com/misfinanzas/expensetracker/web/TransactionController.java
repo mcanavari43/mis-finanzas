@@ -9,6 +9,12 @@ import com.misfinanzas.expensetracker.service.TransactionService;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.MessageSource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -19,8 +25,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.YearMonth;
+import java.util.Locale;
 
 /**
  * Manual income/expense entry, edit, delete, and the ledger list (spec:
@@ -39,6 +47,9 @@ import java.time.YearMonth;
  * user lands on the month of the first installment. Editing an installment
  * edits only that row; deleting one takes a {@link DeleteScope} (only this
  * one, or this and the following ones).
+ *
+ * <p>{@code export.csv} downloads the same transactions the ledger shows for
+ * the same range (issue #31), written by {@link TransactionCsvWriter}.
  */
 @Controller
 @RequestMapping("/transactions")
@@ -46,13 +57,16 @@ public class TransactionController {
 
     private static final Logger log = LoggerFactory.getLogger(TransactionController.class);
     private static final String LEDGER = "/transactions";
+    private static final MediaType CSV = new MediaType("text", "csv", StandardCharsets.UTF_8);
 
     private final TransactionService transactionService;
     private final Clock clock;
+    private final MessageSource messages;
 
-    public TransactionController(TransactionService transactionService, Clock clock) {
+    public TransactionController(TransactionService transactionService, Clock clock, MessageSource messages) {
         this.transactionService = transactionService;
         this.clock = clock;
+        this.messages = messages;
     }
 
     @GetMapping("/new")
@@ -143,11 +157,7 @@ public class TransactionController {
                        @RequestParam(required = false) String from,
                        @RequestParam(required = false) String to,
                        Model model) {
-        LedgerRange range = LedgerRange.resolve(period, from, to, clock);
-        if (range.noticeKey() != null) {
-            log.warn("Rejected ledger range from={} to={}, showing the current month", LogSanitizer.clean(from),
-                    LogSanitizer.clean(to));
-        }
+        LedgerRange range = ledgerRange(period, from, to);
         model.addAttribute("range", range);
         model.addAttribute("rangeNotice", range.noticeKey());
         model.addAttribute("previousPeriod", range.previousMonth().toString());
@@ -155,6 +165,42 @@ public class TransactionController {
         model.addAttribute("transactions", transactionService.transactionsInPeriod(userId, range.from(), range.to()));
         model.addAttribute("summaries", transactionService.ledgerSummary(userId, range.from(), range.to()));
         return "ledger";
+    }
+
+    /** The ledger's range as a CSV download; an invalid range falls back to the current month like the ledger. */
+    @GetMapping("/export.csv")
+    public ResponseEntity<byte[]> export(@CurrentUserId long userId,
+                                         @RequestParam(required = false) String period,
+                                         @RequestParam(required = false) String from,
+                                         @RequestParam(required = false) String to,
+                                         Locale locale) {
+        LedgerRange range = ledgerRange(period, from, to);
+        byte[] csv = new TransactionCsvWriter(messages, locale)
+                .write(transactionService.transactionsInPeriod(userId, range.from(), range.to()));
+        ContentDisposition attachment = ContentDisposition.attachment().filename(exportFilename(range)).build();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(CSV)
+                .header(HttpHeaders.CONTENT_DISPOSITION, attachment.toString())
+                .body(csv);
+    }
+
+    private LedgerRange ledgerRange(String period, String from, String to) {
+        LedgerRange range = LedgerRange.resolve(period, from, to, clock);
+        if (range.noticeKey() != null) {
+            log.warn("Rejected ledger range from={} to={}, showing the current month", LogSanitizer.clean(from),
+                    LogSanitizer.clean(to));
+        }
+        return range;
+    }
+
+    /**
+     * {@code transactions-2026-10.csv} for a month, {@code transactions-2026-10-01_2026-10-24.csv} for a custom
+     * range: built only from the parsed dates, so always plain ASCII.
+     */
+    static String exportFilename(LedgerRange range) {
+        String label = range.custom() ? range.from() + "_" + range.to() : range.month().toString();
+        return "transactions-" + label + ".csv";
     }
 
     /**
