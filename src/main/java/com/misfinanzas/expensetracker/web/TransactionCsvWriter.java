@@ -6,20 +6,27 @@ import org.springframework.context.MessageSource;
 
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.text.DecimalFormatSymbols;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * The ledger's transactions as a CSV file for spreadsheets (issue #31).
  *
- * <p>RFC 4180: comma separator, CRLF line endings, and a field is quoted when it
- * holds a comma, a quote, CR or LF (embedded quotes doubled). The bytes are
- * UTF-8 with a BOM so Excel reads accents correctly.
+ * <p>RFC 4180 layout: CRLF line endings, and a field is quoted when it holds a
+ * comma, a semicolon, a quote, CR or LF (embedded quotes doubled). The bytes
+ * are UTF-8 with a BOM so Excel reads accents correctly.
+ *
+ * <p>The separator and decimal mark follow the user's language the way Excel
+ * reads a double-clicked file: where the decimal mark is a comma (Spanish,
+ * Italian) the list separator is {@code ;} and amounts are {@code 1234,50};
+ * otherwise {@code ,} and {@code 1234.50}. A comma file opened in a Spanish
+ * Excel lands in one column, and a dot amount there reads as thousands.
  *
  * <p>The header and the type and installment cells use the user's language,
  * like the ledger; the values a spreadsheet computes with stay
- * locale-independent: ISO dates and plain decimal amounts with a dot
- * ({@code 1234.50}). The amount is the stored one, always positive: the type
+ * free of grouping and symbols: ISO dates and plain decimal amounts. The
+ * amount is the stored one, always positive: the type
  * column says whether it is an income or an expense. The installment cell is
  * the ledger's label ("Cuota 3 de 12") rather than "3/12", which Excel would
  * turn into a date.
@@ -37,10 +44,14 @@ final class TransactionCsvWriter {
 
     private final MessageSource messages;
     private final Locale locale;
+    private final char decimalMark;
+    private final String separator;
 
     TransactionCsvWriter(MessageSource messages, Locale locale) {
         this.messages = messages;
         this.locale = locale;
+        this.decimalMark = DecimalFormatSymbols.getInstance(locale).getDecimalSeparator() == ',' ? ',' : '.';
+        this.separator = decimalMark == ',' ? ";" : ",";
     }
 
     byte[] write(List<Transaction> transactions) {
@@ -49,11 +60,11 @@ final class TransactionCsvWriter {
                 text(message("confirm.concept")), text(message("ledger.amount")), text(message("ledger.currency")),
                 text(message("confirm.installments.legend")));
         for (Transaction tx : transactions) {
-            row(csv, quote(tx.getDate().toString()),
+            row(csv, tx.getDate().toString(),
                     text(message(tx.getType() == TransactionType.INCOME ? "confirm.type.income" : "confirm.type.expense")),
                     text(tx.getCategory() != null ? tx.getCategory().getDisplayName() : null),
                     text(tx.getConcept()),
-                    quote(tx.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString()),
+                    amount(tx),
                     text(tx.getCurrency()),
                     text(installment(tx)));
         }
@@ -69,12 +80,20 @@ final class TransactionCsvWriter {
                 new Object[] {tx.getInstallmentNumber(), tx.getSeries().getInstallmentCount()}, locale);
     }
 
+    /**
+     * The stored amount with two decimals and the language's decimal mark, no grouping. Never quoted: the mark
+     * is a comma only when the separator is a semicolon.
+     */
+    private String amount(Transaction tx) {
+        return tx.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', decimalMark);
+    }
+
     private String message(String key) {
         return messages.getMessage(key, null, locale);
     }
 
-    private static void row(StringBuilder csv, String... cells) {
-        csv.append(String.join(",", cells)).append(CRLF);
+    private void row(StringBuilder csv, String... cells) {
+        csv.append(String.join(separator, cells)).append(CRLF);
     }
 
     /** A user-visible text cell, guarded against formula injection. */
@@ -85,9 +104,9 @@ final class TransactionCsvWriter {
         return quote(FORMULA_TRIGGERS.indexOf(value.charAt(0)) >= 0 ? "'" + value : value);
     }
 
-    /** The field as RFC 4180 needs it: quoted only when it holds a comma, a quote, CR or LF. */
+    /** The field as RFC 4180 needs it: quoted only when it holds either separator, a quote, CR or LF. */
     static String quote(String value) {
-        if (value.indexOf(',') < 0 && value.indexOf('"') < 0 && value.indexOf('\r') < 0 && value.indexOf('\n') < 0) {
+        if (value.indexOf(',') < 0 && value.indexOf(';') < 0 && value.indexOf('"') < 0 && value.indexOf('\r') < 0 && value.indexOf('\n') < 0) {
             return value;
         }
         return '"' + value.replace("\"", "\"\"") + '"';

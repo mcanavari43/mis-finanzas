@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TransactionCsvWriterTest {
 
     private static final Locale SPANISH = Locale.forLanguageTag("es");
-    private static final String HEADER = TransactionCsvWriter.BOM + "Fecha,Tipo,Categoría,Descripción,Importe,Moneda,Cuotas\r\n";
+    private static final String HEADER = TransactionCsvWriter.BOM + "Fecha;Tipo;Categoría;Descripción;Importe;Moneda;Cuotas\r\n";
 
     private final ResourceBundleMessageSource messages = messages();
 
@@ -34,15 +34,23 @@ class TransactionCsvWriterTest {
     }
 
     @Test
-    void writesOneCrlfRowPerTransaction_withIsoDatesAndPlainDecimalAmounts() {
+    void writesOneCrlfRowPerTransaction_withIsoDatesAndPlainDecimalAmounts_inExcelsSpanishConvention() {
         Transaction expense = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("1234.5"), "EUR",
                 LocalDate.of(2026, 10, 3), "Mercadona", new Category(1L, "Supermercado", "supermercado"));
         Transaction income = new Transaction(1L, TransactionType.INCOME, new BigDecimal("2400.00"), "USD",
                 LocalDate.of(2026, 10, 1), "", null);
 
         assertThat(csv(SPANISH, expense, income)).isEqualTo(HEADER
-                + "2026-10-03,Gasto,Supermercado,Mercadona,1234.50,EUR,\r\n"
-                + "2026-10-01,Ingreso,,,2400.00,USD,\r\n");
+                + "2026-10-03;Gasto;Supermercado;Mercadona;1234,50;EUR;\r\n"
+                + "2026-10-01;Ingreso;;;2400,00;USD;\r\n");
+    }
+
+    @Test
+    void usesCommasAndADotDecimal_whereTheLanguageWritesDecimalsWithADot() {
+        Transaction expense = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("1234.5"), "EUR",
+                LocalDate.of(2026, 10, 3), "Mercadona", new Category(1L, "Supermercado", "supermercado"));
+
+        assertThat(csv(Locale.ENGLISH, expense)).endsWith("\r\n2026-10-03,Gasto,Supermercado,Mercadona,1234.50,EUR,\r\n");
     }
 
     @Test
@@ -52,9 +60,9 @@ class TransactionCsvWriterTest {
         Transaction third = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("100.00"), "EUR",
                 LocalDate.of(2026, 10, 1), "Notebook", new Category(1L, "Tecnología", "tecnologia"), series, 3);
 
-        assertThat(csv(SPANISH, third)).endsWith("2026-10-01,Gasto,Tecnología,Notebook,100.00,EUR,Cuota 3 de 12\r\n");
-        assertThat(csv(Locale.ITALIAN, third)).startsWith(TransactionCsvWriter.BOM + "Data,Tipo,Categoria,Descrizione,Importo,Valuta,Rate\r\n")
-                .endsWith(",Spesa,Tecnología,Notebook,100.00,EUR,Rata 3 di 12\r\n");
+        assertThat(csv(SPANISH, third)).endsWith("2026-10-01;Gasto;Tecnología;Notebook;100,00;EUR;Cuota 3 de 12\r\n");
+        assertThat(csv(Locale.ITALIAN, third)).startsWith(TransactionCsvWriter.BOM + "Data;Tipo;Categoria;Descrizione;Importo;Valuta;Rate\r\n")
+                .endsWith(";Spesa;Tecnología;Notebook;100,00;EUR;Rata 3 di 12\r\n");
     }
 
     @Test
@@ -64,7 +72,7 @@ class TransactionCsvWriterTest {
                 new Category(1L, "Ocio, salidas", "ocio salidas"));
 
         assertThat(csv(SPANISH, tx)).endsWith(
-                "2026-10-02,Gasto,\"Ocio, salidas\",\"Cena \"\"La Esquina\"\", con amigos\r\nsegunda línea\",9.99,EUR,\r\n");
+                "2026-10-02;Gasto;\"Ocio, salidas\";\"Cena \"\"La Esquina\"\", con amigos\r\nsegunda línea\";9,99;EUR;\r\n");
     }
 
     @ParameterizedTest
@@ -78,12 +86,13 @@ class TransactionCsvWriterTest {
         Transaction tx = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("-5.00"), "EUR",
                 LocalDate.of(2026, 10, 2), "=1+1", new Category(1L, "@Ocio", "ocio"));
 
-        assertThat(csv(SPANISH, tx)).endsWith(",Gasto,'@Ocio,'=1+1,-5.00,EUR,\r\n");
+        assertThat(csv(SPANISH, tx)).endsWith(";Gasto;'@Ocio;'=1+1;-5,00;EUR;\r\n");
     }
 
     @Test
     void leavesOrdinaryTextUntouched() {
         assertThat(TransactionCsvWriter.text("Café a 3 = 1,50?")).isEqualTo("\"Café a 3 = 1,50?\"");
+        assertThat(TransactionCsvWriter.text("Pan; leche")).isEqualTo("\"Pan; leche\"");
         assertThat(TransactionCsvWriter.text("Mercadona")).isEqualTo("Mercadona");
         assertThat(TransactionCsvWriter.text("")).isEmpty();
         assertThat(TransactionCsvWriter.text(null)).isEmpty();

@@ -65,7 +65,7 @@ class TransactionExportControllerTest {
 
         assertThat(new String(body, StandardCharsets.UTF_8))
                 .startsWith(TransactionCsvWriter.BOM)
-                .endsWith("\r\n2026-07-14,Gasto,Ocio,Cines Yelmo,9.99,EUR,\r\n");
+                .endsWith("\r\n2026-07-14;Gasto;Ocio;Cines Yelmo;9,99;EUR;\r\n");
         verify(transactionService).transactionsInPeriod(1L, LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 31));
     }
 
