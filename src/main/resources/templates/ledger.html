@@ -69,6 +69,15 @@
         </div>
     </section>
 
+    <!-- Downloads the range shown above, carrying it the same way as the edit links. -->
+    <div class="ledger-export" th:unless="${transactions.isEmpty()}">
+        <a class="button button-ghost button-small" download
+           th:href="${range.custom()}
+                ? @{/transactions/export.csv(from=${range.from()},to=${range.to()})}
+                : @{/transactions/export.csv(period=${range.month()})}"
+           th:text="#{ledger.export}">Export CSV</a>
+    </div>
+
     <section class="card empty-state" th:if="${transactions.isEmpty()}">
         <p th:text="#{ledger.empty}">No transactions in this period.</p>
         <div class="actions">
