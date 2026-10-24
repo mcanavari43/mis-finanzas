@@ -7,7 +7,15 @@
 <body>
 <th:block th:replace="~{fragments/layout :: appChrome('ledger')}"></th:block>
 <main id="main" class="page">
-    <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
+    <div class="page-header">
+        <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
+        <!-- Downloads the range shown below, carrying it the same way as the edit links. -->
+        <a class="button button-ghost button-small" download th:unless="${transactions.isEmpty()}"
+           th:href="${range.custom()}
+                ? @{/transactions/export.csv(from=${range.from()},to=${range.to()})}
+                : @{/transactions/export.csv(period=${range.month()})}"
+           th:text="#{ledger.export}">Export CSV</a>
+    </div>
 
     <p class="notice notice-warning" role="status" th:if="${rangeNotice != null}" th:text="#{${rangeNotice}}">
         Invalid range.
@@ -68,15 +76,6 @@
             </span>
         </div>
     </section>
-
-    <!-- Downloads the range shown above, carrying it the same way as the edit links. -->
-    <div class="ledger-export" th:unless="${transactions.isEmpty()}">
-        <a class="button button-ghost button-small" download
-           th:href="${range.custom()}
-                ? @{/transactions/export.csv(from=${range.from()},to=${range.to()})}
-                : @{/transactions/export.csv(period=${range.month()})}"
-           th:text="#{ledger.export}">Export CSV</a>
-    </div>
 
     <section class="card empty-state" th:if="${transactions.isEmpty()}">
         <p th:text="#{ledger.empty}">No transactions in this period.</p>

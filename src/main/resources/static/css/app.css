@@ -1534,11 +1534,6 @@ input[type="month"]:focus {
     grid-column: 1 / -1;
 }
 
-.ledger-export {
-    display: flex;
-    justify-content: flex-end;
-}
-
 .ledger-summary {
     display: grid;
     gap: var(--space-2);
