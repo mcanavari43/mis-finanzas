@@ -129,6 +129,19 @@
                 </ul>
             </details>
         </div>
+        <!-- The same expenses split by the categories' kind (set on the Customize page). -->
+        <ul class="legend legend-plain kind-split" th:unless="${breakdown.isEmpty()}">
+            <li>
+                <span class="legend-name" th:text="#{dashboard.fixedSpending}">Fixed expenses</span>
+                <span class="legend-value amount"
+                      th:text="${#numbers.formatDecimal(kindSplit.fixed(), 1, 'DEFAULT', 2, 'DEFAULT')} + ' ' + ${selectedCurrency} + ' · ' + ${kindSplit.fixedPercentage()} + '%'">0.00 EUR · 0%</span>
+            </li>
+            <li>
+                <span class="legend-name" th:text="#{dashboard.variableSpending}">Variable expenses</span>
+                <span class="legend-value amount"
+                      th:text="${#numbers.formatDecimal(kindSplit.variable(), 1, 'DEFAULT', 2, 'DEFAULT')} + ' ' + ${selectedCurrency} + ' · ' + ${kindSplit.variablePercentage()} + '%'">0.00 EUR · 0%</span>
+            </li>
+        </ul>
     </section>
 </main>
 </body>

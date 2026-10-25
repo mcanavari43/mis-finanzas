@@ -37,7 +37,7 @@ class TransactionSeriesMigrationTest {
         jdbc.update("INSERT INTO categories (display_name, normalized_key, user_id) VALUES ('Ocio', 'ocio', 1)");
         jdbc.update("INSERT INTO transactions (type, amount, currency, date, concept, category_id, created_at,"
                 + " updated_at, user_id) VALUES ('EXPENSE', 10.00, 'EUR', DATE '2026-06-01', 'Cine', 1, NOW(), NOW(), 1)");
-        flyway = Flyway.configure().dataSource(dataSource).load();
+        flyway = Flyway.configure().dataSource(dataSource).target("14").load();
     }
 
     private void insertSeries(long userId, String kind, String total, int count) {

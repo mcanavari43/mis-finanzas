@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
@@ -212,6 +213,16 @@ public class CategoryService {
             throw new CategoryRejectedException("categories.color.invalid", category.getDisplayName());
         }
         category.setColorSlot(slot);
+        return categories.save(category);
+    }
+
+    /** Marks the category as a fixed or a variable expense. */
+    public Category setKind(long userId, Long id, CategoryKind kind) {
+        Category category = normalizer.find(userId, id);
+        if (kind == null) {
+            throw new CategoryRejectedException("categories.kind.invalid", category.getDisplayName());
+        }
+        category.setKind(kind);
         return categories.save(category);
     }
 

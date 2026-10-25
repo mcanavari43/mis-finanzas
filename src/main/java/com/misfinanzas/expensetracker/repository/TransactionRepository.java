@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.repository;
 
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import org.springframework.data.jpa.repository.Modifying;
@@ -124,19 +125,20 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
     /**
      * Per-category expense totals for one currency within a date range. Backs
      * the dashboard's category percentage breakdown. Only EXPENSE transactions
-     * are included; INCOME has no category.
+     * are included; INCOME has no category. Each row carries the category's kind for the fixed/variable split.
      */
     @Query("""
             SELECT t.category.id AS categoryId,
                    t.category.displayName AS categoryName,
                    t.category.colorSlot AS colorSlot,
+                   t.category.kind AS kind,
                    COALESCE(SUM(t.amount), 0) AS total
             FROM Transaction t
             WHERE t.userId = :userId
               AND t.type = com.misfinanzas.expensetracker.domain.TransactionType.EXPENSE
               AND t.currency = :currency
               AND t.date BETWEEN :from AND :to
-            GROUP BY t.category.id, t.category.displayName, t.category.colorSlot
+            GROUP BY t.category.id, t.category.displayName, t.category.colorSlot, t.category.kind
             """)
     List<CategoryTotal> sumAmountByCategoryAndPeriod(@Param("userId") Long userId,
                                                       @Param("currency") String currency,
@@ -274,6 +276,8 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
         String getCategoryName();
 
         Integer getColorSlot();
+
+        CategoryKind getKind();
 
         BigDecimal getTotal();
     }

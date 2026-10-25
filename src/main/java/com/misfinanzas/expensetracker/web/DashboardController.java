@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  * <p>Amounts are never converted or summed across currencies, so every
  * figure on the page is scoped to one selected currency, the category chart
  * included (see {@link CategoryChart}: seven categories and "Others" at most). The currencies
- * present in the period are offered as selectable options.
+ * present in the period are offered as selectable options. Below the chart, the same expenses are split into
+ * fixed and variable categories.
  */
 @Controller
 public class DashboardController {
@@ -75,9 +76,11 @@ public class DashboardController {
         log.info("Dashboard requested for period={} currency={} (resolved {} to {}, {})", LogSanitizer.clean(period),
                 LogSanitizer.clean(currency),
                 resolved.from(), resolved.to(), selectedCurrency);
+        // One query for both: the fixed/variable split covers every category, before the chart groups any.
+        TransactionService.Spending spending =
+                transactionService.spending(userId, resolved.from(), resolved.to(), selectedCurrency);
         // At most eight slices (seven categories and "Others"), built here so the chart JSON is already final.
-        CategoryChart chart = CategoryChart.of(
-                transactionService.categoryBreakdown(userId, resolved.from(), resolved.to(), selectedCurrency),
+        CategoryChart chart = CategoryChart.of(spending.categories(),
                 messages.getMessage("dashboard.otherCategories", null, locale));
 
         BigDecimal incomeTotal = transactionService.incomeTotal(userId, resolved.from(), resolved.to(), selectedCurrency);
@@ -97,6 +100,7 @@ public class DashboardController {
         model.addAttribute("breakdown", chart.slices());
         model.addAttribute("breakdownJson", toJson(chart.slices()));
         model.addAttribute("allCategories", chart.grouped() ? chart.all() : List.of());
+        model.addAttribute("kindSplit", spending.kinds());
         model.addAttribute("insightSummary", insightSummary(userId, month, selectedCurrency, currencies, request, locale));
         resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         return "dashboard";

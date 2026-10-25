@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
@@ -24,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -382,6 +384,53 @@ class TransactionServiceTest {
     }
 
     @Test
+    void spending_splitsEveryCategoryByKind_fromTheSameSingleQueryAsTheBreakdown() {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
+                new FakeCategoryTotal(1L, "Alquiler", new BigDecimal("200.00"), 1, CategoryKind.FIXED),
+                new FakeCategoryTotal(2L, "Supermercado", new BigDecimal("50.00"), 2, CategoryKind.VARIABLE),
+                new FakeCategoryTotal(3L, "Internet", new BigDecimal("33.33"), 3, CategoryKind.FIXED),
+                new FakeCategoryTotal(4L, "Ocio", new BigDecimal("16.67"), 4, CategoryKind.VARIABLE)));
+
+        TransactionService.Spending spending = service().spending(USER, from, to, "EUR");
+
+        assertThat(spending.categories()).extracting(TransactionService.CategoryBreakdown::categoryName)
+                .containsExactly("Alquiler", "Supermercado", "Internet", "Ocio");
+        TransactionService.KindSplit split = spending.kinds();
+        assertThat(split.fixed()).isEqualByComparingTo("233.33");
+        assertThat(split.variable()).isEqualByComparingTo("66.67");
+        assertThat(split.fixedPercentage()).isEqualByComparingTo("77.78");
+        assertThat(split.variablePercentage()).isEqualByComparingTo("22.22");
+        verify(transactionRepository, times(1)).sumAmountByCategoryAndPeriod(USER, "EUR", from, to);
+    }
+
+    @Test
+    void spending_aTinyVariableShareIsNotRoundedAway_andTheSharesAddUpToOneHundred() {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of(
+                new FakeCategoryTotal(1L, "Alquiler", new BigDecimal("999.50"), 1, CategoryKind.FIXED),
+                new FakeCategoryTotal(2L, "Chicles", new BigDecimal("0.50"), 2, CategoryKind.VARIABLE)));
+
+        TransactionService.KindSplit split = service().spending(USER, from, to, "EUR").kinds();
+
+        assertThat(split.fixedPercentage()).isEqualByComparingTo("99.95");
+        assertThat(split.variablePercentage()).isEqualByComparingTo("0.05");
+        assertThat(split.fixedPercentage().add(split.variablePercentage())).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void spending_withoutExpensesIsEmptyAndZero() {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionRepository.sumAmountByCategoryAndPeriod(USER, "EUR", from, to)).thenReturn(List.of());
+
+        assertThat(service().spending(USER, from, to, "EUR"))
+                .isEqualTo(new TransactionService.Spending(List.of(), TransactionService.KindSplit.NONE));
+    }
+
+    @Test
     void edit_loadsTheTransactionByIdAndUserBeforeSaving() {
         Transaction existing = new Transaction(USER, TransactionType.INCOME, new BigDecimal("10.00"), "EUR",
                 LocalDate.of(2026, 6, 1), "Old", null);
@@ -416,7 +465,17 @@ class TransactionServiceTest {
     }
 
     private record FakeCategoryTotal(Long categoryId, String categoryName,
-                                      BigDecimal total, Integer colorSlot) implements CategoryTotal {
+                                      BigDecimal total, Integer colorSlot, CategoryKind kind) implements CategoryTotal {
+
+        FakeCategoryTotal(Long categoryId, String categoryName, BigDecimal total, Integer colorSlot) {
+            this(categoryId, categoryName, total, colorSlot, CategoryKind.VARIABLE);
+        }
+
+        @Override
+        public CategoryKind getKind() {
+            return kind;
+        }
+
         @Override
         public Integer getColorSlot() {
             return colorSlot;
