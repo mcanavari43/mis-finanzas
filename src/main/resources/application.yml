@@ -32,14 +32,18 @@ spring:
   web:
     resources:
       chain:
-        # Content-hashed URLs for the stylesheet and script (rewritten in
-        # templates via @{...}) so browsers and the iOS home-screen app never
-        # keep a stale copy after a deploy; the landing screenshots too.
-        # Manifest and icons keep fixed URLs.
-        strategy:
-          content:
-            enabled: true
-            paths: /css/**,/js/**,/landing/**
+        # /css/**, /js/** and /landing/** are served under content-hashed URLs
+        # with a one-year cache by their own handlers (WebConfig); this only
+        # keeps the filter that rewrites @{...} links in templates to those
+        # hashed URLs.
+        enabled: true
+      cache:
+        cachecontrol:
+          # Everything else static (manifest, icons) keeps a fixed URL, so it
+          # must not be cached blindly: no-cache lets the browser keep a copy
+          # but revalidate it each time (Last-Modified -> 304, no body), so a
+          # new icon or manifest is picked up on the next load.
+          no-cache: true
   servlet:
     multipart:
       max-file-size: 10MB
@@ -55,6 +59,14 @@ server:
   # redirects and the secure-cookie decision. "native" lets Tomcat honour them
   # only from internal proxy addresses (loopback and private ranges).
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  compression:
+    # gzip for the static text files (stylesheet, scripts, SVG icon, manifest)
+    # when the client accepts it. Deliberately NOT text/html: nginx already
+    # gzips pages, and pages carry secrets (CSRF tokens) next to user input,
+    # the BREACH pattern, so their behavior stays as it is. Responses under
+    # 2 KB (the default min-response-size) are sent as they are.
+    enabled: true
+    mime-types: text/css,text/javascript,application/javascript,image/svg+xml,application/manifest+json
   tomcat:
     remoteip:
       # The per-IP login throttle trusts request.getRemoteAddr(), which Tomcat
