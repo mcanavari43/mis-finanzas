@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.repository;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.support.Owners;
@@ -101,6 +102,22 @@ class TransactionRepositoryTest {
                 .filteredOn(row -> row.getCategoryName().equals("Transporte"))
                 .first()
                 .satisfies(row -> assertThat(row.getTotal()).isEqualByComparingTo("20.00"));
+    }
+
+    @Test
+    void sumAmountByCategoryAndPeriod_carriesEachCategorysKind() {
+        Category rent = category(userId, "Alquiler", "alquiler");
+        rent.setKind(CategoryKind.FIXED);
+        categoryRepository.save(rent);
+        Category leisure = category(userId, "Ocio", "ocio");
+        save(userId, TransactionType.EXPENSE, "700.00", "EUR", LocalDate.of(2026, 6, 1), "Junio", rent);
+        save(userId, TransactionType.EXPENSE, "25.00", "EUR", LocalDate.of(2026, 6, 14), "Cine", leisure);
+
+        assertThat(transactionRepository.sumAmountByCategoryAndPeriod(userId, "EUR", JUNE_FROM, JUNE_TO))
+                .extracting(TransactionRepository.CategoryTotal::getCategoryName,
+                        TransactionRepository.CategoryTotal::getKind)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("Alquiler", CategoryKind.FIXED),
+                        org.assertj.core.groups.Tuple.tuple("Ocio", CategoryKind.VARIABLE));
     }
 
     @Test

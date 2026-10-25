@@ -90,6 +90,19 @@
                                 th:text="#{categories.color.submit}">Save colour</button>
                     </div>
                 </form>
+                <form class="category-action" th:action="@{/categories/{id}/kind(id=${c.id})}" method="post">
+                    <label class="field-label" th:for="'kind-' + ${c.id}" th:text="#{categories.kind}">Expense type</label>
+                    <div class="inline-field">
+                        <select class="input" name="kind" th:id="'kind-' + ${c.id}">
+                            <option value="VARIABLE" th:selected="${c.kind.name() == 'VARIABLE'}"
+                                    th:text="#{categories.kind.VARIABLE}">Variable</option>
+                            <option value="FIXED" th:selected="${c.kind.name() == 'FIXED'}"
+                                    th:text="#{categories.kind.FIXED}">Fixed</option>
+                        </select>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{categories.kind.submit}">Save</button>
+                    </div>
+                </form>
                 <form class="category-action" th:if="${rows.size() > 1}"
                       th:action="@{/categories/{id}/merge(id=${c.id})}" method="post"
                       th:attr="data-confirm=#{categories.merge.confirm(${c.displayName})}">

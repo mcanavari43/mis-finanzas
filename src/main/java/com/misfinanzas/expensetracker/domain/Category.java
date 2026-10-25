@@ -2,6 +2,8 @@ package com.misfinanzas.expensetracker.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -25,6 +27,8 @@ import org.hibernate.type.SqlTypes;
  *
  * <p>{@code colorSlot} (1-12) is the category's own colour, an index into the
  * palette of app.css; it survives renames and merges into this category.
+ *
+ * <p>{@code kind} marks a fixed or a variable expense; every category starts VARIABLE and only the user changes it.
  */
 @Entity
 @Table(name = "categories", uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "normalized_key"}))
@@ -46,6 +50,12 @@ public class Category {
     @JdbcTypeCode(SqlTypes.SMALLINT)
     @Column(name = "color_slot", nullable = false)
     private int colorSlot = 1;
+
+    // VARCHAR + CHECK in the schema, not a vendor ENUM (see Transaction.type).
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 16)
+    private CategoryKind kind = CategoryKind.VARIABLE;
 
     protected Category() {
         // JPA
@@ -93,5 +103,13 @@ public class Category {
 
     public void setColorSlot(int colorSlot) {
         this.colorSlot = colorSlot;
+    }
+
+    public CategoryKind getKind() {
+        return kind;
+    }
+
+    public void setKind(CategoryKind kind) {
+        this.kind = kind;
     }
 }

@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +23,11 @@ import java.util.List;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -47,6 +52,12 @@ class DashboardControllerTest {
     @MockitoBean
     private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
 
+    /** A period without expenses unless a test stubs its own figures. */
+    @BeforeEach
+    void noExpensesByDefault() {
+        when(transactionService.spending(anyLong(), any(), any(), any())).thenReturn(spending(List.of()));
+    }
+
     @Test
     void dashboard_defaultsToCurrentCalendarMonth_whenNoPeriodGiven() throws Exception {
         YearMonth currentMonth = PinnedClockConfig.CURRENT_MONTH;
@@ -55,9 +66,9 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
         when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("1500.00"));
         when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("300.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(List.of(
+        when(transactionService.spending(1L, from, to, "EUR")).thenReturn(spending(List.of(
                 new TransactionService.CategoryBreakdown("Supermercado", new BigDecimal("300.00"),
-                        new BigDecimal("100.00"), 7)));
+                        new BigDecimal("100.00"), 7))));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
@@ -69,6 +80,35 @@ class DashboardControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("&quot;colorSlot&quot;:7")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "<span class=\"swatch cat-swatch-7\" aria-hidden=\"true\"></span>")));
+    }
+
+    @Test
+    void dashboard_showsTheFixedAndVariableSplitUnderTheBreakdown() throws Exception {
+        LocalDate from = LocalDate.of(2026, 6, 1);
+        LocalDate to = LocalDate.of(2026, 6, 30);
+        when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
+        when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
+        when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("400.00"));
+        when(transactionService.spending(1L, from, to, "EUR")).thenReturn(new TransactionService.Spending(
+                tenCategories().subList(0, 2), new TransactionService.KindSplit(new BigDecimal("300.00"),
+                        new BigDecimal("100.00"), new BigDecimal("75.00"), new BigDecimal("25.00"))));
+
+        String html = mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06")
+                        .header("Accept-Language", "it"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        String split = html.substring(html.indexOf("<ul class=\"legend legend-plain kind-split\">"));
+        split = split.substring(0, split.indexOf("</ul>"));
+        assertThat(split).contains("Spese fisse").containsPattern("300[.,]00 EUR · 75.00%")
+                .contains("Spese variabili").containsPattern("100[.,]00 EUR · 25.00%");
+        verify(transactionService, times(1)).spending(1L, from, to, "EUR");
+        verify(transactionService, never()).categoryBreakdown(anyLong(), any(), any(), any());
+    }
+
+    /** The service's dashboard figures for {@code categories}, with an empty fixed/variable split. */
+    private static TransactionService.Spending spending(List<TransactionService.CategoryBreakdown> categories) {
+        return new TransactionService.Spending(categories, TransactionService.KindSplit.NONE);
     }
 
     /** Ten categories (C1 largest) whose percentages add up to 100. */
@@ -89,7 +129,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
         when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
         when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("100.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(tenCategories());
+        when(transactionService.spending(1L, from, to, "EUR")).thenReturn(spending(tenCategories()));
 
         String html = mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06")
                         .header("Accept-Language", "it"))
@@ -125,7 +165,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
         when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
         when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("100.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(tenCategories().subList(0, 2));
+        when(transactionService.spending(1L, from, to, "EUR")).thenReturn(spending(tenCategories().subList(0, 2)));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(status().isOk())
@@ -142,7 +182,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR"));
         when(transactionService.incomeTotal(1L, from, to, "EUR")).thenReturn(BigDecimal.ZERO);
         when(transactionService.expenseTotal(1L, from, to, "EUR")).thenReturn(new BigDecimal("42.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "EUR")).thenReturn(List.of());
+        when(transactionService.spending(1L, from, to, "EUR")).thenReturn(spending(List.of()));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(status().isOk())
@@ -156,7 +196,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("EUR", "USD"));
         when(transactionService.incomeTotal(1L, from, to, "USD")).thenReturn(new BigDecimal("900.00"));
         when(transactionService.expenseTotal(1L, from, to, "USD")).thenReturn(new BigDecimal("70.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "USD")).thenReturn(List.of());
+        when(transactionService.spending(1L, from, to, "USD")).thenReturn(spending(List.of()));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06").param("currency", " usd "))
                 .andExpect(status().isOk())
@@ -175,7 +215,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("USD", "GBP"));
         when(transactionService.incomeTotal(1L, from, to, "USD")).thenReturn(BigDecimal.ZERO);
         when(transactionService.expenseTotal(1L, from, to, "USD")).thenReturn(new BigDecimal("70.00"));
-        when(transactionService.categoryBreakdown(1L, from, to, "USD")).thenReturn(List.of());
+        when(transactionService.spending(1L, from, to, "USD")).thenReturn(spending(List.of()));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-06"))
                 .andExpect(status().isOk())
@@ -205,7 +245,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(eq(1L), any(), any())).thenReturn(List.of());
         when(transactionService.incomeTotal(eq(1L), any(), any(), any())).thenReturn(BigDecimal.ZERO);
         when(transactionService.expenseTotal(eq(1L), any(), any(), any())).thenReturn(BigDecimal.ZERO);
-        when(transactionService.categoryBreakdown(eq(1L), any(), any(), any())).thenReturn(List.of());
+        when(transactionService.spending(eq(1L), any(), any(), any())).thenReturn(spending(List.of()));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))))
                 .andExpect(status().isOk())
@@ -219,7 +259,7 @@ class DashboardControllerTest {
         when(transactionService.currenciesInPeriod(1L, from, to)).thenReturn(List.of("USD"));
         when(transactionService.incomeTotal(1L, from, to, "USD")).thenReturn(new BigDecimal("900.00"));
         when(transactionService.expenseTotal(1L, from, to, "USD")).thenReturn(new BigDecimal("1070.50"));
-        when(transactionService.categoryBreakdown(1L, from, to, "USD")).thenReturn(List.of());
+        when(transactionService.spending(1L, from, to, "USD")).thenReturn(spending(List.of()));
 
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1))).param("period", "2026-01").param("currency", "USD"))
                 .andExpect(status().isOk())

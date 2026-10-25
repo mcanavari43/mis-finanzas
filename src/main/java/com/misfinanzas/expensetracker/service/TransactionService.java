@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionSeries;
 import com.misfinanzas.expensetracker.domain.TransactionType;
@@ -217,33 +218,59 @@ public class TransactionService {
      */
     public List<CategoryBreakdown> categoryBreakdown(long userId, LocalDate from, LocalDate to,
                                                      String currency) {
+        return spending(userId, from, to, currency).categories();
+    }
+
+    /**
+     * The dashboard's expense figures from one query: the {@link #categoryBreakdown} and the same per-category
+     * sums split into fixed and variable categories.
+     */
+    public Spending spending(long userId, LocalDate from, LocalDate to, String currency) {
         List<TransactionRepository.CategoryTotal> totals =
                 transactionRepository.sumAmountByCategoryAndPeriod(userId, currency, from, to);
         BigDecimal grandTotal = totals.stream()
                 .map(TransactionRepository.CategoryTotal::getTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (grandTotal.compareTo(BigDecimal.ZERO) == 0) {
-            return List.of();
+            return new Spending(List.of(), KindSplit.NONE);
         }
-        return distributePercentages(totals, grandTotal);
+        BigDecimal[] percentages = distributePercentages(
+                totals.stream().map(TransactionRepository.CategoryTotal::getTotal).toList(), grandTotal);
+        List<CategoryBreakdown> breakdown = new ArrayList<>(totals.size());
+        for (int i = 0; i < totals.size(); i++) {
+            Integer slot = totals.get(i).getColorSlot();
+            breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
+                    percentages[i], slot != null ? slot : 1));
+        }
+        return new Spending(breakdown, kindSplit(totals, grandTotal));
+    }
+
+    /** Fixed and variable sums of {@code totals}, with shares that add up to exactly 100.00. */
+    private static KindSplit kindSplit(List<TransactionRepository.CategoryTotal> totals, BigDecimal grandTotal) {
+        BigDecimal fixed = totals.stream()
+                .filter(total -> total.getKind() == CategoryKind.FIXED)
+                .map(TransactionRepository.CategoryTotal::getTotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal variable = grandTotal.subtract(fixed);
+        BigDecimal[] percentages = distributePercentages(List.of(fixed, variable), grandTotal);
+        return new KindSplit(fixed, variable, percentages[0], percentages[1]);
     }
 
     /**
-     * Splits 100% across {@code totals} using the largest-remainder method
+     * Splits 100% across {@code amounts} using the largest-remainder method
      * (Hare-Niemeyer): each row's exact percentage is floored to 2 decimals,
      * then the leftover hundredths are handed out one cent at a time to the
      * rows with the largest fractional remainder, so the rounded values
      * always sum to exactly 100.00 regardless of how the amounts divide.
      * Ties in remainder are broken by original row order.
      */
-    private List<CategoryBreakdown> distributePercentages(
-            List<TransactionRepository.CategoryTotal> totals, BigDecimal grandTotal) {
-        int rowCount = totals.size();
+    private static BigDecimal[] distributePercentages(List<BigDecimal> amounts, BigDecimal grandTotal) {
+        int rowCount = amounts.size();
         BigDecimal[] flooredPercentages = new BigDecimal[rowCount];
         BigDecimal[] remainders = new BigDecimal[rowCount];
         BigDecimal flooredSum = BigDecimal.ZERO;
         for (int i = 0; i < rowCount; i++) {
-            BigDecimal exactPercentage = totals.get(i).getTotal()
+            BigDecimal exactPercentage = amounts.get(i)
                     .multiply(BigDecimal.valueOf(100))
                     .divide(grandTotal, 10, RoundingMode.HALF_UP);
             BigDecimal floored = exactPercentage.setScale(2, RoundingMode.FLOOR);
@@ -266,14 +293,7 @@ public class TransactionService {
             int row = rowsByRemainderDesc[rank];
             flooredPercentages[row] = flooredPercentages[row].add(centAdjustment);
         }
-
-        List<CategoryBreakdown> breakdown = new ArrayList<>(rowCount);
-        for (int i = 0; i < rowCount; i++) {
-            Integer slot = totals.get(i).getColorSlot();
-            breakdown.add(new CategoryBreakdown(totals.get(i).getCategoryName(), totals.get(i).getTotal(),
-                    flooredPercentages[i], slot != null ? slot : 1));
-        }
-        return breakdown;
+        return flooredPercentages;
     }
 
     /**
@@ -286,6 +306,19 @@ public class TransactionService {
         public CategoryBreakdown(String categoryName, BigDecimal amount, BigDecimal percentage, int colorSlot) {
             this(categoryName, amount, percentage, colorSlot, false);
         }
+    }
+
+    /** The period's expenses per category (before any "Others" grouping) and by kind. */
+    public record Spending(List<CategoryBreakdown> categories, KindSplit kinds) {
+    }
+
+    /** Spending on fixed and on variable categories, with each one's share of the total (2 decimals). */
+    public record KindSplit(BigDecimal fixed, BigDecimal variable, BigDecimal fixedPercentage,
+                            BigDecimal variablePercentage) {
+
+        /** The split of a period without expenses. */
+        public static final KindSplit NONE =
+                new KindSplit(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
     }
 
     /** One currency's figures for the ledger summary strip. */

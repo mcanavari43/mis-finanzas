@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.CategoryRejectedException;
 import com.misfinanzas.expensetracker.service.CategoryService;
@@ -17,7 +18,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.util.function.Supplier;
 
 /**
- * Changes to the signed-in user's categories: create, rename, recolour, merge or delete one. The forms live on the Customize page ({@link CustomizeController}); each POST
+ * Changes to the signed-in user's categories: create, rename, recolour, mark as fixed or variable, merge or delete one. The forms live on the Customize page ({@link CustomizeController}); each POST
  * (CSRF tokens rendered by th:action) is answered with a redirect back there and a flashed notice or
  * explanation. An id that is not the user's is a 404. The old list page redirects to Customize.
  */
@@ -62,6 +63,12 @@ public class CategoryController {
     public String color(@CurrentUserId long userId, @PathVariable Long id,
                         @RequestParam(required = false) Integer slot, RedirectAttributes redirect) {
         return apply(redirect, "categories.colorChanged", () -> categoryService.setColor(userId, id, slot));
+    }
+
+    @PostMapping("/{id}/kind")
+    public String kind(@CurrentUserId long userId, @PathVariable Long id,
+                       @RequestParam(required = false) CategoryKind kind, RedirectAttributes redirect) {
+        return apply(redirect, "categories.kindChanged", () -> categoryService.setKind(userId, id, kind));
     }
 
     @PostMapping("/{id}/delete")

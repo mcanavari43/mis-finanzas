@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.service;
 
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
@@ -437,6 +438,40 @@ class CategoryServiceTest {
         assertThatThrownBy(() -> service.setColor(user, theirs.getId(), 6)).isInstanceOf(NoSuchElementException.class);
         flush();
         assertThat(categories.findByIdAndUserId(theirs.getId(), other).orElseThrow().getColorSlot()).isEqualTo(4);
+    }
+
+    @Test
+    void aCategoryStartsVariable_andCanBeMarkedFixed() {
+        Category alquiler = service.create(user, "Alquiler");
+        assertThat(alquiler.getKind()).isEqualTo(CategoryKind.VARIABLE);
+
+        service.setKind(user, alquiler.getId(), CategoryKind.FIXED);
+        flush();
+
+        assertThat(categories.findByIdAndUserId(alquiler.getId(), user).orElseThrow().getKind())
+                .isEqualTo(CategoryKind.FIXED);
+    }
+
+    @Test
+    void aMissingKindIsRefused() {
+        Category ocio = category(user, "Ocio", 5);
+
+        assertThat(rejection(() -> service.setKind(user, ocio.getId(), null)).getMessageKey())
+                .isEqualTo("categories.kind.invalid");
+        flush();
+        assertThat(categories.findByIdAndUserId(ocio.getId(), user).orElseThrow().getKind())
+                .isEqualTo(CategoryKind.VARIABLE);
+    }
+
+    @Test
+    void changingTheKindOfAnotherUsersCategoryIsNotFound() {
+        Category theirs = category(other, "Ajeno", 4);
+
+        assertThatThrownBy(() -> service.setKind(user, theirs.getId(), CategoryKind.FIXED))
+                .isInstanceOf(NoSuchElementException.class);
+        flush();
+        assertThat(categories.findByIdAndUserId(theirs.getId(), other).orElseThrow().getKind())
+                .isEqualTo(CategoryKind.VARIABLE);
     }
 
     @Test

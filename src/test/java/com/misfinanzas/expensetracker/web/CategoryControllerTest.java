@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.Category;
+import com.misfinanzas.expensetracker.domain.CategoryKind;
 import com.misfinanzas.expensetracker.service.CategoryRejectedException;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.support.TestUsers;
@@ -64,6 +65,31 @@ class CategoryControllerTest {
         mockMvc.perform(post("/categories/99/color").with(csrf()).with(user(TestUsers.principal(1))).param("slot", "7"))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post("/categories/99/color").with(user(TestUsers.principal(1))).param("slot", "7"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void theKindChangeGoesThroughTheServiceForTheSignedInUser() throws Exception {
+        when(categoryService.setKind(2L, 5L, CategoryKind.FIXED)).thenReturn(category(5, "Alquiler"));
+
+        mockMvc.perform(post("/categories/5/kind").with(csrf()).with(user(TestUsers.principal(2)))
+                        .param("kind", "FIXED"))
+                .andExpect(redirectedUrl("/customize"))
+                .andExpect(flash().attribute("notice", "categories.kindChanged"))
+                .andExpect(flash().attribute("noticeArg", "Alquiler"));
+
+        verify(categoryService).setKind(2L, 5L, CategoryKind.FIXED);
+    }
+
+    @Test
+    void aKindChangeOnAnotherUsersCategoryIsA404() throws Exception {
+        when(categoryService.setKind(1L, 99L, CategoryKind.FIXED))
+                .thenThrow(new NoSuchElementException("Category not found: 99"));
+
+        mockMvc.perform(post("/categories/99/kind").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("kind", "FIXED"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/categories/99/kind").with(user(TestUsers.principal(1))).param("kind", "FIXED"))
                 .andExpect(status().isForbidden());
     }
 
