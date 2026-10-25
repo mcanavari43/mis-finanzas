@@ -10,8 +10,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
+import org.springframework.web.servlet.resource.VersionResourceResolver;
 
 import java.util.List;
 
@@ -23,6 +25,15 @@ import java.util.List;
  */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
+
+    /**
+     * Static folders served under content-hashed URLs ({@code /css/app-<md5>.css}, rewritten in templates via
+     * {@code @{...}}), so browsers and the iOS home-screen app never keep a stale copy after a deploy, and may
+     * therefore cache them for a year (see {@link HashedAssetCacheResolver}). The manifest and icons keep fixed
+     * URLs (the installed PWA and the manifest point at them), so Boot's default handler serves them with the
+     * revalidating policy in application.yml.
+     */
+    static final List<String> HASHED_ASSET_FOLDERS = List.of("css", "js", "landing");
 
     @Bean
     public LocaleResolver localeResolver() {
@@ -47,6 +58,25 @@ public class WebConfig implements WebMvcConfigurer {
             manifest.add("webmanifest", "application/manifest+json");
             factory.addMimeMappings(manifest);
         };
+    }
+
+    /**
+     * One handler per folder (a shared one would look each path up in every folder). These take precedence over
+     * Boot's {@code /**} handler, and Boot's ResourceUrlProvider finds them, so {@code @{...}} still rewrites.
+     * No Last-Modified check: its 304 is answered before the resolved file's headers are applied, so it would carry
+     * no Cache-Control at all. A hashed URL never changes, so a (rare) revalidation simply gets the file again
+     * with its long cache.
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        for (String folder : HASHED_ASSET_FOLDERS) {
+            registry.addResourceHandler("/" + folder + "/**")
+                    .addResourceLocations("classpath:/static/" + folder + "/")
+                    .setUseLastModified(false)
+                    .resourceChain(true)
+                    .addResolver(new HashedAssetCacheResolver())
+                    .addResolver(new VersionResourceResolver().addContentVersionStrategy("/**"));
+        }
     }
 
     @Override

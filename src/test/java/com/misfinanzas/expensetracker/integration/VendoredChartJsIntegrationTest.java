@@ -24,12 +24,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Chart.js is served from the app itself, through the content-hashed resource
- * chain. The test application.yml replaces the main one, so the chain settings
- * from src/main/resources/application.yml are repeated here.
+ * chain (WebConfig).
  */
-@SpringBootTest(properties = {
-        "spring.web.resources.chain.strategy.content.enabled=true",
-        "spring.web.resources.chain.strategy.content.paths=/css/**,/js/**"})
+@SpringBootTest
 @AutoConfigureMockMvc
 class VendoredChartJsIntegrationTest {
 
