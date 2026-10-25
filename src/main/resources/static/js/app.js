@@ -316,6 +316,137 @@
         });
     }
 
+    // File downloads marked data-share-file (the ledger CSV). The iPhone/iPad home-screen app (navigator.standalone)
+    // ignores "download" and opens the file in a preview with no way back. There, when it can share files, the file
+    // is fetched and handed to the share sheet. Everywhere else (browser tabs, desktop, Android) the link stays a
+    // plain download. Following the link is never a fallback in that app: it is the same dead end.
+    var SHARE_FILE_TYPE = 'text/csv';
+    var SHARE_FILE_FALLBACK_NAME = 'transactions.csv';
+    var SHARE_FILE_TTL_MS = 60000;
+    // Link -> { file, label, timer }: a file fetched but not yet shared, waiting for the "tap again" click.
+    var sharedFiles = new WeakMap();
+
+    function canShareFiles() {
+        if (navigator.standalone !== true || typeof navigator.canShare !== 'function'
+                || typeof navigator.share !== 'function' || typeof window.fetch !== 'function'
+                || typeof window.File !== 'function') {
+            return false;
+        }
+        try {
+            return navigator.canShare({ files: [new File([''], SHARE_FILE_FALLBACK_NAME, { type: SHARE_FILE_TYPE })] });
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function sharedFileName(response) {
+        var disposition = response.headers.get('Content-Disposition') || '';
+        var match = /filename="?([^";]+)"?/i.exec(disposition);
+        return match ? match[1] : SHARE_FILE_FALLBACK_NAME;
+    }
+
+    // One polite live region announces both the "tap again" hint (shown as the link label) and the error.
+    function setShareStatus(text, isError) {
+        var status = document.querySelector('[data-share-status]');
+        if (!status) {
+            return;
+        }
+        status.className = isError ? 'notice notice-error' : 'visually-hidden';
+        status.textContent = text || '';
+    }
+
+    function resetShareLink(link) {
+        var pending = sharedFiles.get(link);
+        if (pending) {
+            window.clearTimeout(pending.timer);
+            link.textContent = pending.label;
+            sharedFiles.delete(link);
+        }
+        link.removeAttribute('aria-busy');
+    }
+
+    function holdForAnotherTap(link, file) {
+        var label = link.textContent;
+        var again = link.getAttribute('data-share-again') || label;
+        sharedFiles.set(link, {
+            file: file,
+            label: label,
+            // An expired file is dropped, so the next tap fetches fresh data.
+            timer: window.setTimeout(function () {
+                resetShareLink(link);
+                setShareStatus('', false);
+            }, SHARE_FILE_TTL_MS)
+        });
+        link.textContent = again;
+        setShareStatus(again, false);
+    }
+
+    function shareFailed(link) {
+        resetShareLink(link);
+        setShareStatus(link.getAttribute('data-share-failed'), true);
+    }
+
+    // aria-busy is never held across share(): on some iOS versions its promise never settles, and the guard
+    // would then block every later tap. A second share() while the sheet is open rejects with
+    // InvalidStateError, which is ignored, so a file is never shared twice.
+    function shareFile(link, file) {
+        link.removeAttribute('aria-busy');
+        navigator.share({ files: [file] }).then(function () {
+            resetShareLink(link);
+        }, function (error) {
+            var name = error && error.name;
+            if (name === 'AbortError') {
+                // The sheet was dismissed: nothing to report.
+                resetShareLink(link);
+            } else if (name === 'NotAllowedError' && !sharedFiles.has(link)) {
+                // iOS wants share() inside the tap's user activation and the fetch can outlast it. Keep the
+                // file and ask for one more tap, which shares it with no wait in between.
+                holdForAnotherTap(link, file);
+            } else if (name !== 'InvalidStateError') {
+                shareFailed(link);
+            }
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest ? event.target.closest('a[data-share-file]') : null;
+        if (!link || !canShareFiles()) {
+            return;
+        }
+        event.preventDefault();
+        if (link.getAttribute('aria-busy') === 'true') {
+            return;
+        }
+        setShareStatus('', false);
+        var pending = sharedFiles.get(link);
+        if (pending) {
+            // The "tap again" click: share() runs right away, inside this tap's fresh activation.
+            shareFile(link, pending.file);
+            return;
+        }
+        link.setAttribute('aria-busy', 'true');
+        window.fetch(link.href, { credentials: 'same-origin' }).then(function (response) {
+            // An expired session redirects to /login, which fetch follows to a 200: never share that page as the CSV.
+            var type = (response.headers.get('Content-Type') || '').toLowerCase();
+            if (!response.ok || response.redirected || type.indexOf(SHARE_FILE_TYPE) !== 0) {
+                throw new Error('HTTP ' + response.status);
+            }
+            return response.blob().then(function (blob) {
+                return new File([blob], sharedFileName(response), { type: SHARE_FILE_TYPE });
+            });
+        }).then(function (file) {
+            shareFile(link, file);
+        }, function () {
+            shareFailed(link);
+        });
+    });
+
+    // Coming back from the back-forward cache: drop a waiting file, the data may have changed meanwhile.
+    window.addEventListener('pageshow', function () {
+        document.querySelectorAll('a[data-share-file]').forEach(resetShareLink);
+        setShareStatus('', false);
+    });
+
     // Which way the admin handed an invitation on: a click on a button marked data-share-channel (WhatsApp, mail,
     // the share sheet) inside a card marked data-share-url tells the server, fire and forget. The links stay
     // direct and are never delayed. Only the channel and the CSRF token of the page are sent; the invitation id
