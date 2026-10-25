@@ -63,12 +63,16 @@ public class WebConfig implements WebMvcConfigurer {
     /**
      * One handler per folder (a shared one would look each path up in every folder). These take precedence over
      * Boot's {@code /**} handler, and Boot's ResourceUrlProvider finds them, so {@code @{...}} still rewrites.
+     * No Last-Modified check: its 304 is answered before the resolved file's headers are applied, so it would carry
+     * no Cache-Control at all. A hashed URL never changes, so a (rare) revalidation simply gets the file again
+     * with its long cache.
      */
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         for (String folder : HASHED_ASSET_FOLDERS) {
             registry.addResourceHandler("/" + folder + "/**")
                     .addResourceLocations("classpath:/static/" + folder + "/")
+                    .setUseLastModified(false)
                     .resourceChain(true)
                     .addResolver(new HashedAssetCacheResolver())
                     .addResolver(new VersionResourceResolver().addContentVersionStrategy("/**"));

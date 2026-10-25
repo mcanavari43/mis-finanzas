@@ -14,9 +14,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -39,6 +41,7 @@ class StaticAssetCachingIntegrationTest {
 
     private static final String LONG_CACHE = "max-age=31536000, public, immutable";
     private static final String NO_STORE = "no-cache, no-store, max-age=0, must-revalidate";
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final Pattern HASHED_ASSET =
             Pattern.compile("(?:src|href|srcset)=\"(/(?:css|js|landing)/[^\"]+-[0-9a-f]{32}\\.[a-z]+)\"");
 
@@ -51,7 +54,8 @@ class StaticAssetCachingIntegrationTest {
     @MockitoBean
     private ReceiptExtractionService receiptExtractor;
 
-    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(TIMEOUT).build();
 
     @Test
     void theHashedUrlsThePagesReference_areCachedForAYear() throws Exception {
@@ -73,6 +77,29 @@ class StaticAssetCachingIntegrationTest {
         }
     }
 
+    /**
+     * A browser that revalidates a cached hashed file (a forced reload, an expired entry) must get the long cache
+     * back: a 304 carrying Security's no-store would be merged into the stored entry and evict it.
+     */
+    @Test
+    void revalidatingAHashedUrl_keepsTheLongCache() throws Exception {
+        List<String> assets = hashedAssetsOf(fetch("/login", "text/html", null).body());
+        assertThat(assets).anyMatch(path -> path.startsWith("/css/")).anyMatch(path -> path.startsWith("/js/"));
+
+        for (String asset : assets) {
+            HttpResponse<String> first = fetch(asset, "*/*", null);
+            String lastModified = first.headers().firstValue("Last-Modified").orElse("Thu, 01 Jan 2099 00:00:00 GMT");
+            String etag = first.headers().firstValue("ETag").orElseThrow();
+            for (String[] condition : new String[][] {{"If-Modified-Since", lastModified}, {"If-None-Match", etag}}) {
+                HttpResponse<String> revalidated = send(HttpRequest.newBuilder(uri(asset))
+                        .header(condition[0], condition[1]));
+                assertThat(revalidated.statusCode()).as("%s %s", asset, condition[0]).isIn(200, 304);
+                assertThat(revalidated.headers().allValues("Cache-Control")).as("%s %s", asset, condition[0])
+                        .containsExactly(LONG_CACHE);
+            }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/css/app.css", "/js/app.js", "/js/vendor/chart.umd.js", "/landing/scan-light.webp"})
     void thePlainNameOfAHashedFile_isStillServedButNeverCached(String path) throws Exception {
@@ -91,10 +118,10 @@ class StaticAssetCachingIntegrationTest {
         assertThat(response.headers().allValues("Cache-Control")).containsExactly("no-cache");
         String lastModified = response.headers().firstValue("Last-Modified").orElseThrow();
 
-        HttpResponse<String> revalidated = http.send(HttpRequest.newBuilder(uri(path))
-                .header("If-Modified-Since", lastModified).GET().build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> revalidated = send(HttpRequest.newBuilder(uri(path))
+                .header("If-Modified-Since", lastModified));
         assertThat(revalidated.statusCode()).isEqualTo(304);
-        assertThat(revalidated.headers().allValues("Cache-Control")).doesNotContain(NO_STORE);
+        assertThat(revalidated.headers().allValues("Cache-Control")).containsExactly("no-cache");
     }
 
     @ParameterizedTest
@@ -128,8 +155,11 @@ class StaticAssetCachingIntegrationTest {
         String stylesheet = hashedAssetsOf(fetch("/login", "text/html", null).body()).stream()
                 .filter(path -> path.startsWith("/css/")).findFirst().orElseThrow();
         for (String path : new String[] {stylesheet, "/js/app.js", "/js/vendor/chart.umd.js"}) {
-            assertThat(fetch(path, "*/*", "gzip").headers().firstValue("Content-Encoding")).as(path).contains("gzip");
+            HttpHeaders headers = fetch(path, "*/*", "gzip").headers();
+            assertThat(headers.firstValue("Content-Encoding")).as(path).contains("gzip");
+            assertThat(headers.allValues("Vary")).as(path).anySatisfy(vary -> assertThat(vary).containsIgnoringCase("Accept-Encoding"));
         }
+        assertThat(fetch(stylesheet, "*/*", "gzip").headers().allValues("Cache-Control")).containsExactly(LONG_CACHE);
         for (String path : new String[] {"/", "/login"}) {
             assertThat(fetch(path, "text/html", "gzip").headers().firstValue("Content-Encoding")).as(path).isEmpty();
         }
@@ -145,12 +175,16 @@ class StaticAssetCachingIntegrationTest {
     }
 
     private HttpResponse<String> fetch(String path, String accept, String acceptEncoding) throws Exception {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).header("Accept", accept).GET();
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(path)).header("Accept", accept);
         if (acceptEncoding != null) {
             request.header("Accept-Encoding", acceptEncoding);
         }
+        return send(request);
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
         // ISO-8859-1 never fails on binary or gzipped bodies; only headers are checked for those.
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.ISO_8859_1));
+        return http.send(request.timeout(TIMEOUT).GET().build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.ISO_8859_1));
     }
 
     private URI uri(String path) {
