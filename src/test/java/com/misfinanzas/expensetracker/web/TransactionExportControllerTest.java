@@ -119,6 +119,10 @@ class TransactionExportControllerTest {
         mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1))).param("period", "2026-02"))
                 .andExpect(content().string(allOf(
                         containsString("href=\"/transactions/export.csv?period=2026-02\""),
+                        containsString("download data-share-file"),
+                        containsString("data-share-again=\"Tocá de nuevo para compartir\""),
+                        containsString("data-share-failed=\"No se pudo exportar el CSV. Probá de nuevo.\""),
+                        containsString("aria-live=\"polite\" data-share-status"),
                         containsString(">Exportar CSV</a>"))));
         mockMvc.perform(get("/transactions").with(user(TestUsers.principal(1)))
                         .param("from", "2026-02-01").param("to", "2026-03-10"))

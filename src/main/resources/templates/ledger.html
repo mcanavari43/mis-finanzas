@@ -9,13 +9,17 @@
 <main id="main" class="page">
     <div class="page-header">
         <h1 class="page-title" th:text="#{ledger.heading}">Ledger</h1>
-        <!-- Downloads the range shown below, carrying it the same way as the edit links. -->
-        <a class="button button-ghost button-small" download th:unless="${transactions.isEmpty()}"
+        <!-- Downloads the range shown below, carrying it the same way as the edit links. data-share-file lets
+             app.js hand it to the share sheet in the iPhone home-screen app, which cannot download. -->
+        <a class="button button-ghost button-small" download data-share-file th:unless="${transactions.isEmpty()}"
            th:href="${range.custom()}
                 ? @{/transactions/export.csv(from=${range.from()},to=${range.to()})}
                 : @{/transactions/export.csv(period=${range.month()})}"
+           th:attr="data-share-again=#{ledger.export.shareAgain},data-share-failed=#{ledger.export.shareFailed}"
            th:text="#{ledger.export}">Export CSV</a>
     </div>
+    <!-- Live region for the share fallback in app.js: stays in the DOM, empty until it has something to say. -->
+    <p class="visually-hidden" aria-live="polite" data-share-status th:unless="${transactions.isEmpty()}"></p>
 
     <p class="notice notice-warning" role="status" th:if="${rangeNotice != null}" th:text="#{${rangeNotice}}">
         Invalid range.
