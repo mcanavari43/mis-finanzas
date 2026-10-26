@@ -31,6 +31,8 @@ import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,7 +46,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * Registers the plain (non-annotated) application services as Spring beans.
@@ -57,6 +58,8 @@ import java.util.concurrent.ThreadPoolExecutor;
  */
 @Configuration
 public class ServiceConfig {
+
+    private static final Logger log = LoggerFactory.getLogger(ServiceConfig.class);
 
     /** The application clock; tests pin it to make "current month" logic deterministic. */
     @Bean
@@ -185,18 +188,18 @@ public class ServiceConfig {
 
     /**
      * "Forgot password" emails. The work (lookup, token, SMTP) runs on a small dedicated pool so the page answers
-     * at once for known and unknown addresses alike; when the queue is full a request is dropped (the per-address
-     * and per-email limits in front of it keep that from happening in practice). Defining an {@code Executor} makes
+     * at once for known and unknown addresses alike; when the queue is full a request is dropped with a rate-limited
+     * warning (the per-address and per-email limits in front of it keep that from happening in practice). Defining an {@code Executor} makes
      * Boot skip its default {@code applicationTaskExecutor}, which nothing here uses.
      */
     @Bean(destroyMethod = "shutdown")
-    public ThreadPoolTaskExecutor resetMailExecutor() {
+    public ThreadPoolTaskExecutor resetMailExecutor(Clock clock) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setThreadNamePrefix("reset-mail-");
         executor.setCorePoolSize(1);
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(50);
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardPolicy());
+        executor.setRejectedExecutionHandler(new DroppedTaskWarner(clock, log::warn));
         return executor;
     }
 
