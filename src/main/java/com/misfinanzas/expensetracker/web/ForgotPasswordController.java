@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -60,17 +61,25 @@ public class ForgotPasswordController {
     private static final String PAGE = "forgot-password";
 
     private final PasswordResetRequestService resets;
-    private final RateLimiter limiter;
+    /** Client addresses and email hashes live in separate tables, so a flood of one kind cannot evict the other. */
+    private final RateLimiter addressLimiter;
+    private final RateLimiter emailLimiter;
     private final Clock clock;
     private final Duration minFillTime;
 
+    @Autowired
     public ForgotPasswordController(PasswordResetRequestService resets, Clock clock,
                                     @Value("${app.forgot-password.min-fill-seconds:2}") long minFillSeconds) {
+        this(resets, clock, minFillSeconds, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
+    }
+
+    ForgotPasswordController(PasswordResetRequestService resets, Clock clock, long minFillSeconds, int maxKeys) {
         if (minFillSeconds < 0) {
             throw new IllegalStateException("app.forgot-password.min-fill-seconds must not be negative");
         }
         this.resets = resets;
-        this.limiter = new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
+        this.addressLimiter = new SlidingWindowRateLimiter(clock, maxKeys);
+        this.emailLimiter = new SlidingWindowRateLimiter(clock, maxKeys);
         this.clock = clock;
         this.minFillTime = Duration.ofSeconds(minFillSeconds);
     }
@@ -111,13 +120,16 @@ public class ForgotPasswordController {
             model.addAttribute("invalidEmail", true);
             return PAGE;
         }
-        if (!limiter.tryAcquire("forgot:" + ClientAddress.of(request.getRemoteAddr()), ADDRESS_LIMIT, WINDOW)) {
+        if (!addressLimiter.tryAcquire(ClientAddress.of(request.getRemoteAddr()), ADDRESS_LIMIT, WINDOW)) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             model.addAttribute("throttled", true);
             return PAGE;
         }
         // The counter holds a hash, not the address, and is spent whether or not the account exists.
-        if (limiter.tryAcquire("forgot-email:" + TokenCodec.hash(address), EMAIL_LIMIT, WINDOW)) {
+        // Why 3 per hour is acceptable although anyone can spend it on someone else's address: every request an
+        // attacker spends on the victim's address emails a valid link to the victim's own inbox, and earlier links
+        // are not revoked, so the owner always holds a usable link from the attacker's own requests.
+        if (emailLimiter.tryAcquire(TokenCodec.hash(address), EMAIL_LIMIT, WINDOW)) {
             resets.request(address, locale);
         }
         forgetRender(session);

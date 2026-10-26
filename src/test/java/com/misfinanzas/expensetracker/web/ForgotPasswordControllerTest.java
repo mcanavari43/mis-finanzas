@@ -274,4 +274,30 @@ class ForgotPasswordControllerTest {
         mockMvc.perform(validPost("another@example.com").with(from("2001:db8:1:2:ffff::9")))
                 .andExpect(status().isTooManyRequests());
     }
+
+    @Test
+    void aFloodOfDistinctAddressesCannotEvictTheEmailCounters() throws Exception {
+        // Tiny tables on purpose: each limiter forgets its least recently used key past 2 keys.
+        ForgotPasswordController small = new ForgotPasswordController(resets, clock, 0, 2);
+        for (int i = 0; i < 2; i++) {
+            submit(small, "ana@example.com", "198.51.100." + i);
+        }
+        for (int i = 10; i < 16; i++) {
+            submit(small, "other@example.com", "198.51.100." + i);
+        }
+        clearInvocations(resets);
+
+        submit(small, "ana@example.com", "198.51.100.50");
+        submit(small, "ana@example.com", "198.51.100.51");
+
+        verify(resets, times(1)).request(eq("ana@example.com"), any());
+    }
+
+    private void submit(ForgotPasswordController controller, String email, String address) {
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr(address);
+        request.getSession().setAttribute(ForgotPasswordController.RENDERED_AT, clock.instant().minusSeconds(10));
+        controller.submit(email, "", request, new org.springframework.mock.web.MockHttpServletResponse(), Locale.ENGLISH,
+                new org.springframework.ui.ExtendedModelMap());
+    }
 }
