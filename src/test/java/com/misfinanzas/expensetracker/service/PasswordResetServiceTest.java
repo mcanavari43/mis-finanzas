@@ -165,6 +165,18 @@ class PasswordResetServiceTest {
     }
 
     @Test
+    void aLinkTheUserRequestedForThemselvesDoesNotFlagTheAccountAsResetByAnAdmin() {
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.passwordReset(TokenCodec.hash(raw), ana, ana, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600)));
+
+        service.reset(raw, NEW);
+
+        assertThat(encoder.matches(NEW, storedHash(ana))).isTrue();
+        assertThat(users.findPasswordResetByAdminAtById(ana)).isEmpty();
+    }
+
+    @Test
     void theOtherPendingLinksOfTheAccountAreRevokedButNotSomeoneElses() {
         long ben = Owners.create(users, "ben@example.com");
         String used = link(ana);
