@@ -44,19 +44,38 @@ class MailConfigTest {
     }
 
     @Test
-    void theServerIsReachedWithStartTlsAndTheCredentialsAreOptional() {
-        JavaMailSenderImpl authenticated = MailConfig.smtp("smtp.resend.com", 587, "resend", "secret-key");
-        assertThat(authenticated.getHost()).isEqualTo("smtp.resend.com");
-        assertThat(authenticated.getPort()).isEqualTo(587);
-        assertThat(authenticated.getUsername()).isEqualTo("resend");
-        assertThat(authenticated.getJavaMailProperties()).containsEntry("mail.smtp.auth", "true")
-                .containsEntry("mail.smtp.starttls.enable", "true")
-                .containsEntry("mail.smtp.starttls.required", "true")
-                .containsKeys("mail.smtp.connectiontimeout", "mail.smtp.timeout", "mail.smtp.writetimeout");
+    void theServerIsAlwaysReachedWithRequiredStartTlsAndAVerifiedCertificate() {
+        for (String user : new String[] {"resend", ""}) {
+            JavaMailSenderImpl sender = MailConfig.smtp("smtp.resend.com", 587, user, "secret-key", true);
+            assertThat(sender.getHost()).isEqualTo("smtp.resend.com");
+            assertThat(sender.getPort()).isEqualTo(587);
+            assertThat(sender.getJavaMailProperties()).containsEntry("mail.smtp.starttls.enable", "true")
+                    .containsEntry("mail.smtp.starttls.required", "true")
+                    .containsEntry("mail.smtp.ssl.checkserveridentity", "true")
+                    .containsEntry("mail.smtp.auth", String.valueOf(!user.isEmpty()))
+                    .containsKeys("mail.smtp.connectiontimeout", "mail.smtp.timeout", "mail.smtp.writetimeout");
+        }
+        assertThat(MailConfig.smtp("smtp.resend.com", 587, "", "", true).getUsername()).isNull();
+    }
 
-        JavaMailSenderImpl local = MailConfig.smtp("localhost", 1025, "", "");
-        assertThat(local.getUsername()).isNull();
-        assertThat(local.getJavaMailProperties()).containsEntry("mail.smtp.auth", "false")
-                .containsEntry("mail.smtp.starttls.required", "false");
+    @Test
+    void aLoopbackRelayMayOptOutOfStartTls() {
+        for (String host : new String[] {"localhost", "127.0.0.1", "::1", "[::1]"}) {
+            assertThat(MailConfig.smtp(host, 1025, "", "", false).getJavaMailProperties())
+                    .as(host).containsEntry("mail.smtp.starttls.enable", "false")
+                    .containsEntry("mail.smtp.starttls.required", "false");
+        }
+    }
+
+    @Test
+    void anyOtherHostCannotOptOutOfStartTls() {
+        runner.withPropertyValues("app.mail.host=smtp.resend.com", "app.mail.from=no-reply@mail.example.org",
+                        "app.mail.starttls=false")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.mail.host=localhost.evil.com", "app.mail.from=a@example.org",
+                        "app.mail.starttls=false")
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues("app.mail.host=localhost", "app.mail.from=a@example.org", "app.mail.starttls=false")
+                .run(context -> assertThat(context).hasNotFailed());
     }
 }

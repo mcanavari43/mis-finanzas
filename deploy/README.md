@@ -735,8 +735,10 @@ MAIL_FROM=no-reply@mail.<your domain>
   answers as usual but no link is created. This is the state of local runs,
   tests and CI. If `MAIL_HOST` is set, `MAIL_FROM` is required and the app
   refuses to start without it.
-- Connection: STARTTLS is required as soon as `MAIL_USERNAME` is set, so the API
-  key never travels in the clear. Connect, read and write time out after 10
+- Connection: STARTTLS and a valid server certificate are always required, so
+  neither the API key nor the link travels in the clear. `MAIL_STARTTLS=false` is
+  accepted only when `MAIL_HOST` is `localhost`, `127.0.0.1` or `::1` (a local
+  mail catcher); with any other host the app refuses to start. Connect, read and write time out after 10
   seconds, and the email is sent in the background, so a slow provider never
   slows the page.
 - Resend side (done once, by hand): create the account, add and verify a

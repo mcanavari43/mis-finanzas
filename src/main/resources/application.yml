@@ -169,6 +169,9 @@ app:
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     from: ${MAIL_FROM:}
+    # STARTTLS (with a certificate check) is always required; MAIL_STARTTLS=false is honoured only for a loopback
+    # MAIL_HOST (a local mail catcher) and stops the app at startup for any other host.
+    starttls: ${MAIL_STARTTLS:true}
   # The time zone dates are shown in until the browser reports its own (the "tz" cookie, set by app.js):
   # a first visit, a browser without JavaScript, or a cookie that is not a zone. An IANA id.
   default-zone: ${APP_DEFAULT_ZONE:Europe/Rome}

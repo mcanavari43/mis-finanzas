@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
+import java.util.Locale;
 import java.util.Properties;
 
 /**
@@ -26,7 +27,8 @@ public class MailConfig {
                                    @Value("${app.mail.port:587}") int port,
                                    @Value("${app.mail.username:}") String username,
                                    @Value("${app.mail.password:}") String password,
-                                   @Value("${app.mail.from:}") String from) {
+                                   @Value("${app.mail.from:}") String from,
+                                   @Value("${app.mail.starttls:true}") boolean startTls) {
         if (host.isBlank()) {
             return new DisabledEmailSender();
         }
@@ -35,11 +37,18 @@ public class MailConfig {
                     + "emails, required when app.mail.host (MAIL_HOST) is set, for example "
                     + "MAIL_FROM=no-reply@mail.example.org (see deploy/README.md, section 13.13).");
         }
-        return new SmtpEmailSender(smtp(host.strip(), port, username, password), from.strip());
+        return new SmtpEmailSender(smtp(host.strip(), port, username, password, startTls), from.strip());
     }
 
-    /** STARTTLS is mandatory whenever credentials are sent, so they never travel in the clear. */
-    static JavaMailSenderImpl smtp(String host, int port, String username, String password) {
+    /**
+     * STARTTLS is required and the server certificate is checked, whether or not credentials are sent: the reset
+     * link travels in the message. Only a loopback relay (a local mail catcher) may turn STARTTLS off.
+     */
+    static JavaMailSenderImpl smtp(String host, int port, String username, String password, boolean startTls) {
+        if (!startTls && !isLoopback(host)) {
+            throw new IllegalStateException("app.mail.starttls (MAIL_STARTTLS) may be turned off only when "
+                    + "app.mail.host is localhost, 127.0.0.1 or ::1");
+        }
         boolean authenticated = !username.isBlank();
         JavaMailSenderImpl sender = new JavaMailSenderImpl();
         sender.setHost(host);
@@ -51,11 +60,18 @@ public class MailConfig {
         }
         Properties properties = sender.getJavaMailProperties();
         properties.put("mail.smtp.auth", String.valueOf(authenticated));
-        properties.put("mail.smtp.starttls.enable", "true");
-        properties.put("mail.smtp.starttls.required", String.valueOf(authenticated));
+        properties.put("mail.smtp.starttls.enable", String.valueOf(startTls));
+        properties.put("mail.smtp.starttls.required", String.valueOf(startTls));
+        properties.put("mail.smtp.ssl.checkserveridentity", "true");
         properties.put("mail.smtp.connectiontimeout", String.valueOf(TIMEOUT_MILLIS));
         properties.put("mail.smtp.timeout", String.valueOf(TIMEOUT_MILLIS));
         properties.put("mail.smtp.writetimeout", String.valueOf(TIMEOUT_MILLIS));
         return sender;
+    }
+
+    private static boolean isLoopback(String host) {
+        String name = host.toLowerCase(Locale.ROOT);
+        return name.equals("localhost") || name.equals("::1") || name.equals("[::1]")
+                || name.matches("127(\\.\\d{1,3}){3}");
     }
 }
