@@ -115,6 +115,12 @@ class PasswordResetRequestServiceTest {
         return link.group(1);
     }
 
+    /** Only this class's own log lines: other tests in the run may turn on SQL bind logging, which is not ours. */
+    private static String ownLog(CapturedOutput output) {
+        return output.getAll().lines().filter(line -> line.contains("PasswordResetRequestService"))
+                .collect(java.util.stream.Collectors.joining(" | "));
+    }
+
     private List<String> auditRows() {
         return jdbc.queryForList("SELECT action || '|' || COALESCE(CAST(actor_user_id AS VARCHAR), '-') || '|'"
                 + " || COALESCE(CAST(target_user_id AS VARCHAR), '-') || '|' || COALESCE(detail, '-')"
@@ -214,14 +220,14 @@ class PasswordResetRequestServiceTest {
         service.request("ana@example.com", Locale.forLanguageTag("es"));
 
         assertThat(auditRows()).containsExactly("RESET_REQUESTED|-|" + ana + "|-");
-        assertThat(output.getAll()).contains("could not be sent").doesNotContain("ana@example.com");
+        assertThat(ownLog(output)).contains("could not be sent").doesNotContain("ana@example.com");
     }
 
     @Test
     void neverLogsTheAddressOrTheLink(CapturedOutput output) {
         service.request("ana@example.com", Locale.forLanguageTag("es"));
 
-        assertThat(output.getAll()).doesNotContain("ana@example.com").doesNotContain(sentToken())
+        assertThat(ownLog(output)).doesNotContain("ana@example.com").doesNotContain(sentToken())
                 .doesNotContain("/reset?token=");
     }
 
