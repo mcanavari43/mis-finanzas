@@ -48,7 +48,9 @@ class AdminIsolationArchTest {
             ROOT + ".domain.ContactChannel",
             ROOT + ".service.ContactRequestService",
             // Phone/email detection shared by the contact form and the invitation links: pure text, no data access.
-            ROOT + ".domain.ContactAddress");
+            ROOT + ".domain.ContactAddress",
+            // The validated public address that invitation and reset links are built from: pure text.
+            ROOT + ".service.PublicBaseUrl");
 
     private static final Set<String> GUARDED_PACKAGES = Set.of(
             ROOT + ".domain", ROOT + ".repository", ROOT + ".service", ROOT + ".extraction");

@@ -12,14 +12,13 @@ import com.misfinanzas.expensetracker.service.AccountAuditRecorder;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.AccountTokenService.IssuedToken;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
+import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -117,7 +116,7 @@ public class AdminAccountService {
     private final ContactRequestService contactRequests;
     private final SessionRevoker sessionRevoker;
     private final TransactionTemplate transaction;
-    private final String baseUrl;
+    private final PublicBaseUrl baseUrl;
 
     public AdminAccountService(UserRepository users, AccountTokenService tokens, AccountAuditRepository audit,
                                AccountAuditRecorder recorder, ContactRequestService contactRequests,
@@ -130,50 +129,7 @@ public class AdminAccountService {
         this.contactRequests = contactRequests;
         this.sessionRevoker = sessionRevoker;
         this.transaction = new TransactionTemplate(transactionManager);
-        this.baseUrl = normalizeBaseUrl(publicBaseUrl, requireHttps);
-    }
-
-    /**
-     * An absolute URL without credentials, query or fragment; a trailing slash is dropped. It must be
-     * https, except that plain http is tolerated for a loopback host (a local run) unless
-     * {@code requireHttps} (the prod profile). The value is never echoed in a message.
-     */
-    static String normalizeBaseUrl(String configured, boolean requireHttps) {
-        if (configured == null || configured.isBlank()) {
-            throw new IllegalStateException("app.public-base-url (APP_PUBLIC_BASE_URL) is not set. The admin panel "
-                    + "builds invitation and reset links from the public address of this instance, for example "
-                    + "APP_PUBLIC_BASE_URL=https://finanzas.example.org in the instance's .env file "
-                    + "(see deploy/README.md, section 13.11). For a local run use http://localhost:<port>.");
-        }
-        String message = "app.public-base-url must be an absolute http or https URL (for example "
-                + "https://finanzas.example.org) without credentials, query or fragment";
-        URI uri;
-        try {
-            uri = new URI(configured.strip());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(message);
-        }
-        boolean https = "https".equalsIgnoreCase(uri.getScheme());
-        boolean http = "http".equalsIgnoreCase(uri.getScheme());
-        if (!(https || http) || uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null
-                || uri.getRawFragment() != null) {
-            throw new IllegalStateException(message);
-        }
-        if (!https && (requireHttps || !isLoopback(uri.getHost()))) {
-            throw new IllegalStateException("app.public-base-url must use https: plain http is accepted only for "
-                    + "localhost, and not at all under the prod profile (see deploy/README.md, section 13.11)");
-        }
-        String normalized = uri.toString();
-        while (normalized.endsWith("/")) {
-            normalized = normalized.substring(0, normalized.length() - 1);
-        }
-        return normalized;
-    }
-
-    /** localhost, 127.x.x.x or [::1] only: a name that merely starts like one (localhost.evil.com) is not. */
-    private static boolean isLoopback(String host) {
-        String name = host.toLowerCase(java.util.Locale.ROOT);
-        return name.equals("localhost") || name.equals("[::1]") || name.matches("127(\\.\\d{1,3}){3}");
+        this.baseUrl = PublicBaseUrl.of(publicBaseUrl, requireHttps);
     }
 
     public List<UserView> listUsers() {
@@ -461,6 +417,6 @@ public class AdminAccountService {
     }
 
     private IssuedLink link(IssuedToken issued, String path) {
-        return new IssuedLink(issued.id(), baseUrl + path + "?token=" + issued.rawToken(), issued.expiresAt());
+        return new IssuedLink(issued.id(), baseUrl.link(path, issued.rawToken()), issued.expiresAt());
     }
 }

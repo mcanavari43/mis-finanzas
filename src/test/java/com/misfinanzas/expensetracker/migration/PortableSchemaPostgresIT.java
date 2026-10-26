@@ -83,7 +83,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -518,11 +518,11 @@ class PortableSchemaPostgresIT {
     void everyAuditedActionIsAccepted() {
         for (String action : new String[] {"INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
                 "USER_ENABLED", "USER_DISABLED", "INVITATION_USED", "RESET_USED", "REQUEST_RECEIVED",
-                "INVITATION_SHARED"}) {
+                "INVITATION_SHARED", "RESET_REQUESTED", "RESET_EMAIL_SENT"}) {
             jdbc.update(ACCOUNT_AUDIT, userId, userId, action);
         }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(12);
     }
 
     // ---------- V12 account_audit.detail and the nullable actor ----------

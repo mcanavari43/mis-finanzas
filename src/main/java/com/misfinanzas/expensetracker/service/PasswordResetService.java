@@ -16,9 +16,9 @@ import java.util.Optional;
  * mistake never costs them the link. An unknown, used, revoked, expired or foreign-purpose link, and
  * the link of a disabled account, are one and the same {@code reset.token.invalid} rejection.
  *
- * <p>Every reset link is issued by an administrator (there is no self-service "forgot password"), so
- * each redemption flags the account ({@code users.password_reset_by_admin_at}); the user is told on
- * their next sign-in (decision #119).
+ * <p>A link an administrator issued flags the account on redemption ({@code users.password_reset_by_admin_at});
+ * the user is told on their next sign-in (decision #119). A link the user asked for themselves
+ * ({@link PasswordResetRequestService}, created by the account itself) does not: nobody else changed anything.
  */
 public class PasswordResetService {
 
@@ -54,6 +54,7 @@ public class PasswordResetService {
      */
     public void reset(String rawToken, String newPassword) {
         User user = usableTarget(rawToken).orElseThrow(PasswordResetService::invalidLink);
+        boolean byAdmin = tokens.find(rawToken).map(token -> token.getCreatedBy() != user.getId()).orElse(true);
         // The claim runs inside the password change's transaction, so RESET_USED is recorded (actor: the user)
         // only together with the new password and rolls back with it.
         passwordChange.apply(user, newPassword, null, () -> {
@@ -62,7 +63,7 @@ public class PasswordResetService {
                 audit.record(user.getId(), null, AuditAction.RESET_USED);
             }
             return claimed;
-        }, true);
+        }, byAdmin);
     }
 
     private Optional<User> usableTarget(String rawToken) {

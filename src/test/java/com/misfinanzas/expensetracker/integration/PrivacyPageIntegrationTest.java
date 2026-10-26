@@ -51,7 +51,7 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-10-16")
+                .contains("2026-10-26")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")
@@ -97,6 +97,25 @@ class PrivacyPageIntegrationTest {
                 .contains("Sos vos quien elige el medio, WhatsApp o correo")
                 .contains("únicamente por el medio que elegiste")
                 .contains("Nada se envía de forma automática.");
+    }
+
+    @Test
+    void theNoticeExplainsThePasswordResetEmailAndWhoReceivesTheAddress() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("Recuperar la contraseña por correo")
+                .contains("el correo de tu cuenta se envía a Resend, nuestro proveedor de envío de correo")
+                .contains("solo para entregarte el enlace")
+                .contains("Si el correo no corresponde a una cuenta, no se guarda nada")
+                .contains("caduca a las 24 horas")
+                .contains("la dirección IP y el correo escrito se usan en memoria")
+                .contains("salvo el envío de las fotos de recibos al proveedor de IA que vos elijas y el del correo");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("Recupero della password via email")
+                .contains("l&#39;email del tuo account viene inviata a Resend, il nostro fornitore di invio email")
+                .contains("solo per consegnarti il link")
+                .contains("Se l&#39;email non corrisponde a un account, non viene salvato nulla")
+                .contains("scade dopo 24 ore")
+                .contains("l&#39;indirizzo IP e l&#39;email scritta vengono usati in memoria");
     }
 
     @Test

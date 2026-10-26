@@ -713,6 +713,45 @@ The app sets only technical cookies, so it needs no consent banner:
 | `lang` | the language chosen with the ES/IT switch, `es` or `it` only (HttpOnly, SameSite=Lax, Secure over https) | 1 year |
 | `tone` | the tone chosen for the monthly insights (SameSite=Lax, Secure over https) | 1 year |
 
+### 13.14 Email for the "forgot password" link (MAIL_*)
+
+The sign-in page links to a form that asks for the account email and, if an
+account exists, emails the same single-use reset link the admin panel can hand
+out (`/reset?token=...`, valid `APP_RESET_TTL`, 24 hours by default). The
+page answers the same thing for every address, so it never reveals who has an
+account. The email goes out through any SMTP server; Resend is the one this
+instance uses. Set these in `deploy/prod/.env` (the compose file passes the
+whole file to the container):
+
+```
+MAIL_HOST=smtp.resend.com
+MAIL_PORT=587
+MAIL_USERNAME=resend
+MAIL_PASSWORD=<the Resend API key>
+MAIL_FROM=no-reply@mail.<your domain>
+```
+
+- **Optional.** Without `MAIL_HOST` the app sends nothing: the form still
+  answers as usual but no link is created. This is the state of local runs,
+  tests and CI. If `MAIL_HOST` is set, `MAIL_FROM` is required and the app
+  refuses to start without it.
+- Connection: STARTTLS and a valid server certificate are always required, so
+  neither the API key nor the link travels in the clear. `MAIL_STARTTLS=false` is
+  accepted only when `MAIL_HOST` is `localhost`, `127.0.0.1` or `::1` (a local
+  mail catcher); with any other host the app refuses to start. Connect, read and write time out after 10
+  seconds, and the email is sent in the background, so a slow provider never
+  slows the page.
+- Resend side (done once, by hand): create the account, add and verify a
+  sending domain (a subdomain such as `mail.<your domain>` keeps it apart from
+  the mailboxes of the main domain) by adding the SPF, DKIM and return-path
+  DNS records Resend shows, then create an API key limited to sending and put
+  it in `MAIL_PASSWORD`. Keep the key in Bitwarden like the other secrets (14.1).
+- The reset link is never logged. The Activity list of the admin panel records
+  that a reset was requested and that its email was handed to the provider,
+  as references to the account only.
+- The address of the account is sent to the email provider, only to deliver
+  the link; the privacy notice says so.
+
 ## 14. Production cutover to the multi-user instance
 
 Replaces the interim instance (section 13: one user, H2 file, nginx basic auth)

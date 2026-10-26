@@ -21,7 +21,7 @@
     <h1 class="page-title" th:text="#{privacy.heading}">Privacy</h1>
     <p class="muted">
         <span th:text="#{privacy.updated}">Last updated:</span>
-        <time datetime="2026-10-16">2026-10-16</time>
+        <time datetime="2026-10-26">2026-10-26</time>
     </p>
     <p th:text="#{privacy.intro}">What this beta instance stores and how it is handled.</p>
 
@@ -63,6 +63,14 @@
         <p th:text="#{privacy.contactForm.spam}">The IP address is used in memory only.</p>
         <p th:text="#{privacy.contactForm.invite}">The contact is used only when the owner decides to write.</p>
         <p th:text="#{privacy.contactForm.retention}">Deleted once no longer needed, or on request.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-reset-email">
+        <h2 id="privacy-reset-email" class="card-title" th:text="#{privacy.resetEmail.heading}">Password reset by email</h2>
+        <p th:text="#{privacy.resetEmail.provider}">The account email goes to the email provider only to deliver the link.</p>
+        <p th:text="#{privacy.resetEmail.stored}">What a request stores.</p>
+        <p th:text="#{privacy.resetEmail.memory}">The IP address and the typed email are used in memory only.</p>
+        <p th:text="#{privacy.resetEmail.retention}">The link expires after 24 hours.</p>
     </section>
 
     <section class="card privacy-section" aria-labelledby="privacy-where">

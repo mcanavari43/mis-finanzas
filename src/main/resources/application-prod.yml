@@ -9,6 +9,8 @@
 #   APP_ADMIN_EMAIL / APP_ADMIN_PASSWORD
 #                                 the owner account, needed while the database
 #                                 has no accounts yet (13.2)
+# Optional: MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM turn on the
+# "forgot password" email (13.14); without MAIL_HOST nothing is sent.
 spring:
   datasource:
     url: ${DB_URL}

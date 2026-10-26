@@ -15,7 +15,9 @@ import java.util.Map;
  * <p>Memory is bounded without ever blocking a key that has no events of its
  * own: when more than {@code maxKeys} keys are tracked, the least recently
  * updated one is evicted. The cost of a flood of distinct keys is therefore
- * that older counters are forgotten, never that new keys are refused. Expired
+ * that older counters are forgotten, never that new keys are refused. Residual risk: a flood of distinct keys
+ * (for example a botnet) can push a still-active counter out early, so a limit is best effort under such an attack;
+ * callers that guard different things should keep them in separate instances. Expired
  * keys are also swept (at most once a minute) from both {@link #record} and
  * {@link #isBlocked}, so the table drains on its own when failures stop.
  */

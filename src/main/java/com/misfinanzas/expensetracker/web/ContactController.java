@@ -19,14 +19,10 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * The public "Quiero usarla" page: a short form whose answers the owner reads and replies to personally.
@@ -62,7 +58,6 @@ public class ContactController {
 
     private static final Logger log = LoggerFactory.getLogger(ContactController.class);
     private static final String SENT = "redirect:" + PATH + "?sent";
-    private static final Pattern IPV6 = Pattern.compile("[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(%.*)?");
 
     private final ContactRequestService requests;
     private final RateLimiter limiter;
@@ -121,23 +116,9 @@ public class ContactController {
         return SENT;
     }
 
-    /**
-     * The limiter key for a client address: an IPv4 address as is, an IPv6 address by its /64 prefix (the
-     * rest of the address is usually chosen freely by the device, so it would be a new key per request).
-     */
+    /** The limiter key for a client address, see {@link ClientAddress#of}. */
     static String clientKey(String address) {
-        if (address != null && IPV6.matcher(address).matches()) {
-            String literal = address.contains("%") ? address.substring(0, address.indexOf('%')) : address;
-            try {
-                byte[] bytes = InetAddress.getByName(literal).getAddress(); // a literal: no DNS lookup
-                if (bytes.length == 16) {
-                    return "contact:" + HexFormat.of().formatHex(bytes, 0, 8) + "::/64";
-                }
-            } catch (UnknownHostException e) {
-                // Not a valid literal after all: fall back to the address as given.
-            }
-        }
-        return "contact:" + address;
+        return "contact:" + ClientAddress.of(address);
     }
 
     private static void forgetRender(HttpSession session) {

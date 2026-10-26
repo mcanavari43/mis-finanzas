@@ -140,6 +140,10 @@ app:
   # seconds after the form was rendered is treated as a bot (thanked, but nothing is stored).
   contact:
     min-fill-seconds: ${APP_CONTACT_MIN_FILL_SECONDS:3}
+  # The "forgot password" form (/forgot-password): same rule as the contact form, a shorter default because it is a
+  # single field that a password manager can fill in.
+  forgot-password:
+    min-fill-seconds: ${APP_FORGOT_PASSWORD_MIN_FILL_SECONDS:2}
   # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
   # users' AI keys; required (startup aborts without
   # it). Losing it makes the stored AI keys unrecoverable; financial data is
@@ -155,6 +159,19 @@ app:
   # visible to the user after the reset (a Spring duration, e.g. 2h, 30m). It is also cleared when
   # the user changes their own password. Not dismissable on purpose (see AdminResetNoticeService).
   password-reset-notice-window: ${APP_PASSWORD_RESET_NOTICE_WINDOW:2h}
+  # Outgoing email: the "forgot password" link. OPTIONAL: with no MAIL_HOST (local run, tests, CI) the app sends
+  # nothing and the link is never created. With a host, MAIL_FROM is required. For Resend: smtp.resend.com, 587
+  # (STARTTLS), user "resend", password = the API key; the sender must be on a verified domain. Secrets stay in
+  # the environment, never here. See deploy/README.md, section 13.14.
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:}
+    # STARTTLS (with a certificate check) is always required; MAIL_STARTTLS=false is honoured only for a loopback
+    # MAIL_HOST (a local mail catcher) and stops the app at startup for any other host.
+    starttls: ${MAIL_STARTTLS:true}
   # The time zone dates are shown in until the browser reports its own (the "tz" cookie, set by app.js):
   # a first visit, a browser without JavaScript, or a cookie that is not a zone. An IANA id.
   default-zone: ${APP_DEFAULT_ZONE:Europe/Rome}
