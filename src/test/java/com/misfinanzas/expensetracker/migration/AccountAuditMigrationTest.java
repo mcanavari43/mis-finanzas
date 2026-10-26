@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * V8 (account_audit and users.password_reset_by_admin_at) and V12 (detail, nullable actor, four more actions) probed with plain SQL on H2 in PostgreSQL
+ * V8 (account_audit and users.password_reset_by_admin_at) and V12 (detail, nullable actor, four more actions) and V16 (the two password-reset-by-email actions) probed with plain SQL on H2 in PostgreSQL
  * mode. The same assertions run on a real PostgreSQL in {@code PortableSchemaPostgresIT}.
  */
 class AccountAuditMigrationTest {
@@ -43,11 +43,11 @@ class AccountAuditMigrationTest {
     void everyAuditedActionIsAccepted() {
         for (String action : List.of("INVITATION_ISSUED", "INVITATION_REVOKED", "RESET_ISSUED", "RESET_REVOKED",
                 "USER_ENABLED", "USER_DISABLED", "INVITATION_USED", "RESET_USED", "REQUEST_RECEIVED",
-                "INVITATION_SHARED")) {
+                "INVITATION_SHARED", "RESET_REQUESTED", "RESET_EMAIL_SENT")) {
             jdbc.update(INSERT, 1, 2, action);
         }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit", Integer.class)).isEqualTo(12);
     }
 
     @Test
