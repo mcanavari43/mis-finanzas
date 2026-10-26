@@ -18,6 +18,8 @@ cp .env.example .env     # then fill in the values (see the comments inside)
 
 The app aborts at startup unless `APP_MASTER_KEY`, `APP_PUBLIC_BASE_URL` and (on an empty database) `APP_ADMIN_EMAIL` / `APP_ADMIN_PASSWORD` are set. A `.env` file in the working directory is read automatically (real environment variables win). Plain http on a LAN address needs `SESSION_COOKIE_SECURE=false`.
 
+Optional: the "forgot password" email is sent only when `MAIL_HOST` (SMTP server), `MAIL_FROM` (sender address) and usually `MAIL_PORT` (587), `MAIL_USERNAME` and `MAIL_PASSWORD` are set; without `MAIL_HOST` nothing is sent. See [deploy/README.md](deploy/README.md), section 13.14.
+
 The public demo was removed in #110. It is preserved in the git tag `archive/demo-final` (`git checkout archive/demo-final`, then follow the `deploy/README.md` of that tag to bring it back).
 
 ## Architecture
@@ -35,6 +37,7 @@ Base package `com.misfinanzas.expensetracker`:
 | `admin` | Hidden admin area: users, invitations, contact requests |
 | `security` | Login, throttling, password policy, secret encryption |
 | `extraction` | Receipt scanning: Gemini and OpenAI-compatible (OpenRouter) extractors, model fallback and retries |
+| `mail` | Outgoing email adapters (SMTP, and a no-op when mail is not configured) behind the `EmailSender` port |
 | `config` | Spring configuration, startup guards, owner bootstrap |
 | `backup`, `migration` | H2 backup job; importer used by the H2 to PostgreSQL migration |
 

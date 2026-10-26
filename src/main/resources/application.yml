@@ -140,6 +140,10 @@ app:
   # seconds after the form was rendered is treated as a bot (thanked, but nothing is stored).
   contact:
     min-fill-seconds: ${APP_CONTACT_MIN_FILL_SECONDS:3}
+  # The "forgot password" form (/forgot-password): same rule as the contact form, a shorter default because it is a
+  # single field that a password manager can fill in.
+  forgot-password:
+    min-fill-seconds: ${APP_FORGOT_PASSWORD_MIN_FILL_SECONDS:2}
   # Base64 of exactly 32 random bytes (`openssl rand -base64 32`). Encrypts the
   # users' AI keys; required (startup aborts without
   # it). Losing it makes the stored AI keys unrecoverable; financial data is

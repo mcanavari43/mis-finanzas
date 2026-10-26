@@ -13,6 +13,7 @@ import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.web.ContactController;
+import com.misfinanzas.expensetracker.web.ForgotPasswordController;
 import com.misfinanzas.expensetracker.web.PrivacyController;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.annotation.Value;
@@ -212,6 +213,8 @@ public class SecurityConfig {
                         .requestMatchers(PrivacyController.PATH).permitAll()
                         // The "Quiero usarla" form (ContactController), GET and POST; CSRF still applies.
                         .requestMatchers(ContactController.PATH).permitAll()
+                        // "Forgot password" (ForgotPasswordController), GET and POST; CSRF still applies.
+                        .requestMatchers(ForgotPasswordController.PATH).permitAll()
                         // The internal forward that renders the ordinary 404 page for the hidden admin area.
                         .requestMatchers(new AndRequestMatcher(new DispatcherTypeRequestMatcher(DispatcherType.FORWARD),
                                 PathPatternRequestMatcher.withDefaults().matcher(HiddenAdminHandlers.UNMAPPED_PATH)))
