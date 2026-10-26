@@ -155,6 +155,16 @@ app:
   # visible to the user after the reset (a Spring duration, e.g. 2h, 30m). It is also cleared when
   # the user changes their own password. Not dismissable on purpose (see AdminResetNoticeService).
   password-reset-notice-window: ${APP_PASSWORD_RESET_NOTICE_WINDOW:2h}
+  # Outgoing email: the "forgot password" link. OPTIONAL: with no MAIL_HOST (local run, tests, CI) the app sends
+  # nothing and the link is never created. With a host, MAIL_FROM is required. For Resend: smtp.resend.com, 587
+  # (STARTTLS), user "resend", password = the API key; the sender must be on a verified domain. Secrets stay in
+  # the environment, never here. See deploy/README.md, section 13.14.
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:}
   # The time zone dates are shown in until the browser reports its own (the "tz" cookie, set by app.js):
   # a first visit, a browser without JavaScript, or a cookie that is not a zone. An IANA id.
   default-zone: ${APP_DEFAULT_ZONE:Europe/Rome}
