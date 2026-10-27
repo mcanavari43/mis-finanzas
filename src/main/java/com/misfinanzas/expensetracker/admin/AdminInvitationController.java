@@ -2,6 +2,9 @@ package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.domain.ContactAddress;
+import com.misfinanzas.expensetracker.service.InvitationEmailService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,12 +17,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
  * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
  * that creates it and nowhere else: never in a redirect, a flash attribute or a URL, and never again
- * from the list (the database holds only a hash).
+ * from the list (the database holds only a hash). The one way it leaves again is the "send by email" form of that
+ * card, which posts it back.
  */
 @Controller
 @RequestMapping("/admin/invitations")
@@ -30,9 +35,11 @@ public class AdminInvitationController {
     private static final String INVITATIONS = "redirect:/admin/invitations";
 
     private final AdminAccountService accounts;
+    private final InvitationEmailService invitationEmails;
 
-    public AdminInvitationController(AdminAccountService accounts) {
+    public AdminInvitationController(AdminAccountService accounts, InvitationEmailService invitationEmails) {
         this.accounts = accounts;
+        this.invitationEmails = invitationEmails;
     }
 
     @GetMapping
@@ -97,6 +104,47 @@ public class AdminInvitationController {
             case NOT_FOUND -> ResponseEntity.notFound().build();
             case NOT_PENDING -> ResponseEntity.status(HttpStatus.CONFLICT).build();
         };
+    }
+
+    /**
+     * "Enviar por mail": emails the link the admin is looking at to the address they typed (or the one the contact
+     * request holds). The link comes back in the form because it exists nowhere else; it is accepted only when it is
+     * the register link of this very pending invitation (no second token is created). The card is rendered again
+     * in the answer, with the result: sent, or could not be sent (without saying why). Like every share, a send is
+     * recorded in the activity log, by invitation id and channel only. The link and the address are read from the
+     * request, not bound to handler arguments: Spring logs argument values at TRACE.
+     */
+    @PostMapping("/{id}/email")
+    public String email(@CurrentUserId long adminId, @PathVariable("id") long id, HttpServletRequest request,
+                        HttpServletResponse response, Locale locale, Model model, RedirectAttributes redirect) {
+        if (!invitationEmails.enabled()) {
+            redirect.addFlashAttribute("error", "admin.invitations.email.unavailable");
+            return INVITATIONS;
+        }
+        Optional<IssuedLink> issued = accounts.pendingInvitationLink(id, request.getParameter("link"));
+        if (issued.isEmpty()) {
+            redirect.addFlashAttribute("error", "admin.invitations.notPending");
+            return INVITATIONS;
+        }
+        String language = request.getParameter("lang");
+        Locale written = language == null || language.isBlank() ? locale : Locale.forLanguageTag(language.strip());
+        model.addAttribute("issued", issued.get());
+        model.addAttribute("issuedLanguage", written.getLanguage());
+        Optional<String> address = ContactAddress.wholeEmail(request.getParameter("to"));
+        if (address.isEmpty()) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            model.addAttribute("error", "admin.invitations.email.invalid");
+            return page(model);
+        }
+        model.addAttribute("issuedEmailTo", address.get());
+        if (invitationEmails.send(address.get(), issued.get().url(), issued.get().expiresAt(), written)) {
+            accounts.recordInvitationShared(adminId, id, ShareChannel.EMAIL);
+            model.addAttribute("notice", "admin.invitations.email.sentNotice");
+        } else {
+            response.setStatus(HttpStatus.BAD_GATEWAY.value());
+            model.addAttribute("error", "admin.invitations.email.failed");
+        }
+        return page(model);
     }
 
     private String page(Model model) {

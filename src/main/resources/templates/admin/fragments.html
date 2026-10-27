@@ -71,6 +71,22 @@
                 th:text="#{admin.issued.share}">Share...</button>
         <span class="muted" role="status" aria-live="polite" data-copy-status></span>
     </div>
+    <!-- "Send by mail" posts the link back (it exists nowhere else) with the address to send it to; the server
+         accepts it only as the link of this very pending invitation. Shown only for an invitation card and only
+         when the server has a mail server. The address is never stored. -->
+    <form class="form" method="post" autocomplete="off" th:if="${section != 'users' and mailEnabled}"
+          th:action="@{/admin/invitations/{id}/email(id=${issued.id()})}">
+        <input type="hidden" name="link" th:value="${issued.url()}"/>
+        <input type="hidden" name="lang" th:value="${issuedLanguage}" th:if="${issuedLanguage != null}"/>
+        <div class="field">
+            <label class="field-label" for="issuedEmailTo" th:text="#{admin.issued.sendMail.to}">Email address</label>
+            <input id="issuedEmailTo" class="input" type="email" name="to" required maxlength="254"
+                   autocomplete="off" spellcheck="false" th:value="${issuedEmailTo}"/>
+        </div>
+        <div class="form-actions">
+            <button class="button button-secondary" type="submit" th:text="#{admin.issued.sendMail}">Send by mail</button>
+        </div>
+    </form>
     <p class="muted">
         <span th:text="#{admin.issued.expires}">Expires</span>:
         <time th:datetime="${dateTime.iso(issued.expiresAt())}" th:title="${dateTime.absolute(issued.expiresAt())}" th:text="${dateTime.format(issued.expiresAt())}">hace 5 min</time>

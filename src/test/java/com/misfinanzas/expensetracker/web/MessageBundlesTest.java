@@ -38,7 +38,11 @@ class MessageBundlesTest {
             "mail.reset.greeting", "mail.reset.message", "mail.reset.cta", "mail.reset.note.expiry",
             "mail.reset.note.ignore", "mail.passwordChanged.subject", "mail.passwordChanged.greeting",
             "mail.passwordChanged.message", "mail.passwordChanged.cta", "mail.passwordChanged.note.wasYou",
-            "mail.passwordChanged.note.notYou"};
+            "mail.passwordChanged.note.notYou", "mail.invitation.subject", "mail.invitation.greeting",
+            "mail.invitation.message", "mail.invitation.cta", "mail.invitation.note.expiry",
+            "mail.invitation.note.ignore", "admin.issued.sendMail", "admin.issued.sendMail.to",
+            "admin.invitations.email.sentNotice", "admin.invitations.email.failed",
+            "admin.invitations.email.invalid", "admin.invitations.email.unavailable"};
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})

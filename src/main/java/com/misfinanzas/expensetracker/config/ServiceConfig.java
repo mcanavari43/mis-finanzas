@@ -26,6 +26,7 @@ import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.InvitationEmailService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordResetRequestService;
@@ -240,6 +241,13 @@ public class ServiceConfig {
                                                                      ThreadPoolTaskExecutor mailExecutor) {
         return new PasswordChangedNoticeService(users, emails, messages, composer, baseUrl, clock, zone,
                 mailExecutor);
+    }
+
+    /** The invitation email the admin sends from the link card. */
+    @Bean
+    public InvitationEmailService invitationEmailService(EmailSender emails, MessageSource messages,
+                                                         EmailComposer composer, Clock clock) {
+        return new InvitationEmailService(emails, messages, composer, clock);
     }
 
     /** The "Quiero usarla" requests. */
