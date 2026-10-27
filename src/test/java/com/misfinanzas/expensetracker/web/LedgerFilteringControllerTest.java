@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
@@ -40,11 +41,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, ViewerCurrencyResolver.class})
 class LedgerFilteringControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
 
     @MockitoBean
     private TransactionService transactionService;

@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
@@ -37,11 +38,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(DashboardController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import({PinnedClockConfig.class, ToneCopy.class, CookieTonePreferenceResolver.class})
+@Import({PinnedClockConfig.class, ToneCopy.class, CookieTonePreferenceResolver.class, ViewerCurrencyResolver.class})
 class DashboardControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
 
     @MockitoBean
     private TransactionService transactionService;
@@ -225,19 +229,49 @@ class DashboardControllerTest {
 
     @Test
     void resolveCurrency_appliesDefaultsAndIgnoresMalformedParam() {
-        assertThat(DashboardController.resolveCurrency(null, List.of())).isEqualTo("EUR");
-        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "EUR"))).isEqualTo("EUR");
-        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "GBP"))).isEqualTo("USD");
-        assertThat(DashboardController.resolveCurrency("eurx", List.of("GBP"))).isEqualTo("GBP");
-        assertThat(DashboardController.resolveCurrency("chf", List.of())).isEqualTo("CHF");
-        assertThat(DashboardController.resolveCurrency("usd", List.of("GBP", "USD"))).isEqualTo("USD");
+        assertThat(DashboardController.resolveCurrency(null, List.of(), "EUR")).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "EUR"), "EUR")).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency(null, List.of("USD", "GBP"), "EUR")).isEqualTo("USD");
+        assertThat(DashboardController.resolveCurrency("eurx", List.of("GBP"), "EUR")).isEqualTo("GBP");
+        assertThat(DashboardController.resolveCurrency("chf", List.of(), "EUR")).isEqualTo("CHF");
+        assertThat(DashboardController.resolveCurrency("usd", List.of("GBP", "USD"), "EUR")).isEqualTo("USD");
+    }
+
+    @Test
+    void resolveCurrency_fallsBackToTheUsersDefaultCurrency() {
+        assertThat(DashboardController.resolveCurrency(null, List.of(), "ARS")).isEqualTo("ARS");
+        assertThat(DashboardController.resolveCurrency(null, List.of("EUR", "ARS"), "ARS")).isEqualTo("ARS");
+        assertThat(DashboardController.resolveCurrency(null, List.of("EUR", "USD"), "ARS")).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency("USD", List.of("ARS"), "ARS")).isEqualTo("ARS");
+    }
+
+    @Test
+    void dashboard_emptyMonthShowsTheDefaultCurrencyOfAnArgentineBrowser() throws Exception {
+        when(transactionService.currenciesInPeriod(eq(1L), any(), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "ARS"));
+        verify(transactionService).expenseTotal(eq(1L), any(), any(), eq("ARS"));
+    }
+
+    @Test
+    void dashboard_emptyMonthShowsTheStoredPreferenceOverTheTimeZone() throws Exception {
+        when(transactionService.currenciesInPeriod(eq(1L), any(), any())).thenReturn(List.of());
+        when(currencyPreference.preference(1L)).thenReturn(java.util.Optional.of("USD"));
+
+        mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("selectedCurrency", "USD"));
     }
 
     @Test
     void resolveCurrency_ignoresRequestedCurrencyNotUsedInPeriod() {
         // e.g. hidden input carries USD from a previous month into an EUR-only month
-        assertThat(DashboardController.resolveCurrency("USD", List.of("EUR"))).isEqualTo("EUR");
-        assertThat(DashboardController.resolveCurrency("USD", List.of("GBP", "CHF"))).isEqualTo("GBP");
+        assertThat(DashboardController.resolveCurrency("USD", List.of("EUR"), "EUR")).isEqualTo("EUR");
+        assertThat(DashboardController.resolveCurrency("USD", List.of("GBP", "CHF"), "EUR")).isEqualTo("GBP");
     }
 
     @Test

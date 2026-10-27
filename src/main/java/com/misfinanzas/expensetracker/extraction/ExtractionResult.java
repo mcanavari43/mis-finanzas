@@ -11,6 +11,9 @@ import java.time.LocalDate;
  * "Extraction Failure Fallback"). This is never surfaced as an exception —
  * only a signal for the caller to route to an empty manual-entry
  * confirmation screen instead of a pre-filled one.
+ *
+ * <p>Any field the model could not read is {@code null}, {@code currency} included: the caller supplies the
+ * user's default currency then, since only the web layer knows it.
  */
 public record ExtractionResult(
         String merchant,

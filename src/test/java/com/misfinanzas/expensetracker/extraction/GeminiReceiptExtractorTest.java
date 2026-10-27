@@ -113,7 +113,7 @@ class GeminiReceiptExtractorTest {
     }
 
     @Test
-    void extract_skipsThoughtPartsAndDefaultsCurrency() {
+    void extract_skipsThoughtPartsAndLeavesAMissingCurrencyToTheCaller() {
         buildExtractor(API_KEY);
         String payload = "{\"merchant\":\"Farmacia\",\"total\":\"12.00\",\"date\":\"2026-06-11\","
                 + "\"category\":\"Farmacia\",\"confidence\":0.8}";
@@ -125,7 +125,8 @@ class GeminiReceiptExtractorTest {
 
         assertThat(result.readable()).isTrue();
         assertThat(result.merchant()).isEqualTo("Farmacia");
-        assertThat(result.currency()).isEqualTo("EUR");
+        // No currency on the receipt: the controller fills in the user's default, not this layer.
+        assertThat(result.currency()).isNull();
     }
 
     @Test

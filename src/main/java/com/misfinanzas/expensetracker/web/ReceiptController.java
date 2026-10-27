@@ -8,6 +8,7 @@ import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -44,12 +45,14 @@ public class ReceiptController {
     private final ReceiptExtractionService receiptExtractor;
     private final TransactionService transactionService;
     private final RateLimiter rateLimiter;
+    private final ViewerCurrencyResolver defaultCurrency;
 
     public ReceiptController(ReceiptExtractionService receiptExtractor, TransactionService transactionService,
-                             RateLimiter rateLimiter) {
+                             RateLimiter rateLimiter, ViewerCurrencyResolver defaultCurrency) {
         this.receiptExtractor = receiptExtractor;
         this.transactionService = transactionService;
         this.rateLimiter = rateLimiter;
+        this.defaultCurrency = defaultCurrency;
     }
 
     @GetMapping("/upload")
@@ -60,7 +63,7 @@ public class ReceiptController {
 
     @PostMapping("/upload")
     public String upload(@CurrentUserId long userId, @RequestParam("photo") MultipartFile photo, Model model,
-                         HttpServletResponse response) {
+                         HttpServletRequest request, HttpServletResponse response) {
         if (!rateLimiter.tryAcquire("upload:" + userId, MAX_UPLOADS_PER_HOUR, UPLOAD_WINDOW)) {
             log.warn("Receipt upload rate limit reached: userId={}", userId);
             response.setStatus(429);
@@ -77,7 +80,7 @@ public class ReceiptController {
             bytes = photo.getBytes();
         } catch (IOException e) {
             log.warn("Could not read uploaded photo, falling back to manual entry", e);
-            return renderUnreadableFallback(userId, model);
+            return renderUnreadableFallback(userId, request, model);
         }
         // The declared type is client-controlled: only a body whose magic bytes
         // agree with it reaches the provider, and the sniffed type is what is sent.
@@ -88,7 +91,7 @@ public class ReceiptController {
 
         ExtractionResult result = receiptExtractor.extract(userId, bytes, mediaType.get());
 
-        model.addAttribute("form", toForm(userId, result));
+        model.addAttribute("form", toForm(userId, result, defaultCurrency.resolve(userId, request)));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", !result.readable());
         addCategories(model, userId);
@@ -109,8 +112,9 @@ public class ReceiptController {
         model.addAttribute("aiKeyMissing", !receiptExtractor.hasKey(userId));
     }
 
-    private String renderUnreadableFallback(long userId, Model model) {
-        model.addAttribute("form", toForm(userId, ExtractionResult.unreadable()));
+    private String renderUnreadableFallback(long userId, HttpServletRequest request, Model model) {
+        model.addAttribute("form", toForm(userId, ExtractionResult.unreadable(),
+                defaultCurrency.resolve(userId, request)));
         model.addAttribute("formAction", "/confirm");
         model.addAttribute("unreadableNotice", true);
         addCategories(model, userId);
@@ -144,14 +148,19 @@ public class ReceiptController {
 
     /**
      * The confirm form for an extraction. The suggested category preselects the user's matching category
-     * (by normalized name); a suggestion the user has no category for prefills the new-category field.
+     * (by normalized name); a suggestion the user has no category for prefills the new-category field. The
+     * currency is the one printed on the receipt; when the model saw none, or the photo was unreadable, it is the
+     * user's default currency (issue #147).
      */
-    private TransactionForm toForm(long userId, ExtractionResult result) {
+    private TransactionForm toForm(long userId, ExtractionResult result, String fallbackCurrency) {
         TransactionForm form = new TransactionForm();
         form.setType(TransactionType.EXPENSE);
+        form.setCurrency(fallbackCurrency);
         if (result.readable()) {
             form.setAmount(result.total());
-            form.setCurrency(result.currency());
+            if (result.currency() != null) {
+                form.setCurrency(result.currency());
+            }
             form.setDate(result.date());
             form.setConcept(result.merchant());
             // A readable scan without a description: the field stays empty and a hint says why.

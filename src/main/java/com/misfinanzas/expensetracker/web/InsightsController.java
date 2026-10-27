@@ -28,14 +28,17 @@ public class InsightsController {
     private final ToneCopy toneCopy;
     private final TonePreferenceResolver tonePreferenceResolver;
     private final Clock clock;
+    private final ViewerCurrencyResolver defaultCurrency;
 
     public InsightsController(InsightsService insightsService, TransactionService transactionService,
-                              ToneCopy toneCopy, TonePreferenceResolver tonePreferenceResolver, Clock clock) {
+                              ToneCopy toneCopy, TonePreferenceResolver tonePreferenceResolver, Clock clock,
+                              ViewerCurrencyResolver defaultCurrency) {
         this.insightsService = insightsService;
         this.transactionService = transactionService;
         this.toneCopy = toneCopy;
         this.tonePreferenceResolver = tonePreferenceResolver;
         this.clock = clock;
+        this.defaultCurrency = defaultCurrency;
     }
 
     @GetMapping("/insights")
@@ -46,7 +49,8 @@ public class InsightsController {
         PeriodResolver.Period resolved = PeriodResolver.resolve(period, clock);
         YearMonth month = YearMonth.from(resolved.from());
         List<String> currencies = transactionService.currenciesInPeriod(userId, resolved.from(), resolved.to());
-        String selectedCurrency = DashboardController.resolveCurrency(currency, currencies);
+        String userDefault = defaultCurrency.resolve(userId, request);
+        String selectedCurrency = DashboardController.resolveCurrency(currency, currencies, userDefault);
         MonthlyInsights insights = insightsService.insights(userId, month, selectedCurrency);
         Tone tone = tonePreferenceResolver.resolve(request);
 
@@ -56,7 +60,8 @@ public class InsightsController {
         model.addAttribute("periodStart", resolved.from());
         model.addAttribute("currencies", currencies);
         model.addAttribute("selectedCurrency", selectedCurrency);
-        model.addAttribute("defaultCurrency", DashboardController.DEFAULT_CURRENCY);
+        // The budgets link leaves the currency out when it is this one: Customize falls back to the same default.
+        model.addAttribute("defaultCurrency", userDefault);
         model.addAttribute("insights", insights);
         // One page assigner, used in display order, so same-type items never repeat a variant.
         ToneCopy.Page copy = toneCopy.page(tone, month, locale);
