@@ -43,7 +43,8 @@ class MessageBundlesTest {
             "mail.invitation.note.ignore", "admin.issued.sendMail", "admin.issued.sendMail.to",
             "admin.invitations.email.sentNotice", "admin.invitations.email.failed",
             "admin.invitations.email.invalid", "admin.invitations.email.unavailable", "privacy.serviceEmails.heading",
-            "privacy.serviceEmails.changed", "privacy.serviceEmails.invitation", "privacy.serviceEmails.nothingElse"};
+            "privacy.serviceEmails.changed", "privacy.serviceEmails.invitation", "privacy.serviceEmails.nothingElse",
+            "reset.token.invalid", "reset.token.requestNew"};
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})
@@ -63,6 +64,22 @@ class MessageBundlesTest {
         assertThat(es.getProperty("mail.reset.note.ignore")).contains("ignorá");
         assertThat(it.getProperty("mail.reset.message")).contains("link");
         assertThat(it.getProperty("mail.reset.note.ignore")).contains("l'hai chiesto").doesNotContain("''");
+    }
+
+    @Test
+    void resetUsedActivityText_isNeutralBecauseTheLinkMayHaveBeenRequestedByTheOwnerHimself() {
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        Object[] args = {null, "ana@example.com", null, null};
+
+        assertThat(messages.getMessage("admin.activity.text.RESET_USED", args, Locale.forLanguageTag("es")))
+                .isEqualTo("ana@example.com restableció su contraseña con un enlace de restablecimiento")
+                .doesNotContain("tu enlace");
+        assertThat(messages.getMessage("admin.activity.text.RESET_USED", args, Locale.ITALIAN))
+                .isEqualTo("ana@example.com ha reimpostato la password con un link di reimpostazione")
+                .doesNotContain("tuo");
     }
 
     @Test

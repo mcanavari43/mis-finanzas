@@ -19,7 +19,10 @@
     <section class="card" th:if="${page == 'INVALID'}">
         <p class="notice notice-error" role="alert" th:text="#{reset.token.invalid}">
             This link is not valid.</p>
-        <a class="button" th:href="@{/login}" th:text="#{register.toLogin}">Go to sign in</a>
+        <div class="form-actions">
+            <a class="button button-primary" th:href="@{/forgot-password}" th:text="#{reset.token.requestNew}">Request a new link</a>
+            <a class="button" th:href="@{/login}" th:text="#{register.toLogin}">Go to sign in</a>
+        </div>
     </section>
 
     <section class="card" th:if="${page == 'THROTTLED'}">

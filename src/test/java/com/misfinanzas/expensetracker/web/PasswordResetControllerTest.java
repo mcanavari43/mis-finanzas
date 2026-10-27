@@ -142,6 +142,26 @@ class PasswordResetControllerTest {
     }
 
     @Test
+    void theInvalidLinkPageSendsTheVisitorToForgotPasswordAndNamesTheAdminOnlyAsAFallback() throws Exception {
+        String es = mockMvc.perform(get("/reset"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(containsString("href=\"/forgot-password\"")))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(es).contains("Pedir un enlace nuevo")
+                .contains("Pedí uno nuevo con «¿Olvidaste tu contraseña?»")
+                .contains("si no podés, escribile al administrador")
+                .doesNotContain("nuevo al administrador");
+
+        String it = mockMvc.perform(get("/reset").header("Accept-Language", "it"))
+                .andExpect(status().isNotFound())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(it).contains("href=\"/forgot-password\"").contains("Richiedi un nuovo link")
+                .contains("Chiedine uno nuovo con «Hai dimenticato la password?»")
+                .contains("se non ci riesci, scrivi all&#39;amministratore")
+                .doesNotContain("nuovo all&#39;amministratore");
+    }
+
+    @Test
     void aSuccessfulResetRedirectsToLoginWithoutSigningIn() throws Exception {
         mockMvc.perform(post("/reset").param("token", TOKEN).param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))

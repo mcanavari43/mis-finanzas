@@ -301,7 +301,7 @@ class AdminControllerIT {
         String body = activityPage("es");
 
         assertThat(body).contains("Invitaste a Ana", "Invitaste a Ben", "Revocaste la invitación de Ben",
-                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con tu enlace",
+                "Ana se registró con tu invitación", "ana@example.com restableció su contraseña con un enlace de restablecimiento",
                 "Llegó una solicitud de Lucía", "Compartiste la invitación de Ana por WhatsApp",
                 "Compartiste la invitación de Ana por correo",
                 "Compartiste la invitación de Ana con el menú de compartir",
