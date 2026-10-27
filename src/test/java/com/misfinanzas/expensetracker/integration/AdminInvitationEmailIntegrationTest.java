@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class AdminInvitationEmailIntegrationTest {
 
     private static final Pattern LINK = Pattern.compile("id=\"issuedLink\"[^>]*>([^<]+)</textarea>");
-    private static final String SEND_BUTTON = "Enviar por mail";
+    private static final String SEND_BUTTON = "Enviar desde la app";
 
     @MockitoBean
     private EmailSender emails;
@@ -169,6 +170,37 @@ class AdminInvitationEmailIntegrationTest {
         assertThat(linkIn(answer)).isEqualTo(link);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_audit WHERE action = 'INVITATION_SHARED'",
                 Integer.class)).isZero();
+    }
+
+    @Test
+    void anUnknownLanguageFallsBackToSpanish() throws Exception {
+        String page = createInvitationPage();
+        String link = linkIn(page);
+
+        mockMvc.perform(sendRequest(invitationIdIn(page), link, "ana@example.com").param("lang", "fr"));
+
+        ArgumentCaptor<OutboundEmail> sent = ArgumentCaptor.forClass(OutboundEmail.class);
+        verify(emails).send(sent.capture());
+        assertThat(sent.getValue().subject()).isEqualTo("Tu invitación a Mis Finanzas");
+    }
+
+    @Test
+    void anAdminCanSendOnlyTenInvitationsAnHourAndTheCardComesBackWithAMessage() throws Exception {
+        String page = createInvitationPage();
+        String link = linkIn(page);
+        long id = invitationIdIn(page);
+        for (int i = 0; i < 10; i++) {
+            mockMvc.perform(sendRequest(id, link, "ana@example.com"));
+        }
+        verify(emails, times(10)).send(any());
+
+        var result = mockMvc.perform(sendRequest(id, link, "ana@example.com")).andReturn();
+
+        String answer = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus()).isEqualTo(429);
+        assertThat(answer).contains("Enviaste demasiados mails").contains(SEND_BUTTON);
+        assertThat(linkIn(answer)).isEqualTo(link);
+        verify(emails, times(10)).send(any());
     }
 
     @Test

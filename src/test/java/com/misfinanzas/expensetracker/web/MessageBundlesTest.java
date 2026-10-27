@@ -44,7 +44,7 @@ class MessageBundlesTest {
             "admin.invitations.email.sentNotice", "admin.invitations.email.failed",
             "admin.invitations.email.invalid", "admin.invitations.email.unavailable", "privacy.serviceEmails.heading",
             "privacy.serviceEmails.changed", "privacy.serviceEmails.invitation", "privacy.serviceEmails.nothingElse",
-            "reset.token.invalid", "reset.token.requestNew"};
+            "reset.token.invalid", "reset.token.requestNew", "admin.invitations.email.throttled"};
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})

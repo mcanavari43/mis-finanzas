@@ -4,6 +4,8 @@ import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.domain.ContactAddress;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
+import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -17,8 +19,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
@@ -31,15 +36,23 @@ import java.util.Optional;
 public class AdminInvitationController {
 
     static final int MAX_LABEL_LENGTH = 100;
+    static final int EMAIL_LIMIT = 10;
+    static final Duration EMAIL_WINDOW = Duration.ofHours(1);
+    /** The languages an invitation email is written in; anything else is Spanish. */
+    private static final Set<String> EMAIL_LANGUAGES = Set.of("es", "it");
 
     private static final String INVITATIONS = "redirect:/admin/invitations";
 
     private final AdminAccountService accounts;
     private final InvitationEmailService invitationEmails;
+    /** Sends per admin, in memory: a mistaken or hijacked admin session cannot turn the panel into a mail cannon. */
+    private final RateLimiter sendLimiter;
 
-    public AdminInvitationController(AdminAccountService accounts, InvitationEmailService invitationEmails) {
+    public AdminInvitationController(AdminAccountService accounts, InvitationEmailService invitationEmails,
+                                     Clock clock) {
         this.accounts = accounts;
         this.invitationEmails = invitationEmails;
+        this.sendLimiter = new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
 
     @GetMapping
@@ -111,12 +124,13 @@ public class AdminInvitationController {
      * request holds). The link comes back in the form because it exists nowhere else; it is accepted only when it is
      * the register link of this very pending invitation (no second token is created). The card is rendered again
      * in the answer, with the result: sent, or could not be sent (without saying why). Like every share, a send is
-     * recorded in the activity log, by invitation id and channel only. The link and the address are read from the
+     * recorded in the activity log, by invitation id and channel only. Each admin may send {@value #EMAIL_LIMIT} an
+ * hour; beyond that the card comes back with a message. The link and the address are read from the
      * request, not bound to handler arguments: Spring logs argument values at TRACE.
      */
     @PostMapping("/{id}/email")
     public String email(@CurrentUserId long adminId, @PathVariable("id") long id, HttpServletRequest request,
-                        HttpServletResponse response, Locale locale, Model model, RedirectAttributes redirect) {
+                        HttpServletResponse response, Model model, RedirectAttributes redirect) {
         if (!invitationEmails.enabled()) {
             redirect.addFlashAttribute("error", "admin.invitations.email.unavailable");
             return INVITATIONS;
@@ -127,7 +141,8 @@ public class AdminInvitationController {
             return INVITATIONS;
         }
         String language = request.getParameter("lang");
-        Locale written = language == null || language.isBlank() ? locale : Locale.forLanguageTag(language.strip());
+        language = language == null ? "" : language.strip().toLowerCase(Locale.ROOT);
+        Locale written = Locale.forLanguageTag(EMAIL_LANGUAGES.contains(language) ? language : "es");
         model.addAttribute("issued", issued.get());
         model.addAttribute("issuedLanguage", written.getLanguage());
         Optional<String> address = ContactAddress.wholeEmail(request.getParameter("to"));
@@ -137,6 +152,11 @@ public class AdminInvitationController {
             return page(model);
         }
         model.addAttribute("issuedEmailTo", address.get());
+        if (!sendLimiter.tryAcquire("invitation-email:" + adminId, EMAIL_LIMIT, EMAIL_WINDOW)) {
+            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+            model.addAttribute("error", "admin.invitations.email.throttled");
+            return page(model);
+        }
         if (invitationEmails.send(address.get(), issued.get().url(), issued.get().expiresAt(), written)) {
             accounts.recordInvitationShared(adminId, id, ShareChannel.EMAIL);
             model.addAttribute("notice", "admin.invitations.email.sentNotice");

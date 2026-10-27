@@ -128,7 +128,10 @@ class PrivacyPageIntegrationTest {
                 .contains("Si el administrador te invita por correo")
                 .contains("la dirección se envía a Resend solo para entregarte la invitación")
                 .contains("La dirección no se guarda en la aplicación")
-                .contains("Resend no recibe nada más: ni contraseñas, ni movimientos, ni categorías, ni fotos de recibos");
+                .contains("Resend no recibe nada más: ni contraseñas, ni movimientos, ni categorías, ni fotos de recibos")
+                .contains("Al abrir un correo se carga el logo de la aplicación desde nuestro propio servidor")
+                .contains("la dirección IP y el programa de correo")
+                .contains("igual que al visitar el sitio");
         assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
                 .contains("Altre email del servizio")
                 .contains("ti mandiamo un avviso all&#39;indirizzo del tuo account, sempre tramite Resend")
@@ -136,7 +139,10 @@ class PrivacyPageIntegrationTest {
                 .contains("Se l&#39;amministratore ti invita per email")
                 .contains("l&#39;indirizzo viene inviato a Resend solo per consegnarti l&#39;invito")
                 .contains("L&#39;indirizzo non viene salvato nell&#39;applicazione")
-                .contains("Resend non riceve nient&#39;altro: né password, né movimenti, né categorie, né foto degli scontrini");
+                .contains("Resend non riceve nient&#39;altro: né password, né movimenti, né categorie, né foto degli scontrini")
+                .contains("Aprendo un&#39;email si carica il logo dell&#39;applicazione dal nostro server")
+                .contains("l&#39;indirizzo IP e il client di posta")
+                .contains("come quando visiti il sito");
     }
 
     @Test
