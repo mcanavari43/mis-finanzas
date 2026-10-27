@@ -77,6 +77,24 @@ class UserRepositoryTest {
     }
 
     @Test
+    void defaultCurrencyStartsAutomatic_andIsStoredAndClearedForThatUserOnly() {
+        long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+        long bob = users.saveAndFlush(new User("bob@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
+        assertThat(users.findDefaultCurrencyById(ana)).isEmpty();
+
+        assertThat(users.updateDefaultCurrency(ana, "ARS")).isEqualTo(1);
+
+        assertThat(users.findDefaultCurrencyById(ana)).contains("ARS");
+        assertThat(users.findById(ana).orElseThrow().getDefaultCurrency()).isEqualTo("ARS");
+        assertThat(users.findDefaultCurrencyById(bob)).isEmpty();
+
+        users.updateDefaultCurrency(ana, null);
+
+        assertThat(users.findDefaultCurrencyById(ana)).isEmpty();
+        assertThat(jdbc.queryForObject("select default_currency from users where id = ?", String.class, ana)).isNull();
+    }
+
+    @Test
     void toneDefaultsToNormal_andIsUpdatedForThatUserOnly() {
         long ana = users.saveAndFlush(new User("ana@example.com", "$2a$hash", UserRole.USER, NOW)).getId();
         long bob = users.saveAndFlush(new User("bob@example.com", "$2a$hash", UserRole.USER, NOW)).getId();

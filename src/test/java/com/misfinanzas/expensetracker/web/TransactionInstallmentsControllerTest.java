@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
 import com.misfinanzas.expensetracker.domain.TransactionSeries;
@@ -50,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** The new-expense form can split an expense into monthly installments; the ledger shows them and their edit page deletes them. */
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, ViewerCurrencyResolver.class})
 class TransactionInstallmentsControllerTest {
 
     private static final TransactionCommand TV = new TransactionCommand(new BigDecimal("1200.00"), "EUR",
@@ -58,6 +59,9 @@ class TransactionInstallmentsControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
 
     @MockitoBean
     private TransactionService transactionService;

@@ -35,6 +35,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("update User u set u.tone = :tone where u.id = :id")
     int updateTone(@Param("id") long id, @Param("tone") String tone);
 
+    /** The default currency the account chose; empty when it is "automatic" (NULL) or the id is unknown. */
+    @Query("select u.defaultCurrency from User u where u.id = :id")
+    Optional<String> findDefaultCurrencyById(@Param("id") long id);
+
+    /** Stores the default currency, or clears it back to "automatic" with {@code null} (the caller validates it). */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.defaultCurrency = :currency where u.id = :id")
+    int updateDefaultCurrency(@Param("id") long id, @Param("currency") String currency);
+
     /**
      * The enabled accounts of the role, row-locked until the transaction ends and always in id order
      * (so two transactions lock them in the same order). The last-admin guard reads this before it

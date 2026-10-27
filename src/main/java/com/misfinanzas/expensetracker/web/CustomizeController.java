@@ -4,6 +4,7 @@ import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -38,8 +39,6 @@ import java.util.Set;
 @RequestMapping("/customize")
 public class CustomizeController {
 
-    static final String DEFAULT_CURRENCY = DashboardController.DEFAULT_CURRENCY;
-
     /**
      * A budget version is written for the month the user is editing, and a typo or a hand-made request must not
      * leave rows decades away that nobody will ever look at (or scatter versions that make the history hard to
@@ -53,18 +52,23 @@ public class CustomizeController {
     private final CategoryService categoryService;
     private final BudgetService budgetService;
     private final Clock clock;
+    private final ViewerCurrencyResolver defaultCurrency;
 
-    public CustomizeController(CategoryService categoryService, BudgetService budgetService, Clock clock) {
+    public CustomizeController(CategoryService categoryService, BudgetService budgetService, Clock clock,
+                               ViewerCurrencyResolver defaultCurrency) {
         this.categoryService = categoryService;
         this.budgetService = budgetService;
         this.clock = clock;
+        this.defaultCurrency = defaultCurrency;
     }
 
+    /** Without a (valid) {@code currency} the page edits the budgets of the user's default currency (issue #147). */
     @GetMapping
     public String show(@CurrentUserId long userId, @RequestParam(required = false) String currency,
-                       @RequestParam(required = false) String month, Model model) {
+                       @RequestParam(required = false) String month, HttpServletRequest request, Model model) {
         String normalized = BudgetLimitsForm.normalizeCurrency(currency);
-        String chosen = BudgetLimitsForm.isValidCurrency(normalized) ? normalized : DEFAULT_CURRENCY;
+        String chosen = BudgetLimitsForm.isValidCurrency(normalized) ? normalized
+                : defaultCurrency.resolve(userId, request);
         // Same rules as Insights (a malformed month is the current month), narrowed to the editable window.
         YearMonth chosenMonth = YearMonth.from(PeriodResolver.resolve(month, clock).from());
         if (!isEditable(chosenMonth)) {
@@ -102,18 +106,19 @@ public class CustomizeController {
      */
     @PostMapping("/budgets")
     public String saveBudgets(@CurrentUserId long userId, @ModelAttribute("budgetsForm") BudgetLimitsForm form,
-                              BindingResult bindingResult, RedirectAttributes redirect) {
+                              BindingResult bindingResult, HttpServletRequest request, RedirectAttributes redirect) {
         if (bindingResult.hasErrors()) {
             // Only a hand-made request has a key that is not a category id.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         String currency = BudgetLimitsForm.isValidCurrency(form.getCurrency()) ? form.getCurrency() : null;
+        String userDefault = defaultCurrency.resolve(userId, request);
         // A form rendered before months existed has no month: it means the current one.
         YearMonth month = parseMonth(form.getMonth());
         if (month == null || currency == null) {
             // Whichever part is valid is kept, so the user lands where they were.
             redirect.addFlashAttribute("error", month == null ? "customize.monthInvalid" : "customize.currencyInvalid");
-            return backTo(currency, month, redirect);
+            return backTo(currency, month, userDefault, redirect);
         }
         Map<Long, BigDecimal> limits = new HashMap<>();
         Set<Long> invalid = new HashSet<>();
@@ -134,13 +139,13 @@ public class CustomizeController {
             redirect.addFlashAttribute("limits", new HashMap<>(form.getLimits()));
             redirect.addFlashAttribute("invalidLimits", invalid);
             redirect.addFlashAttribute("error", "budgets.limitInvalid");
-            return backTo(currency, month, redirect);
+            return backTo(currency, month, userDefault, redirect);
         }
         budgetService.saveMonthlyLimits(userId, currency, month, limits);
         log.info("Budgets saved: currency={} month={} categories={}", currency, month, limits.size());
         redirect.addFlashAttribute("notice", "customize.budgetsSaved");
         redirect.addFlashAttribute("noticeArg", currency);
-        return backTo(currency, month, redirect);
+        return backTo(currency, month, userDefault, redirect);
     }
 
     private boolean isEditable(YearMonth month) {
@@ -161,12 +166,15 @@ public class CustomizeController {
         }
     }
 
-    /** The page again, in the month and currency that were being edited (either may be unknown: null). */
-    private static String backTo(String currency, YearMonth month, RedirectAttributes redirect) {
+    /**
+     * The page again, in the month and currency that were being edited (either may be unknown: null). The
+     * currency is left out of the URL when it is the user's default, which the page falls back to anyway.
+     */
+    private static String backTo(String currency, YearMonth month, String userDefault, RedirectAttributes redirect) {
         if (month != null) {
             redirect.addAttribute("month", month.toString());
         }
-        if (currency != null && !DEFAULT_CURRENCY.equals(currency)) {
+        if (currency != null && !currency.equals(userDefault)) {
             redirect.addAttribute("currency", currency);
         }
         return "redirect:/customize";

@@ -6,6 +6,7 @@ import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.service.DeleteScope;
 import com.misfinanzas.expensetracker.service.TransactionCommand;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,18 +63,23 @@ public class TransactionController {
     private final TransactionService transactionService;
     private final Clock clock;
     private final MessageSource messages;
+    private final ViewerCurrencyResolver defaultCurrency;
 
-    public TransactionController(TransactionService transactionService, Clock clock, MessageSource messages) {
+    public TransactionController(TransactionService transactionService, Clock clock, MessageSource messages,
+                                 ViewerCurrencyResolver defaultCurrency) {
         this.transactionService = transactionService;
         this.clock = clock;
         this.messages = messages;
+        this.defaultCurrency = defaultCurrency;
     }
 
+    /** A new movement starts in the user's default currency (issue #147); editing keeps the movement's own. */
     @GetMapping("/new")
     public String newForm(@CurrentUserId long userId, @RequestParam(defaultValue = "EXPENSE") TransactionType type,
-                          Model model) {
+                          HttpServletRequest request, Model model) {
         TransactionForm form = new TransactionForm();
         form.setType(type);
+        form.setCurrency(defaultCurrency.resolve(userId, request));
         model.addAttribute("form", form);
         model.addAttribute("formAction", "/transactions");
         addCategories(model, userId);

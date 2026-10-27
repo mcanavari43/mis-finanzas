@@ -24,7 +24,6 @@ record ExtractionPayload(
         Double confidence) {
 
     static final double READABLE_CONFIDENCE_THRESHOLD = 0.5;
-    private static final String DEFAULT_CURRENCY = "EUR";
     /** Words a model writes for a field it could not read; they mean "no value", never the value itself. */
     private static final Set<String> PLACEHOLDERS = Set.of("null", "none", "n/a", "undefined");
 
@@ -33,7 +32,7 @@ record ExtractionPayload(
                 + "object (no prose, no markdown fences) with exactly these fields: "
                 + "\"merchant\" (string), \"total\" (decimal string), \"date\" (ISO yyyy-MM-dd string), "
                 + "\"category\" (string - prefer reusing one of the known categories below when it fits), "
-                + "\"currency\" (ISO 4217 code, default \"EUR\" if not visible), "
+                + "\"currency\" (ISO 4217 code, null if not visible), "
                 + "\"confidence\" (number 0.0-1.0, how confident you are the photo was readable). "
                 + "Known categories: " + knownCategories;
     }
@@ -53,13 +52,13 @@ record ExtractionPayload(
     ExtractionResult toReadableResult() {
         String totalText = present(total);
         String dateText = present(date);
-        String currencyText = present(currency);
         return new ExtractionResult(
                 present(merchant),
                 totalText != null ? new BigDecimal(totalText) : null,
                 dateText != null ? LocalDate.parse(dateText) : null,
                 present(category),
-                currencyText != null ? currencyText : DEFAULT_CURRENCY,
+                // Absent stays absent: the caller fills in the user's default currency, which this layer cannot know.
+                present(currency),
                 confidenceOrZero(),
                 true);
     }

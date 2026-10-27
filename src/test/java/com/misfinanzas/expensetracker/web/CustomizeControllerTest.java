@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.CategoryBudget;
 import com.misfinanzas.expensetracker.service.BudgetService;
@@ -49,11 +50,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(CustomizeController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, ViewerCurrencyResolver.class})
 class CustomizeControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
 
     @MockitoBean
     private CategoryService categoryService;

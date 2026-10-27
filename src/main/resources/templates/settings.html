@@ -95,6 +95,24 @@
         <button class="button button-danger-ghost" type="submit" th:text="#{settings.ai.remove}">Remove key</button>
     </form>
 
+    <form id="default-currency" class="card form" th:action="@{/settings/currency}" method="post"
+          th:object="${currencyForm}" novalidate>
+        <h2 class="card-title" th:text="#{settings.currency.heading}">Default currency</h2>
+        <p class="muted" th:text="#{settings.currency.intro}">New movements start with this currency.</p>
+        <div class="field" th:classappend="${#fields.hasErrors('currency')} ? 'has-error'">
+            <label class="field-label" for="defaultCurrency" th:text="#{settings.currency.label}">Currency</label>
+            <select id="defaultCurrency" class="input" th:field="*{currency}">
+                <option value="" th:text="#{settings.currency.automatic(${automaticCurrency})}">
+                    Automatic (from your time zone): EUR</option>
+                <option th:each="code : ${currencyChoices}" th:value="${code}" th:text="${code}">ARS</option>
+            </select>
+            <span class="fieldError" th:if="${#fields.hasErrors('currency')}" th:errors="*{currency}">Error</span>
+        </div>
+        <div class="form-actions">
+            <button class="button button-primary" type="submit" th:text="#{settings.currency.save}">Save</button>
+        </div>
+    </form>
+
     <form id="password" class="card form" th:action="@{/settings/password}" method="post"
           th:object="${passwordForm}" novalidate>
         <h2 class="card-title" th:text="#{settings.password.heading}">Password</h2>

@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.domain.AiProvider;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
@@ -45,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(SettingsController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@org.springframework.context.annotation.Import(PinnedClockConfig.class)
+@org.springframework.context.annotation.Import({PinnedClockConfig.class, ViewerCurrencyResolver.class})
 @ExtendWith(OutputCaptureExtension.class)
 class SettingsControllerTest {
 
@@ -55,6 +56,9 @@ class SettingsControllerTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private DefaultCurrencyService currencyPreference;
+
+    @MockitoBean
     private AiSettingsService aiSettings;
 
     @MockitoBean
@@ -62,6 +66,80 @@ class SettingsControllerTest {
 
     @MockitoBean
     private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
+
+    @Test
+    void currencySectionOffersAutomaticFirst_showingWhatItResolvesToInThisBrowser() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("automaticCurrency", "ARS"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("action=\"/settings/currency\"", "Moneda predeterminada",
+                "Automática (según tu zona horaria): ARS");
+        assertThat(html.indexOf("value=\"\"", html.indexOf("id=\"defaultCurrency\"")))
+                .isLessThan(html.indexOf("value=\"ARS\"", html.indexOf("id=\"defaultCurrency\"")));
+        for (String code : com.misfinanzas.expensetracker.service.DefaultCurrency.CHOICES) {
+            assertThat(html).contains("<option value=\"" + code + "\">" + code + "</option>");
+        }
+    }
+
+    @Test
+    void currencySectionPreselectsTheStoredChoice() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+        when(currencyPreference.preference(1L)).thenReturn(Optional.of("USD"));
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<option value=\"USD\" selected=\"selected\">USD</option>")));
+    }
+
+    @Test
+    void savingADefaultCurrencyStoresItForTheSignedInUserAndRedirectsWithANotice() throws Exception {
+        mockMvc.perform(post("/settings/currency").with(csrf()).with(user(TestUsers.principal(7)))
+                        .param("currency", "ARS"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("notice", "settings.currency.savedNotice"));
+
+        verify(currencyPreference).save(7L, "ARS");
+    }
+
+    @Test
+    void choosingAutomaticClearsTheStoredCurrency() throws Exception {
+        mockMvc.perform(post("/settings/currency").with(csrf()).with(user(TestUsers.principal(7)))
+                        .param("currency", ""))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings"));
+
+        verify(currencyPreference).save(7L, "");
+    }
+
+    @Test
+    void aCurrencyOutsideTheListIsAFieldErrorNotAServerError() throws Exception {
+        when(aiSettings.find(1L)).thenReturn(Optional.empty());
+        doThrow(new com.misfinanzas.expensetracker.service.DefaultCurrencyRejectedException(
+                "settings.currency.invalid")).when(currencyPreference).save(1L, "XYZ");
+
+        mockMvc.perform(post("/settings/currency").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("currency", "XYZ"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("settings"))
+                .andExpect(model().attributeHasFieldErrorCode("currencyForm", "currency", "settings.currency.invalid"))
+                .andExpect(content().string(containsString("La moneda elegida no está en la lista.")))
+                .andExpect(content().string(not(containsString("value=\"XYZ\""))));
+    }
+
+    @Test
+    void savingADefaultCurrencyWithoutACsrfTokenIsForbidden() throws Exception {
+        mockMvc.perform(post("/settings/currency").with(user(TestUsers.principal(1))).param("currency", "ARS"))
+                .andExpect(status().isForbidden());
+
+        verify(currencyPreference, never()).save(anyLong(), any());
+    }
 
     @Test
     void settingsWithoutAKeyOffersBothProvidersAndNoHint() throws Exception {
@@ -86,7 +164,8 @@ class SettingsControllerTest {
 
         org.assertj.core.api.Assertions.assertThat(html)
                 .doesNotContain("href=\"/categories\"", "href=\"/budgets\"")
-                .contains("action=\"/settings/ai\"", "action=\"/settings/password\"");
+                .contains("action=\"/settings/ai\"", "action=\"/settings/password\"",
+                        "action=\"/settings/currency\"");
     }
 
     @Test

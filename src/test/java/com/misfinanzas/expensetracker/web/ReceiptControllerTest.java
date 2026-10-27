@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.TransactionType;
 import com.misfinanzas.expensetracker.extraction.ExtractionResult;
@@ -23,6 +24,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -38,16 +40,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(ReceiptController.class)
+@org.springframework.context.annotation.Import(ViewerCurrencyResolver.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 class ReceiptControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
+
+    @Autowired
+    private ViewerCurrencyResolver viewerCurrency;
 
     @MockitoBean
     private ReceiptExtractionService receiptExtractor;
@@ -179,6 +189,45 @@ class ReceiptControllerTest {
                         .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
                         .param("concept", "Mercadona").param("categoryId", "99"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void postUpload_keepsTheCurrencyPrintedOnTheReceipt_overTheUsersDefault() throws Exception {
+        when(currencyPreference.preference(1L)).thenReturn(Optional.of("ARS"));
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult("Mercadona",
+                new BigDecimal("42.50"), LocalDate.of(2026, 6, 10), "Supermercado", "EUR", 0.92, true));
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("EUR"))));
+    }
+
+    @Test
+    void postUpload_usesTheUsersDefaultCurrency_whenTheReceiptShowsNone() throws Exception {
+        when(receiptExtractor.extract(eq(1L), any(), eq("image/jpeg"))).thenReturn(new ExtractionResult("Kiosco",
+                new BigDecimal("1500.00"), LocalDate.of(2026, 6, 10), "Supermercado", null, 0.92, true));
+        MockMultipartFile photo = new MockMultipartFile("photo", "receipt.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Cordoba")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("ARS"))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"ARS\"")));
+    }
+
+    @Test
+    void postUpload_unreadablePhotoStartsTheManualFormInTheStoredDefaultCurrency() throws Exception {
+        when(currencyPreference.preference(1L)).thenReturn(Optional.of("USD"));
+        when(receiptExtractor.extract(anyLong(), any(), any())).thenReturn(ExtractionResult.unreadable());
+        MockMultipartFile photo = new MockMultipartFile("photo", "blurry.jpg", "image/jpeg", JPEG);
+
+        mockMvc.perform(multipart("/upload").file(photo).with(csrf()).with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("USD"))));
     }
 
     @Test
@@ -383,10 +432,12 @@ class ReceiptControllerTest {
         when(brokenFile.getContentType()).thenReturn("image/jpeg");
         when(brokenFile.getBytes()).thenThrow(new IOException("disk read error"));
 
-        ReceiptController controller = new ReceiptController(receiptExtractor, transactionService, rateLimiter);
+        ReceiptController controller = new ReceiptController(receiptExtractor, transactionService, rateLimiter,
+                viewerCurrency);
         org.springframework.ui.Model model = new org.springframework.ui.ExtendedModelMap();
 
-        String view = controller.upload(1L, brokenFile, model, new org.springframework.mock.web.MockHttpServletResponse());
+        String view = controller.upload(1L, brokenFile, model, new org.springframework.mock.web.MockHttpServletRequest(),
+                new org.springframework.mock.web.MockHttpServletResponse());
 
         org.assertj.core.api.Assertions.assertThat(view).isEqualTo("confirm");
         org.assertj.core.api.Assertions.assertThat(model.getAttribute("unreadableNotice")).isEqualTo(true);

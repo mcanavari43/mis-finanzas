@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.support.TestUsers;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.domain.Transaction;
@@ -33,20 +34,67 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(TransactionController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@Import(PinnedClockConfig.class)
+@Import({PinnedClockConfig.class, ViewerCurrencyResolver.class})
 class TransactionControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
+    private DefaultCurrencyService currencyPreference;
+
+    @MockitoBean
     private TransactionService transactionService;
+
+    @Test
+    void newForm_startsInEuro_forAViewerOutsideArgentinaWithoutAPreference() throws Exception {
+        mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "Europe/Madrid")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("EUR"))));
+    }
+
+    @Test
+    void newForm_startsInPesos_forAnArgentineTimeZoneWithoutAPreference() throws Exception {
+        mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("ARS"))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"ARS\"")));
+    }
+
+    @Test
+    void newForm_storedPreferenceWinsOverTheTimeZone() throws Exception {
+        when(currencyPreference.preference(1L)).thenReturn(java.util.Optional.of("USD"));
+
+        mockMvc.perform(get("/transactions/new").with(user(TestUsers.principal(1)))
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("USD"))));
+    }
+
+    @Test
+    void editForm_keepsTheMovementsOwnCurrency_notTheUsersDefault() throws Exception {
+        when(currencyPreference.preference(1L)).thenReturn(java.util.Optional.of("ARS"));
+        Transaction existing = new Transaction(1L, TransactionType.EXPENSE, new BigDecimal("10.00"), "EUR",
+                LocalDate.of(2026, 6, 1), "Farmacia Central", new Category(1L, "Farmacia", "farmacia"));
+        when(transactionService.find(1L, 1L)).thenReturn(existing);
+
+        mockMvc.perform(get("/transactions/1/edit").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("form", org.hamcrest.Matchers.hasProperty("currency",
+                        org.hamcrest.Matchers.is("EUR"))));
+    }
 
     @Test
     void newForm_rendersConfirmView_withRequestedType() throws Exception {
