@@ -23,6 +23,7 @@ import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
+import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
@@ -42,6 +43,7 @@ import org.springframework.core.env.Profiles;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.thymeleaf.TemplateEngine;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -203,17 +205,28 @@ public class ServiceConfig {
         return executor;
     }
 
+    /** The validated public address of this instance, for the links and the logo of the emails. */
+    @Bean
+    public PublicBaseUrl publicBaseUrl(Environment environment, @Value("${app.public-base-url:}") String configured) {
+        return PublicBaseUrl.of(configured, environment.acceptsProfiles(Profiles.of("prod")));
+    }
+
+    /** Lays every email out in the shared HTML layout and builds its plain-text twin. */
+    @Bean
+    public EmailComposer emailComposer(MessageSource messages, TemplateEngine templateEngine, PublicBaseUrl baseUrl) {
+        return new EmailComposer(messages, templateEngine, baseUrl);
+    }
+
     @Bean
     public PasswordResetRequestService passwordResetRequestService(UserRepository users, AccountTokenService tokens,
                                                                    AccountAuditRecorder audit, EmailSender emails,
-                                                                   MessageSource messages,
+                                                                   MessageSource messages, EmailComposer composer,
+                                                                   PublicBaseUrl baseUrl,
                                                                    PlatformTransactionManager transactionManager,
-                                                                   Clock clock, Environment environment,
-                                                                   @Value("${app.public-base-url:}") String publicBaseUrl,
+                                                                   Clock clock,
                                                                    ThreadPoolTaskExecutor resetMailExecutor) {
-        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        return new PasswordResetRequestService(users, tokens, audit, emails, messages,
-                PublicBaseUrl.of(publicBaseUrl, prod), transactionManager, clock, resetMailExecutor);
+        return new PasswordResetRequestService(users, tokens, audit, emails, messages, composer, baseUrl,
+                transactionManager, clock, resetMailExecutor);
     }
 
     /** The "Quiero usarla" requests. */

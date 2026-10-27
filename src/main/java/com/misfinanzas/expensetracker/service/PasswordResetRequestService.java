@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 
@@ -40,20 +41,22 @@ public class PasswordResetRequestService {
     private final AccountAuditRecorder audit;
     private final EmailSender emails;
     private final MessageSource messages;
+    private final EmailComposer composer;
     private final PublicBaseUrl baseUrl;
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final Executor executor;
 
     public PasswordResetRequestService(UserRepository users, AccountTokenService tokens, AccountAuditRecorder audit,
-                                       EmailSender emails, MessageSource messages, PublicBaseUrl baseUrl,
-                                       PlatformTransactionManager transactionManager, Clock clock,
-                                       Executor executor) {
+                                       EmailSender emails, MessageSource messages, EmailComposer composer,
+                                       PublicBaseUrl baseUrl, PlatformTransactionManager transactionManager,
+                                       Clock clock, Executor executor) {
         this.users = users;
         this.tokens = tokens;
         this.audit = audit;
         this.emails = emails;
         this.messages = messages;
+        this.composer = composer;
         this.baseUrl = baseUrl;
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -100,8 +103,14 @@ public class PasswordResetRequestService {
 
     private OutboundEmail compose(String to, IssuedToken token, Locale language) {
         long hours = Math.max(1, (Duration.between(clock.instant(), token.expiresAt()).toSeconds() + 3599) / 3600);
-        String link = baseUrl.link(RESET_PATH, token.rawToken());
-        return new OutboundEmail(to, messages.getMessage("mail.reset.subject", null, language),
-                messages.getMessage("mail.reset.body", new Object[] {link, hours}, language));
+        EmailContent content = new EmailContent(text("subject", language), text("greeting", language),
+                text("message", language), text("cta", language), baseUrl.link(RESET_PATH, token.rawToken()),
+                List.of(messages.getMessage("mail.reset.note.expiry", new Object[] {hours}, language),
+                        text("note.ignore", language)));
+        return composer.compose(to, language, content);
+    }
+
+    private String text(String key, Locale language) {
+        return messages.getMessage("mail.reset." + key, null, language);
     }
 }

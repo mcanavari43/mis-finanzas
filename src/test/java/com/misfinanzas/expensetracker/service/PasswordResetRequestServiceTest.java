@@ -17,6 +17,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.MessageSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.thymeleaf.TemplateEngine;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -77,6 +78,9 @@ class PasswordResetRequestServiceTest {
     private MessageSource messages;
 
     @Autowired
+    private TemplateEngine templateEngine;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Autowired
@@ -105,8 +109,9 @@ class PasswordResetRequestServiceTest {
     }
 
     private PasswordResetRequestService serviceWith(Executor executor) {
+        PublicBaseUrl baseUrl = PublicBaseUrl.of(BASE_URL, true);
         return new PasswordResetRequestService(users, tokenService, audit, sender, messages,
-                PublicBaseUrl.of(BASE_URL, true), transactionManager, clock, executor);
+                new EmailComposer(messages, templateEngine, baseUrl), baseUrl, transactionManager, clock, executor);
     }
 
     private String sentToken() {
@@ -271,5 +276,45 @@ class PasswordResetRequestServiceTest {
         service.request("ana@example.com", Locale.ENGLISH);
 
         assertThat(sender.sent.get(0).subject()).isEqualTo("Restablecé tu contraseña de Mis Finanzas");
+    }
+
+    @Test
+    void theTextPartIsTheSameMessageAsBeforeTheHtmlLayout() {
+        service.request("ana@example.com", Locale.forLanguageTag("es"));
+
+        assertThat(sender.sent.get(0).text()).isEqualTo("Hola:\n\nPediste restablecer la contraseña de tu cuenta de "
+                + "Mis Finanzas. Abrí este enlace para elegir una nueva:\n\n" + BASE_URL + "/reset?token=" + sentToken()
+                + "\n\nEl enlace se puede usar una sola vez y vence en 24 horas.\n\nSi no lo pediste, ignorá este "
+                + "correo: tu contraseña no cambia.\n");
+    }
+
+    @Test
+    void theItalianTextPartIsTheSameMessageAsBeforeTheHtmlLayout() {
+        service.request("ana@example.com", Locale.forLanguageTag("it"));
+
+        assertThat(sender.sent.get(0).text()).isEqualTo("Ciao,\n\nhai chiesto di reimpostare la password del tuo "
+                + "account Mis Finanzas. Apri questo link per sceglierne una nuova:\n\n" + BASE_URL + "/reset?token="
+                + sentToken() + "\n\nIl link si può usare una sola volta e scade tra 24 ore.\n\nSe non l'hai chiesto "
+                + "tu, ignora questa email: la tua password non cambia.\n");
+    }
+
+    @Test
+    void theHtmlPartCarriesTheButtonTheLogoAndTheFooterHost() {
+        service.request("ana@example.com", Locale.forLanguageTag("es"));
+
+        assertThat(sender.sent.get(0).html())
+                .contains("href=\"" + BASE_URL + "/reset?token=" + sentToken() + "\"")
+                .contains("Elegir una contraseña nueva")
+                .contains("src=\"" + BASE_URL + "/icons/icon-192.png\"")
+                .contains("finanzas.example.org")
+                .contains("<html lang=\"es\"");
+    }
+
+    @Test
+    void theItalianHtmlPartIsInItalianToo() {
+        service.request("ana@example.com", Locale.forLanguageTag("it"));
+
+        assertThat(sender.sent.get(0).html()).contains("<html lang=\"it\"").contains("Scegli una nuova password")
+                .contains("Logo di Mis Finanzas").contains("non l&#39;hai chiesto tu");
     }
 }

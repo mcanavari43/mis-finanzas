@@ -20,7 +20,7 @@ class MailConfigTest {
             EmailSender sender = context.getBean(EmailSender.class);
             assertThat(sender).isInstanceOf(DisabledEmailSender.class);
             assertThat(sender.enabled()).isFalse();
-            sender.send(new OutboundEmail("a@example.com", "s", "b"));
+            sender.send(new OutboundEmail("a@example.com", "s", "b", "<p>b</p>"));
         });
     }
 

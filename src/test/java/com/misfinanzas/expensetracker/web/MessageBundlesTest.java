@@ -34,6 +34,30 @@ class MessageBundlesTest {
         assertThat(load(bundle).getProperty("category.required")).as(bundle).isNotBlank();
     }
 
+    private static final String[] EMAIL_KEYS = {"mail.layout.brand", "mail.layout.logoAlt", "mail.reset.subject",
+            "mail.reset.greeting", "mail.reset.message", "mail.reset.cta", "mail.reset.note.expiry",
+            "mail.reset.note.ignore"};
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})
+    void emailCopy_isDefinedInEveryBundle(String bundle) throws IOException {
+        Properties properties = load(bundle);
+        for (String key : EMAIL_KEYS) {
+            assertThat(properties.getProperty(key)).as(bundle + " " + key).isNotBlank();
+        }
+    }
+
+    @Test
+    void emailCopy_followsTheVoseoAndEnlaceRuleInSpanishAndIsItalianInItalian() throws IOException {
+        Properties es = load("messages_es.properties");
+        Properties it = load("messages_it.properties");
+
+        assertThat(es.getProperty("mail.reset.message")).contains("enlace").contains("Abrí");
+        assertThat(es.getProperty("mail.reset.note.ignore")).contains("ignorá");
+        assertThat(it.getProperty("mail.reset.message")).contains("link");
+        assertThat(it.getProperty("mail.reset.note.ignore")).contains("l'hai chiesto").doesNotContain("''");
+    }
+
     @Test
     void categoryRequired_isLocalized_notTheEnglishFallback() {
         ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
