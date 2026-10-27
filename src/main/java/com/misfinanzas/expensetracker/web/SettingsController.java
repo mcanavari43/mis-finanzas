@@ -6,6 +6,9 @@ import com.misfinanzas.expensetracker.service.AdminResetNoticeService;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
+import com.misfinanzas.expensetracker.service.DefaultCurrency;
+import com.misfinanzas.expensetracker.service.DefaultCurrencyRejectedException;
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
@@ -29,10 +32,10 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The signed-in user's settings. Today that is the receipt-reading provider and
- * API key. The key field is write-only: a blank value keeps the stored key, the
- * stored key is shown only as a masked hint, and nothing here logs or echoes the
- * submitted value.
+ * The signed-in user's settings: the receipt-reading provider and API key, the
+ * default currency and the password. The key field is write-only: a blank value
+ * keeps the stored key, the stored key is shown only as a masked hint, and
+ * nothing here logs or echoes the submitted value.
  */
 @Controller
 @RequestMapping("/settings")
@@ -46,13 +49,18 @@ public class SettingsController {
     private final PasswordChangeService passwordChange;
     private final AdminResetNoticeService resetNotice;
     private final PasswordChangedNoticeService passwordChangedNotice;
+    private final DefaultCurrencyService currencyPreference;
+    private final ViewerCurrencyResolver viewerCurrency;
 
     public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
-                              AdminResetNoticeService resetNotice, PasswordChangedNoticeService passwordChangedNotice) {
+                              AdminResetNoticeService resetNotice, PasswordChangedNoticeService passwordChangedNotice,
+                              DefaultCurrencyService currencyPreference, ViewerCurrencyResolver viewerCurrency) {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
         this.resetNotice = resetNotice;
         this.passwordChangedNotice = passwordChangedNotice;
+        this.currencyPreference = currencyPreference;
+        this.viewerCurrency = viewerCurrency;
     }
 
     /** The signed-in account's email, for the username field next to the new-password inputs. */
@@ -62,7 +70,7 @@ public class SettingsController {
     }
 
     @GetMapping
-    public String show(@CurrentUserId long userId, Model model) {
+    public String show(@CurrentUserId long userId, HttpServletRequest request, Model model) {
         Optional<AiSettingsView> current = aiSettings.find(userId);
         if (!model.containsAttribute("form")) {
             AiSettingsForm form = new AiSettingsForm();
@@ -72,6 +80,14 @@ public class SettingsController {
         if (!model.containsAttribute("passwordForm")) {
             model.addAttribute("passwordForm", new PasswordChangeForm());
         }
+        if (!model.containsAttribute("currencyForm")) {
+            DefaultCurrencyForm currencyForm = new DefaultCurrencyForm();
+            currencyForm.setCurrency(currencyPreference.preference(userId).orElse(""));
+            model.addAttribute("currencyForm", currencyForm);
+        }
+        model.addAttribute("currencyChoices", DefaultCurrency.CHOICES);
+        // What "automatic" means right now, in this browser, so the user can tell whether they need to choose.
+        model.addAttribute("automaticCurrency", viewerCurrency.automatic(request));
         resetNotice.noticeFor(userId).ifPresent(day -> model.addAttribute("adminResetNotice", day));
         model.addAttribute("providers", AiProvider.values());
         model.addAttribute("maskedKey", current.map(view -> MASK + view.keyHint()).orElse(null));
@@ -80,7 +96,8 @@ public class SettingsController {
 
     @PostMapping("/ai")
     public String saveAi(@CurrentUserId long userId, @Valid @ModelAttribute("form") AiSettingsForm form,
-                         BindingResult bindingResult, Model model, RedirectAttributes redirect) {
+                         BindingResult bindingResult, HttpServletRequest request, Model model,
+                         RedirectAttributes redirect) {
         String key = form.getApiKey();
         // Whatever happens next, the key must not travel back to the page or into a binding error.
         form.setApiKey(null);
@@ -93,13 +110,33 @@ public class SettingsController {
                 bindingResult.rejectValue("apiKey", e.getMessageKey());
             }
         }
-        return show(userId, model);
+        return show(userId, request, model);
     }
 
     @PostMapping("/ai/delete")
     public String deleteAi(@CurrentUserId long userId, RedirectAttributes redirect) {
         aiSettings.remove(userId);
         redirect.addFlashAttribute("notice", "settings.ai.removedNotice");
+        return "redirect:/settings";
+    }
+
+    /**
+     * Stores the default currency new movements start with, or clears it back to "automatic" (the empty option).
+     * A code outside the offered list (only a hand-made request can send one) is a field error, never a 500.
+     */
+    @PostMapping("/currency")
+    public String saveCurrency(@CurrentUserId long userId, @ModelAttribute("currencyForm") DefaultCurrencyForm form,
+                               BindingResult bindingResult, HttpServletRequest request, Model model,
+                               RedirectAttributes redirect) {
+        try {
+            currencyPreference.save(userId, form.getCurrency());
+        } catch (DefaultCurrencyRejectedException e) {
+            // The rejected value is not echoed back: the select falls back to the stored choice.
+            form.setCurrency(currencyPreference.preference(userId).orElse(""));
+            bindingResult.rejectValue("currency", e.getMessageKey());
+            return show(userId, request, model);
+        }
+        redirect.addFlashAttribute("notice", "settings.currency.savedNotice");
         return "redirect:/settings";
     }
 
@@ -128,7 +165,7 @@ public class SettingsController {
         form.setConfirmPassword(null);
         if (mismatch) {
             bindingResult.rejectValue("confirmPassword", "register.password.mismatch");
-            return show(userId, model);
+            return show(userId, request, model);
         }
         HttpSession session = request.getSession(false);
         try {
@@ -140,7 +177,7 @@ public class SettingsController {
             } else {
                 bindingResult.rejectValue(e.getField(), e.getMessageKey());
             }
-            return show(userId, model);
+            return show(userId, request, model);
         }
         passwordChangedNotice.notifyChanged(userId, locale);
         clearRememberMeCookie(request, response);

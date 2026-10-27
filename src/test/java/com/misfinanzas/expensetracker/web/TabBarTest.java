@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryService;
@@ -26,11 +27,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** The bottom tab bar of the layout, rendered through the Customize page. */
 @WebMvcTest(CustomizeController.class)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
-@org.springframework.context.annotation.Import(com.misfinanzas.expensetracker.support.PinnedClockConfig.class)
+@org.springframework.context.annotation.Import({com.misfinanzas.expensetracker.support.PinnedClockConfig.class, ViewerCurrencyResolver.class})
 class TabBarTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private DefaultCurrencyService currencyPreference;
 
     @MockitoBean
     private CategoryService categoryService;

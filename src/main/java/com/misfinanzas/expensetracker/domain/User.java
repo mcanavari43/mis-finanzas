@@ -57,6 +57,13 @@ public class User {
     @Column(insertable = false, updatable = false)
     private Instant passwordResetByAdminAt;
 
+    /**
+     * The ISO 4217 code new movements start with, or null for "automatic" (derived from the viewer's time zone,
+     * see {@code DefaultCurrency}). Changed only through the repository, like the tone.
+     */
+    @Column(insertable = false, updatable = false, length = 3)
+    private String defaultCurrency;
+
     protected User() {
         // JPA
     }
@@ -102,6 +109,10 @@ public class User {
 
     public String getTone() {
         return tone;
+    }
+
+    public String getDefaultCurrency() {
+        return defaultCurrency;
     }
 
     @Override

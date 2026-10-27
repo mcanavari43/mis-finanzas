@@ -53,7 +53,7 @@ class ExtractionPayloadTest {
         assertThat(result.total()).isNull();
         assertThat(result.date()).isNull();
         assertThat(result.category()).isNull();
-        assertThat(result.currency()).isEqualTo("EUR");
+        assertThat(result.currency()).isNull();
     }
 
     @Test
@@ -64,7 +64,7 @@ class ExtractionPayloadTest {
         assertThat(result.total()).isNull();
         assertThat(result.date()).isNull();
         assertThat(result.category()).isNull();
-        assertThat(result.currency()).isEqualTo("EUR");
+        assertThat(result.currency()).isNull();
     }
 
     @Test

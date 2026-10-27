@@ -23,6 +23,7 @@ import com.misfinanzas.expensetracker.service.BudgetService;
 import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
+import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.InsightsService;
@@ -122,6 +123,11 @@ public class ServiceConfig {
     public AiSettingsService aiSettingsService(UserAiSettingsRepository repository, SecretCipher cipher,
                                                Clock clock) {
         return new AiSettingsService(repository, cipher, clock);
+    }
+
+    @Bean
+    public DefaultCurrencyService defaultCurrencyService(UserRepository users) {
+        return new DefaultCurrencyService(users);
     }
 
     /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
