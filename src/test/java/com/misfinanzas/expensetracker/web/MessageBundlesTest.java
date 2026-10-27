@@ -36,7 +36,9 @@ class MessageBundlesTest {
 
     private static final String[] EMAIL_KEYS = {"mail.layout.brand", "mail.layout.logoAlt", "mail.reset.subject",
             "mail.reset.greeting", "mail.reset.message", "mail.reset.cta", "mail.reset.note.expiry",
-            "mail.reset.note.ignore"};
+            "mail.reset.note.ignore", "mail.passwordChanged.subject", "mail.passwordChanged.greeting",
+            "mail.passwordChanged.message", "mail.passwordChanged.cta", "mail.passwordChanged.note.wasYou",
+            "mail.passwordChanged.note.notYou"};
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})

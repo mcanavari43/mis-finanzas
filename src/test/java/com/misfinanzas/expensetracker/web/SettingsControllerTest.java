@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import org.springframework.mock.web.MockHttpSession;
 import com.misfinanzas.expensetracker.support.PinnedClockConfig;
@@ -27,10 +28,12 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -59,6 +62,9 @@ class SettingsControllerTest {
 
     @MockitoBean
     private PasswordChangeService passwordChange;
+
+    @MockitoBean
+    private PasswordChangedNoticeService passwordChangedNotice;
 
     @MockitoBean
     private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
@@ -259,6 +265,25 @@ class SettingsControllerTest {
                         .attribute("notice", "settings.password.savedNotice"));
 
         verify(passwordChange).change(7L, CURRENT, NEXT, session.getId());
+    }
+
+    @Test
+    void aSuccessfulChangeQueuesTheNoticeForTheCallerInTheRequestLanguage() throws Exception {
+        mockMvc.perform(passwordPost(CURRENT, NEXT, NEXT).header("Accept-Language", "it"))
+                .andExpect(redirectedUrl("/settings"));
+
+        verify(passwordChangedNotice).notifyChanged(eq(7L), argThat(locale -> "it".equals(locale.getLanguage())));
+    }
+
+    @Test
+    void noNoticeGoesOutWhenTheChangeIsRejectedOrTheConfirmationDiffers() throws Exception {
+        doThrow(new PasswordRejectedException("currentPassword", "settings.password.current.invalid"))
+                .when(passwordChange).change(anyLong(), any(), any(), any());
+
+        mockMvc.perform(passwordPost("wrong-current-pass", NEXT, NEXT)).andExpect(status().isOk());
+        mockMvc.perform(passwordPost(CURRENT, NEXT, "something-else-entirely")).andExpect(status().isOk());
+
+        verifyNoInteractions(passwordChangedNotice);
     }
 
     @Test

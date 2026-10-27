@@ -49,10 +49,11 @@ public class PasswordResetService {
     }
 
     /**
+     * @return the id of the account whose password changed
      * @throws PasswordRejectedException with field {@code token} when the link is unusable, or
      *                                   {@code newPassword} when the password breaks the policy (the link stays usable)
      */
-    public void reset(String rawToken, String newPassword) {
+    public long reset(String rawToken, String newPassword) {
         User user = usableTarget(rawToken).orElseThrow(PasswordResetService::invalidLink);
         boolean byAdmin = tokens.find(rawToken).map(token -> token.getCreatedBy() != user.getId()).orElse(true);
         // The claim runs inside the password change's transaction, so RESET_USED is recorded (actor: the user)
@@ -64,6 +65,7 @@ public class PasswordResetService {
             }
             return claimed;
         }, byAdmin);
+        return user.getId();
     }
 
     private Optional<User> usableTarget(String rawToken) {

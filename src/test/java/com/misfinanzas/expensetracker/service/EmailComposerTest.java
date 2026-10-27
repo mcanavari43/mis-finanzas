@@ -1,11 +1,8 @@
 package com.misfinanzas.expensetracker.service;
 
+import com.misfinanzas.expensetracker.support.EmailTemplates;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.StaticMessageSource;
-import org.thymeleaf.TemplateEngine;
-import org.thymeleaf.spring6.SpringTemplateEngine;
-import org.thymeleaf.templatemode.TemplateMode;
-import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 
 import java.util.List;
 import java.util.Locale;
@@ -22,17 +19,10 @@ class EmailComposerTest {
     private final EmailComposer composer = composer(BASE);
 
     private static EmailComposer composer(String baseUrl) {
-        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
-        resolver.setPrefix("templates/");
-        resolver.setSuffix(".html");
-        resolver.setTemplateMode(TemplateMode.HTML);
-        resolver.setCharacterEncoding("UTF-8");
-        TemplateEngine engine = new SpringTemplateEngine();
-        engine.setTemplateResolver(resolver);
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("mail.layout.brand", ES, "Mis Finanzas");
         messages.addMessage("mail.layout.logoAlt", ES, "Logo de Mis Finanzas");
-        return new EmailComposer(messages, engine, PublicBaseUrl.of(baseUrl, true));
+        return new EmailComposer(messages, EmailTemplates.engine(), PublicBaseUrl.of(baseUrl, true));
     }
 
     private static EmailContent content() {

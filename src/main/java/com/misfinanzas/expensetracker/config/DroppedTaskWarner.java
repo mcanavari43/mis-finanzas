@@ -8,9 +8,9 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.Consumer;
 
 /**
- * Rejection handler of the password-reset mail pool: the task is dropped (the queue is full), and a warning with the
+ * Rejection handler of the email pool: the task is dropped (the queue is full), and a warning with the
  * number dropped since the last one is written at most once a minute, so a flood cannot flood the log. The message
- * says nothing about the task: it may concern an address and carries a reset link.
+ * says nothing about the task: it may concern an address and carry a link.
  */
 class DroppedTaskWarner implements RejectedExecutionHandler {
 
@@ -31,7 +31,7 @@ class DroppedTaskWarner implements RejectedExecutionHandler {
         dropped++;
         Instant now = clock.instant();
         if (lastWarning == null || !now.isBefore(lastWarning.plus(EVERY))) {
-            warn.accept(dropped + " password reset email task(s) dropped because the queue is full");
+            warn.accept(dropped + " email task(s) dropped because the queue is full");
             lastWarning = now;
             dropped = 0;
         }

@@ -27,6 +27,7 @@ import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordResetRequestService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
@@ -189,15 +190,16 @@ public class ServiceConfig {
     }
 
     /**
-     * "Forgot password" emails. The work (lookup, token, SMTP) runs on a small dedicated pool so the page answers
-     * at once for known and unknown addresses alike; when the queue is full a request is dropped with a rate-limited
-     * warning (the per-address and per-email limits in front of it keep that from happening in practice). Defining an {@code Executor} makes
-     * Boot skip its default {@code applicationTaskExecutor}, which nothing here uses.
+     * The emails sent behind a request: "forgot password" and the password-changed notice. The work (lookup, token,
+     * SMTP) runs on a small dedicated pool so the page answers at once, for known and unknown addresses alike and
+     * whatever the mail server's speed; when the queue is full a task is dropped with a rate-limited warning (the
+     * per-address and per-email limits in front of it keep that from happening in practice). Defining an
+     * {@code Executor} makes Boot skip its default {@code applicationTaskExecutor}, which nothing here uses.
      */
     @Bean(destroyMethod = "shutdown")
-    public ThreadPoolTaskExecutor resetMailExecutor(Clock clock) {
+    public ThreadPoolTaskExecutor mailExecutor(Clock clock) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setThreadNamePrefix("reset-mail-");
+        executor.setThreadNamePrefix("mail-");
         executor.setCorePoolSize(1);
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(50);
@@ -224,9 +226,20 @@ public class ServiceConfig {
                                                                    PublicBaseUrl baseUrl,
                                                                    PlatformTransactionManager transactionManager,
                                                                    Clock clock,
-                                                                   ThreadPoolTaskExecutor resetMailExecutor) {
+                                                                   ThreadPoolTaskExecutor mailExecutor) {
         return new PasswordResetRequestService(users, tokens, audit, emails, messages, composer, baseUrl,
-                transactionManager, clock, resetMailExecutor);
+                transactionManager, clock, mailExecutor);
+    }
+
+    /** The email that tells an account its password changed. */
+    @Bean
+    public PasswordChangedNoticeService passwordChangedNoticeService(UserRepository users, EmailSender emails,
+                                                                     MessageSource messages, EmailComposer composer,
+                                                                     PublicBaseUrl baseUrl, Clock clock,
+                                                                     @Value("${app.default-zone:Europe/Rome}") String zone,
+                                                                     ThreadPoolTaskExecutor mailExecutor) {
+        return new PasswordChangedNoticeService(users, emails, messages, composer, baseUrl, clock, zone,
+                mailExecutor);
     }
 
     /** The "Quiero usarla" requests. */

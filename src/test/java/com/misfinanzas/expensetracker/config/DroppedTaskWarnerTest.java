@@ -50,7 +50,7 @@ class DroppedTaskWarnerTest {
             warner.rejectedExecution(() -> { }, null);
         }
         assertThat(warnings).hasSize(1);
-        assertThat(warnings.get(0)).contains("1 ").contains("dropped");
+        assertThat(warnings.get(0)).contains("1 ").contains("email task(s) dropped").doesNotContain("password");
 
         now.set(now.get().plus(Duration.ofSeconds(59)));
         warner.rejectedExecution(() -> { }, null);

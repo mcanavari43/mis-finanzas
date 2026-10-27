@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,7 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -57,6 +59,9 @@ class PasswordResetControllerTest {
 
     @MockitoBean
     private PasswordResetService reset;
+
+    @MockitoBean
+    private PasswordChangedNoticeService passwordChangedNotice;
 
     @MockitoBean
     private RateLimiter limiter;
@@ -144,6 +149,29 @@ class PasswordResetControllerTest {
                 .andExpect(redirectedUrl("/login?reset"));
 
         verify(reset).reset(TOKEN, PASSWORD);
+    }
+
+    @Test
+    void aSuccessfulResetQueuesTheNoticeForTheAccountWhosePasswordChanged() throws Exception {
+        when(reset.reset(TOKEN, PASSWORD)).thenReturn(42L);
+
+        mockMvc.perform(post("/reset").param("token", TOKEN).param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD).header("Accept-Language", "it"))
+                .andExpect(redirectedUrl("/login?reset"));
+
+        verify(passwordChangedNotice).notifyChanged(eq(42L), argThat(locale -> "it".equals(locale.getLanguage())));
+    }
+
+    @Test
+    void noNoticeGoesOutWhenTheResetIsRejectedOrTheConfirmationDiffers() throws Exception {
+        doThrow(new PasswordRejectedException("token", "reset.token.invalid")).when(reset).reset(eq(TOKEN), anyString());
+
+        mockMvc.perform(post("/reset").param("token", TOKEN).param("password", PASSWORD)
+                .param("confirmPassword", PASSWORD)).andExpect(status().isNotFound());
+        mockMvc.perform(post("/reset").param("token", TOKEN).param("password", PASSWORD)
+                .param("confirmPassword", "something-else-entirely")).andExpect(status().isOk());
+
+        verifyNoInteractions(passwordChangedNotice);
     }
 
     @Test

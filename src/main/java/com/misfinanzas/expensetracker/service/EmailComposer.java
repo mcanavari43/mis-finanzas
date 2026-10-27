@@ -29,6 +29,12 @@ public class EmailComposer {
         this.baseUrl = baseUrl;
     }
 
+    /** The language an email is written in: Italian, or Spanish for anything else. */
+    public static Locale languageOf(Locale requested) {
+        return requested != null && "it".equals(requested.getLanguage()) ? Locale.ITALIAN
+                : Locale.forLanguageTag("es");
+    }
+
     public OutboundEmail compose(String to, Locale language, EmailContent content) {
         return new OutboundEmail(to, content.subject(), text(content), html(language, content));
     }

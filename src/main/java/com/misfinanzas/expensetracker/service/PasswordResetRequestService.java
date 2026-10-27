@@ -77,8 +77,7 @@ public class PasswordResetRequestService {
         if (address.isEmpty() || address.length() > MAX_EMAIL_LENGTH) {
             return;
         }
-        Locale language = locale != null && "it".equals(locale.getLanguage()) ? Locale.ITALIAN
-                : Locale.forLanguageTag("es");
+        Locale language = EmailComposer.languageOf(locale);
         executor.execute(() -> process(address, language));
     }
 

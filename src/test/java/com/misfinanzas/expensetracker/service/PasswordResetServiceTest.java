@@ -124,8 +124,9 @@ class PasswordResetServiceTest {
     void aValidLinkSetsThePasswordAndSpendsTheLink() {
         String raw = link(ana);
 
-        service.reset(raw, NEW);
+        long changed = service.reset(raw, NEW);
 
+        assertThat(changed).as("the account whose password changed").isEqualTo(ana);
         assertThat(encoder.matches(NEW, storedHash(ana))).isTrue();
         assertThat(encoder.matches(OLD, storedHash(ana))).isFalse();
         assertThat(redeemable(raw)).isFalse();
