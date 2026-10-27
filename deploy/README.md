@@ -13,28 +13,26 @@ PR (any base) ──► CI: ./mvnw -B verify + deploy-script tests   (the merge 
               └─► AI review: advisory comments, never blocks
 push to main ──► Pipeline (one chained graph):
 
-  Unit tests ─────────┐
-  PostgreSQL ITs ─────┼─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
-  Deploy script tests ┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
+  Tests (unit + PostgreSQL ITs) ─┬─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
+  Deploy script tests ───────────┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
 
 manual fallback ──► "Deploy prod" workflow, pick a sha-<shortsha> tag ──► 127.0.0.1:9201
 ```
 
 | Workflow | File | Trigger |
 |---|---|---|
-| CI | `.github/workflows/ci.yml` | Every pull request |
-| AI review | `.github/workflows/ai-review.yml` | PR opened / synchronize / ready for review (not drafts) |
-| Pipeline | `.github/workflows/pipeline.yml` | Push to `main` of `mcanavari43/mis-finanzas` |
+| CI | `.github/workflows/ci.yml` | Every pull request, except docs-only ones (`**.md`, `docs/**`, `.github/dependabot.yml`). One job, `Build and test`; its deploy-script steps run only when `deploy/`, `ops/` or `ci.yml` change |
+| AI review | `.github/workflows/ai-review.yml` | PR opened / reopened / synchronize / ready for review (not drafts, forks, Dependabot or docs-only PRs) |
+| Pipeline | `.github/workflows/pipeline.yml` | Push to `main` of `mcanavari43/mis-finanzas`, except docs-only pushes (no image for those) |
 | Deploy prod | `.github/workflows/deploy-prod.yml` | Manual (`workflow_dispatch`) only; refuses a tag whose Pipeline run on `main` is not `success` (12.9) |
 
 Pipeline jobs:
 
 | Job | Needs | What it does |
 |---|---|---|
-| Unit tests | — | `./mvnw -B test` (surefire) |
-| PostgreSQL ITs | — | failsafe `*IT` classes only (Testcontainers PostgreSQL) |
+| Tests (unit + PostgreSQL ITs) | — | `./mvnw -B verify`, the same command as CI: surefire, then the failsafe `*IT` classes (Testcontainers PostgreSQL) |
 | Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
-| Build image | the three test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
+| Build image | both test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
 | Deploy staging | Build image | **Skipped unless the repository variable `STAGING_ENABLED` is `true`** (15.7). Environment `staging`; SSH `deploy staging sha-<shortsha>`, health on 127.0.0.1:9204, rollback to the previous staging tag on failure. Concurrency group `deploy-staging` |
 | E2E staging | Deploy staging | Playwright (`e2e/tests/staging`), same matrix, against https://staging.finanzas.omnigestion.app after health is UP and `/` redirects to `/login`. Signs in with `E2E_EMAIL` / `E2E_PASSWORD`; covers the dashboard chart, an expense added and deleted, settings, an invitation used by a new account (disabled afterwards), the lockout message and the security headers. List reporter only, no report upload (nothing produced with the credentials leaves the runner) |
 | Deploy prod | E2E staging (once `STAGING_ENABLED` is `true`) | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag staging tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
@@ -294,8 +292,10 @@ public: Settings → Rules → Rulesets → New branch ruleset:
 - **Block force pushes**: on.
 - **Require a pull request before merging**: on.
 - **Require status checks to pass**: on, with "Require branches to be up to
-  date". Add the CI checks `Build and test` and `VPS deploy script`. Do
-  **not** add `Claude review (advisory)`: the AI review is advisory.
+  date". Add the CI check `Build and test` (it also runs the deploy-script
+  checks when those files change). Do **not** add `Claude review
+  (advisory)`: the AI review is advisory. CI skips docs-only PRs, so such a
+  PR waits for that check: merge it with the bypass or add a code change.
 
 ### 12.11 Known limitations
 

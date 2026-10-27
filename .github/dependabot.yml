@@ -1,13 +1,23 @@
-# Weekly update PRs. Third-party actions are pinned to commit SHAs with a
-# "# vX.Y.Z" comment; Dependabot updates both the SHA and the comment.
+# Monthly, grouped update PRs: every Dependabot PR runs CI, and every
+# Dependabot job run is billed too, so minor and patch updates of an ecosystem
+# arrive as ONE pull request a month instead of one per dependency per week.
+# Security updates (when enabled in the repository settings) do not follow
+# this schedule and still open as soon as an advisory is published.
+#
+# Third-party actions are pinned to commit SHAs with a "# vX.Y.Z" comment;
+# Dependabot updates both the SHA and the comment.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: ci
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     # Majors are reviewed and upgraded by hand (they usually need code changes).
     ignore:
       - dependency-name: "*"
@@ -16,9 +26,13 @@ updates:
   - package-ecosystem: maven
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: build
+    groups:
+      maven:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     # Majors are reviewed and upgraded by hand (they usually need code changes).
     ignore:
       - dependency-name: "*"
@@ -29,7 +43,7 @@ updates:
   - package-ecosystem: docker-compose
     directory: /deploy/prod
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: build
     ignore:

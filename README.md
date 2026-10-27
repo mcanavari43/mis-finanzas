@@ -63,8 +63,8 @@ Details live in [deploy/README.md](deploy/README.md) (section 12 and 15).
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `ci.yml` | Every pull request | `./mvnw verify` (including PostgreSQL ITs), plus deploy-script, nginx and compose checks. The merge gate |
-| `pipeline.yml` | Push to `main` | Unit tests, PostgreSQL ITs and script tests, then one image build; deploys staging and runs E2E. |
+| `ci.yml` | Every pull request, except docs-only changes | `./mvnw verify` (including PostgreSQL ITs) in one job; the deploy-script, nginx and compose checks run in that job only when `deploy/`, `ops/` or `ci.yml` change. The merge gate |
+| `pipeline.yml` | Push to `main`, except docs-only changes | One test job (`./mvnw verify`) and the script tests, then one image build; deploys staging and runs E2E. |
 | `deploy-prod.yml` | Manual | Deploys an image tag to prod, but first requires a green Pipeline run for that tag's commit on `main` (`allow_unverified` is the emergency bypass) |
 | `ai-review.yml` | Pull request | Advisory AI review only |
 
