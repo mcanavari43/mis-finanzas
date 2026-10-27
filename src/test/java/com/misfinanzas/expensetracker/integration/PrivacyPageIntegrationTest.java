@@ -51,7 +51,7 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-10-26")
+                .contains("2026-10-27")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")
@@ -108,7 +108,8 @@ class PrivacyPageIntegrationTest {
                 .contains("Si el correo no corresponde a una cuenta, no se guarda nada")
                 .contains("caduca a las 24 horas")
                 .contains("la dirección IP y el correo escrito se usan en memoria")
-                .contains("salvo el envío de las fotos de recibos al proveedor de IA que vos elijas y el del correo");
+                .contains("salvo el envío de las fotos de recibos al proveedor de IA que vos elijas y el de los "
+                        + "correos del servicio (recuperación de contraseña, aviso de cambio e invitaciones) a Resend");
         assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
                 .contains("Recupero della password via email")
                 .contains("l&#39;email del tuo account viene inviata a Resend, il nostro fornitore di invio email")
@@ -116,6 +117,26 @@ class PrivacyPageIntegrationTest {
                 .contains("Se l&#39;email non corrisponde a un account, non viene salvato nulla")
                 .contains("scade dopo 24 ore")
                 .contains("l&#39;indirizzo IP e l&#39;email scritta vengono usati in memoria");
+    }
+
+    @Test
+    void theNoticeCoversThePasswordChangedNoticeAndTheInvitationEmailsAndWhatResendReceives() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("Otros correos del servicio")
+                .contains("te mandamos un aviso a la dirección de tu cuenta, también a través de Resend")
+                .contains("nunca lleva tu contraseña ni un enlace de acceso")
+                .contains("Si el administrador te invita por correo")
+                .contains("la dirección se envía a Resend solo para entregarte la invitación")
+                .contains("La dirección no se guarda en la aplicación")
+                .contains("Resend no recibe nada más: ni contraseñas, ni movimientos, ni categorías, ni fotos de recibos");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("Altre email del servizio")
+                .contains("ti mandiamo un avviso all&#39;indirizzo del tuo account, sempre tramite Resend")
+                .contains("non contiene mai la tua password né un link di accesso")
+                .contains("Se l&#39;amministratore ti invita per email")
+                .contains("l&#39;indirizzo viene inviato a Resend solo per consegnarti l&#39;invito")
+                .contains("L&#39;indirizzo non viene salvato nell&#39;applicazione")
+                .contains("Resend non riceve nient&#39;altro: né password, né movimenti, né categorie, né foto degli scontrini");
     }
 
     @Test

@@ -42,7 +42,8 @@ class MessageBundlesTest {
             "mail.invitation.message", "mail.invitation.cta", "mail.invitation.note.expiry",
             "mail.invitation.note.ignore", "admin.issued.sendMail", "admin.issued.sendMail.to",
             "admin.invitations.email.sentNotice", "admin.invitations.email.failed",
-            "admin.invitations.email.invalid", "admin.invitations.email.unavailable"};
+            "admin.invitations.email.invalid", "admin.invitations.email.unavailable", "privacy.serviceEmails.heading",
+            "privacy.serviceEmails.changed", "privacy.serviceEmails.invitation", "privacy.serviceEmails.nothingElse"};
 
     @ParameterizedTest
     @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})
