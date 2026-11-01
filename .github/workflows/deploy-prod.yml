@@ -92,7 +92,9 @@ jobs:
             refuse "could not list the Pipeline runs for commit $sha; see $runs_url"
           fi
           if [ -z "$run" ]; then
-            refuse "no Pipeline run on main for commit $sha ($IMAGE_TAG); see $runs_url"
+            # Also the case for docs-only commits: the Pipeline skips them
+            # (paths-ignore), so they have no run and no image.
+            refuse "no Pipeline run on main for commit $sha ($IMAGE_TAG; docs-only commits get none, deploy a later code commit's tag); see $runs_url"
           fi
           IFS=$'\t' read -r status conclusion url <<<"$run"
           if [ "$status" != "completed" ]; then

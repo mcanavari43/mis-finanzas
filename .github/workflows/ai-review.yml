@@ -2,14 +2,21 @@
 # CI (ci.yml) is the merge gate; this review never blocks a merge.
 #
 # Authentication: the CLAUDE_CODE_OAUTH_TOKEN repository secret, generated
-# with `claude setup-token` from a Claude subscription. When the secret is not
-# available (not created yet, a fork PR, a Dependabot PR) the review job is
-# skipped instead of failing.
+# with `claude setup-token` from a Claude subscription. Draft, fork and
+# Dependabot PRs (the last two never receive secrets) skip the job without
+# starting a runner; when the secret is otherwise missing (not created yet)
+# the job's first step notices and the review steps are skipped instead of
+# failing.
 name: AI review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
+    # Same docs-only filter as CI (ci.yml).
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
 
 permissions: {}
 
@@ -18,31 +25,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The secrets context is not allowed in a job-level `if`, so this tiny job
-  # turns "is the secret present?" into an output the review job can test.
-  gate:
-    name: Check prerequisites
-    runs-on: ubuntu-latest
-    permissions: {}
-    if: github.event.pull_request.draft == false
-    outputs:
-      enabled: ${{ steps.check.outputs.enabled }}
-    steps:
-      - id: check
-        env:
-          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-        run: |
-          if [ "$HAS_TOKEN" = "true" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not available; skipping the AI review."
-          fi
-
   review:
     name: Claude review (advisory)
-    needs: gate
-    if: needs.gate.outputs.enabled == 'true'
+    # Not on drafts (ready_for_review starts the review once the PR is ready),
+    # forks or Dependabot: they would only spend a billed minute finding out
+    # that the secret is unavailable.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # github_token is passed explicitly, so the Claude GitHub App and its OIDC
@@ -59,13 +50,30 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # The secrets context is not allowed in a job-level `if`, so this step
+      # (formerly the separate "Check prerequisites" job, a whole billed
+      # minute) turns "is the secret present?" into an output for the others.
+      - name: Check prerequisites
+        id: gate
+        env:
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not available; skipping the AI review."
+          fi
+
       - name: Check out
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
 
       - name: Review the pull request
         id: review
+        if: steps.gate.outputs.enabled == 'true'
         # Advisory: a failed review (e.g. the subscription's usage limit) must
         # never turn the PR red. The outcome is reported by the next steps.
         continue-on-error: true
@@ -150,7 +158,7 @@ jobs:
           } | gh pr comment "$PR_NUMBER" --body-file -
 
       - name: Note an unavailable review
-        if: steps.review.outcome != 'success'
+        if: steps.gate.outputs.enabled == 'true' && steps.review.outcome != 'success'
         run: |
           echo "::warning::The AI review could not run (for example the Claude usage limit was reached). It is advisory; CI is the merge gate."
           echo "AI review unavailable for this run; see the step log. CI is the merge gate." >> "$GITHUB_STEP_SUMMARY"

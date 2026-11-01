@@ -1,8 +1,7 @@
 # The delivery pipeline for main, one chained graph per push:
 #
-#   Unit tests ─────────┐
-#   PostgreSQL ITs ─────┼─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
-#   Deploy script tests ┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
+#   Tests (unit + PostgreSQL ITs) ─┬─► Build image ─► Deploy staging ─► E2E staging ─► Deploy prod
+#   Deploy script tests ───────────┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
 #
 # Staging (staging.finanzas.omnigestion.app, port 9204) runs the production
 # profile on its own PostgreSQL with test data, and its E2E signs in with a
@@ -17,6 +16,9 @@
 # passed E2E staging too.
 #
 # Pull requests do NOT run this workflow: they only need the tests (ci.yml).
+# Docs-only pushes (see paths-ignore) do not run it either, so they get no
+# image: the next code commit's image contains them, and deploy-prod.yml
+# refuses a docs-only commit's tag (no Pipeline run) as it would any other.
 #
 # The image is built ONCE from this push's commit (github.sha) and tagged
 # sha-<shortsha>; staging and prod deploy that same tag, so prod only ever
@@ -34,6 +36,12 @@ name: Pipeline
 on:
   push:
     branches: [main]
+    # Same docs-only filter as CI (ci.yml): skipped only when EVERY file in
+    # the push matches. Non-markdown files under deploy/ still trigger.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
 
 permissions: {}
 
@@ -50,8 +58,11 @@ env:
   IMAGE: ghcr.io/mcanavari43/mis-finanzas
 
 jobs:
-  unit-tests:
-    name: Unit tests
+  # Unit tests and the PostgreSQL ITs in ONE job running the same command as
+  # CI's "Build and test": one JDK/Maven setup and one compile instead of two,
+  # and one billed-minute rounding.
+  tests:
+    name: Tests (unit + PostgreSQL ITs)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -69,50 +80,19 @@ jobs:
           java-version: '22'
           cache: maven
 
-      - name: Run the unit tests (surefire)
-        run: ./mvnw -B test
+      # surefire unit tests, then the failsafe *IT classes (Testcontainers
+      # PostgreSQL; Docker is preinstalled on GitHub's Ubuntu runners).
+      - name: Build and run all tests
+        run: ./mvnw -B verify
 
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: surefire-reports
-          path: target/surefire-reports/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  integration-tests:
-    name: PostgreSQL ITs
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Temurin 22 with the Maven cache
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: '22'
-          cache: maven
-
-      # Only the failsafe *IT classes (Testcontainers PostgreSQL; Docker is
-      # preinstalled on GitHub's Ubuntu runners). Calling the failsafe goals
-      # directly skips surefire, which the "Unit tests" job already runs, and
-      # works whether or not failsafe is bound to `verify` in pom.xml.
-      - name: Run the integration tests (failsafe)
-        run: ./mvnw -B test-compile failsafe:integration-test failsafe:verify
-
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: failsafe-reports
-          path: target/failsafe-reports/
+          name: test-reports
+          path: |
+            target/surefire-reports/
+            target/failsafe-reports/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -185,7 +165,7 @@ jobs:
 
   build:
     name: Build image
-    needs: [unit-tests, integration-tests, deploy-script-tests]
+    needs: [tests, deploy-script-tests]
     # Only pushes to main of this repository (never a fork's copy).
     if: github.repository == 'mcanavari43/mis-finanzas' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -299,7 +279,9 @@ jobs:
     name: E2E staging
     needs: deploy-staging
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Each browser takes under 2 minutes (setup included); 3 of them are the
+    # readiness wait's own cap.
+    timeout-minutes: 12
     # E2E_EMAIL / E2E_PASSWORD: secrets of the `staging` environment once those
     # are available, until then repository secrets of the same name.
     environment:

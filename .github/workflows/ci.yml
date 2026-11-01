@@ -8,6 +8,15 @@ on:
   # previous PR's branch, not main, and still need the full suite (including
   # the real-PostgreSQL integration tests).
   pull_request:
+    # Docs-only PRs do not run CI (it is skipped only when EVERY changed file
+    # matches). Markdown under deploy/ is ignored too; compose files, scripts
+    # and nginx configs there still trigger. Once `Build and test` is a
+    # required check (deploy/README.md, 12.10), a docs-only PR waits for it:
+    # merge it as an admin or add a code change.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/dependabot.yml'
 
 # Least privilege: CI only reads the repository.
 permissions:
@@ -19,6 +28,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One job, so one runner and one billed-minute rounding: the deploy-script
+  # checks (well under a minute) used to be a job of their own that cost a
+  # full billed minute on every PR.
   build:
     name: Build and test
     runs-on: ubuntu-latest
@@ -26,6 +38,92 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit and its first parent (the base), so the
+          # changed files can be listed without fetching the whole history.
+          fetch-depth: 2
+
+      # The deploy-script checks only run when a file they read changes. Any
+      # doubt (no parent commit, git error) runs them.
+      - name: Detect deploy-script changes
+        id: changes
+        run: |
+          if files="$(git diff --name-only HEAD^1 HEAD)"; then
+            if grep -qE '^(deploy/|ops/|\.github/workflows/ci\.yml$)' <<<"$files"; then
+              echo "scripts=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "scripts=false" >> "$GITHUB_OUTPUT"
+              echo "No change under deploy/, ops/ or ci.yml: deploy-script checks skipped."
+            fi
+          else
+            echo "::warning::Could not list the changed files; running the deploy-script checks."
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # --- VPS deploy script checks (fast, so they run first and fail fast) ---
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - name: shellcheck
+        if: steps.changes.outputs.scripts == 'true'
+        run: shellcheck deploy/vps/*.sh deploy/notebook/*.sh deploy/nginx/check.sh ops/migration/*.sh ops/gdpr/*.sh
+
+      - name: Validation, deploy and rollback tests
+        if: steps.changes.outputs.scripts == 'true'
+        run: bash deploy/vps/test-deploy.sh
+
+      - name: Backup, smoke-check, migration and GDPR script tests
+        if: steps.changes.outputs.scripts == 'true'
+        run: |
+          bash deploy/vps/test-backup-postgres.sh
+          bash deploy/vps/test-export-latest-backup.sh
+          bash deploy/notebook/test-finanzas-backup.sh
+          bash deploy/notebook/test-finanzas-backup-suspend.sh
+          bash deploy/vps/test-smoke-check.sh
+          bash ops/migration/test-migration.sh
+          bash ops/gdpr/test-gdpr.sh
+
+      # Assembles the nginx files like the VPS does, runs `nginx -t` (Docker image) and
+      # asserts: no basic auth, query strings kept out of access logs, security headers.
+      - name: nginx configuration
+        if: steps.changes.outputs.scripts == 'true'
+        run: bash deploy/nginx/check.sh
+
+      # The production compose file must stay valid and keep requiring its settings;
+      # the template stands in for the real .env that only exists on the VPS.
+      - name: Validate the production compose file
+        if: steps.changes.outputs.scripts == 'true'
+        run: |
+          cp deploy/prod/.env.example deploy/prod/.env
+          docker compose -f deploy/prod/compose.yml config --quiet
+          docker compose -f deploy/prod/compose.yml config | grep -F 'pg_isready -h 127.0.0.1'
+          rm deploy/prod/.env
+
+      # Staging must stay valid too, and must never share a name, volume or port
+      # with prod: a slip there would point staging at production data.
+      - name: Validate the staging compose file
+        if: steps.changes.outputs.scripts == 'true'
+        run: |
+          cp deploy/staging/.env.example deploy/staging/.env
+          docker compose -f deploy/staging/compose.yml config --quiet
+          config="$(docker compose -f deploy/staging/compose.yml config)"
+          rm deploy/staging/.env
+          wants=(
+            '^name: mis-finanzas-staging$'
+            'container_name: mis-finanzas-staging$'
+            'container_name: mis-finanzas-staging-db$'
+            'name: mis-finanzas-staging-pgdata$'
+            'host_ip: 127\.0\.0\.1$'
+            'published: "?9204"?$'
+            'SPRING_PROFILES_ACTIVE: prod$'
+          )
+          for want in "${wants[@]}"; do
+            grep -qE "$want" <<<"$config" || { echo "::error::staging compose lacks: $want"; exit 1; }
+          done
+          if grep -qE 'mis-finanzas-prod|published: "?9201"?$' <<<"$config"; then
+            echo "::error::staging compose references a prod name or port"; exit 1
+          fi
+
+      # --- Java build and tests ---
 
       - name: Set up Temurin 22 with the Maven cache
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
@@ -47,66 +145,3 @@ jobs:
             target/failsafe-reports/
           if-no-files-found: ignore
           retention-days: 7
-
-  deploy-script:
-    name: VPS deploy script
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # shellcheck is preinstalled on GitHub's Ubuntu runners.
-      - name: shellcheck
-        run: shellcheck deploy/vps/*.sh deploy/notebook/*.sh deploy/nginx/check.sh ops/migration/*.sh ops/gdpr/*.sh
-
-      - name: Validation, deploy and rollback tests
-        run: bash deploy/vps/test-deploy.sh
-
-      - name: Backup, smoke-check, migration and GDPR script tests
-        run: |
-          bash deploy/vps/test-backup-postgres.sh
-          bash deploy/vps/test-export-latest-backup.sh
-          bash deploy/notebook/test-finanzas-backup.sh
-          bash deploy/notebook/test-finanzas-backup-suspend.sh
-          bash deploy/vps/test-smoke-check.sh
-          bash ops/migration/test-migration.sh
-          bash ops/gdpr/test-gdpr.sh
-
-      # Assembles the nginx files like the VPS does, runs `nginx -t` (Docker image) and
-      # asserts: no basic auth, query strings kept out of access logs, security headers.
-      - name: nginx configuration
-        run: bash deploy/nginx/check.sh
-
-      # The production compose file must stay valid and keep requiring its settings;
-      # the template stands in for the real .env that only exists on the VPS.
-      - name: Validate the production compose file
-        run: |
-          cp deploy/prod/.env.example deploy/prod/.env
-          docker compose -f deploy/prod/compose.yml config --quiet
-          docker compose -f deploy/prod/compose.yml config | grep -F 'pg_isready -h 127.0.0.1'
-          rm deploy/prod/.env
-
-      # Staging must stay valid too, and must never share a name, volume or port
-      # with prod: a slip there would point staging at production data.
-      - name: Validate the staging compose file
-        run: |
-          cp deploy/staging/.env.example deploy/staging/.env
-          docker compose -f deploy/staging/compose.yml config --quiet
-          config="$(docker compose -f deploy/staging/compose.yml config)"
-          rm deploy/staging/.env
-          wants=(
-            '^name: mis-finanzas-staging$'
-            'container_name: mis-finanzas-staging$'
-            'container_name: mis-finanzas-staging-db$'
-            'name: mis-finanzas-staging-pgdata$'
-            'host_ip: 127\.0\.0\.1$'
-            'published: "?9204"?$'
-            'SPRING_PROFILES_ACTIVE: prod$'
-          )
-          for want in "${wants[@]}"; do
-            grep -qE "$want" <<<"$config" || { echo "::error::staging compose lacks: $want"; exit 1; }
-          done
-          if grep -qE 'mis-finanzas-prod|published: "?9201"?$' <<<"$config"; then
-            echo "::error::staging compose references a prod name or port"; exit 1
-          fi
