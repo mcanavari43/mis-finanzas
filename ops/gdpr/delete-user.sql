@@ -14,11 +14,13 @@
 --     the admin pages first, so nobody is left holding a link that silently stopped working.
 -- Any error rolls everything back (ON_ERROR_STOP, one transaction). Prints what it deleted.
 --
--- What happens to each table (V1..V8 have no ON DELETE CASCADE except user_ai_settings):
+-- What happens to each table (V1..V18 have no ON DELETE CASCADE except user_ai_settings and ingest_token):
 --   transactions, transaction_series,           deleted (user_id); in this order because of the
 --   category_budgets, categories                composite (category_id, user_id) and
 --                                               (series_id, user_id) foreign keys
 --   user_ai_settings                            deleted (user_id)
+--   ingest_token                                deleted (user_id), revoked ones included; the table also
+--                                               cascades, the explicit delete keeps this notice
 --   persistent_logins                           deleted (username = the email; no foreign key)
 --   account_token                               deleted where user_id is the account (its reset
 --                                               links) or created_by is the account (links it issued
@@ -111,6 +113,10 @@ BEGIN
     DELETE FROM user_ai_settings WHERE user_id = v_user.id;
     GET DIAGNOSTICS v_n = ROW_COUNT;
     RAISE NOTICE 'deleted user_ai_settings: %', v_n;
+
+    DELETE FROM ingest_token WHERE user_id = v_user.id;
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    RAISE NOTICE 'deleted ingest_token: %', v_n;
 
     DELETE FROM persistent_logins WHERE username = v_user.email;
     GET DIAGNOSTICS v_n = ROW_COUNT;
