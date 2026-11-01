@@ -37,6 +37,10 @@ import java.time.LocalDate;
  * (V14); both are set once at creation, and the database only accepts a series
  * of the same user. The concept stays the user's own text: the position
  * ("3/12") is rendered from these fields.
+ *
+ * <p>A transaction posted by the ingest endpoint (V18) has {@code source} INGEST, starts
+ * with {@code needsReview} set until the user reviews it, and may carry the client's
+ * {@code ingestKey} (unique per user) and the normalized merchant used to spot duplicates.
  */
 @Entity
 @Table(name = "transactions")
@@ -79,6 +83,21 @@ public class Transaction {
     @Column(updatable = false)
     private Integer installmentNumber;
 
+    @Column(nullable = false)
+    private boolean needsReview = false;
+
+    // VARCHAR + CHECK in the schema (V18), pinned like type above.
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, updatable = false, length = 16)
+    private TransactionSource source = TransactionSource.MANUAL;
+
+    @Column(updatable = false, length = 100)
+    private String ingestKey;
+
+    @Column(updatable = false)
+    private String ingestMerchant;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -109,11 +128,33 @@ public class Transaction {
         this.installmentNumber = installmentNumber;
     }
 
+    /**
+     * An expense posted by the ingest endpoint, flagged for review. {@code createdAt} is given
+     * (from the clock) because the duplicate window compares against it.
+     */
+    public static Transaction ingested(long userId, BigDecimal amount, String currency, LocalDate date,
+                                       String concept, Category category, String ingestKey, String ingestMerchant,
+                                       Instant createdAt) {
+        Transaction transaction = new Transaction(userId, TransactionType.EXPENSE, amount, currency, date, concept,
+                category);
+        transaction.source = TransactionSource.INGEST;
+        transaction.needsReview = true;
+        transaction.ingestKey = ingestKey;
+        transaction.ingestMerchant = ingestMerchant;
+        transaction.createdAt = createdAt;
+        transaction.updatedAt = createdAt;
+        return transaction;
+    }
+
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
-        this.createdAt = now;
-        this.updatedAt = now;
+        if (createdAt == null) {
+            this.createdAt = now;
+        }
+        if (updatedAt == null) {
+            this.updatedAt = this.createdAt;
+        }
     }
 
     @PreUpdate
@@ -188,6 +229,27 @@ public class Transaction {
     /** True for an installment of a series (rendered with its position, deleted with a scope). */
     public boolean isInstallment() {
         return series != null;
+    }
+
+    public boolean isNeedsReview() {
+        return needsReview;
+    }
+
+    /** Clears the review flag; idempotent. */
+    public void markReviewed() {
+        this.needsReview = false;
+    }
+
+    public TransactionSource getSource() {
+        return source;
+    }
+
+    public String getIngestKey() {
+        return ingestKey;
+    }
+
+    public String getIngestMerchant() {
+        return ingestMerchant;
     }
 
     public Instant getCreatedAt() {
