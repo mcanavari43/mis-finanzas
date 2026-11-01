@@ -722,9 +722,11 @@ svg {
     border-color: var(--text);
 }
 
+/* minmax(0, 1fr): a plain 1fr track never shrinks below its content, so a long amount
+   (ARS millions) would widen the whole grid past the screen edge. */
 .summary {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
 }
 
@@ -732,6 +734,7 @@ svg {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+    min-width: 0;
     padding: var(--space-4);
 }
 
@@ -743,10 +746,36 @@ svg {
     letter-spacing: 0.05em;
 }
 
+/* The currency code may drop under the number; a number wider than the card breaks
+   rather than spilling into the next one. */
 .stat-value {
     font-size: 1.35rem;
     font-weight: 700;
     letter-spacing: -0.01em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* A phone has no room for two amounts side by side: income and expense each take a
+   full-width row, label on the left and amount on the right. */
+@media (max-width: 479px) {
+    .summary {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stat-income,
+    .stat-expense {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: var(--space-3);
+    }
+
+    .stat-income .stat-value,
+    .stat-expense .stat-value {
+        margin-left: auto;
+        text-align: right;
+    }
 }
 
 .stat-balance {
@@ -1245,9 +1274,11 @@ input[type="month"]:focus {
 }
 
 /* ---------- Wide screens ---------- */
-@media (min-width: 600px) {
+/* Three summary cards in a row only from 720px: below that a third of the width
+   cannot hold a 7-digit balance at 1.6rem. */
+@media (min-width: 720px) {
     .summary {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .stat-balance {
@@ -1257,7 +1288,9 @@ input[type="month"]:focus {
     .stat-balance .stat-value {
         font-size: 1.6rem;
     }
+}
 
+@media (min-width: 600px) {
     .breakdown-body {
         grid-template-columns: 260px 1fr;
         align-items: center;
@@ -1539,11 +1572,12 @@ input[type="month"]:focus {
     gap: var(--space-2);
 }
 
+/* On a phone the totals stack as "label ... amount" lines under the currency; from
+   600px they sit in one row. */
 .summary-row {
     display: grid;
-    grid-template-columns: auto repeat(3, 1fr);
-    align-items: center;
-    gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
     padding: var(--space-3) var(--space-4);
 }
 
@@ -1554,8 +1588,26 @@ input[type="month"]:focus {
 
 .summary-item {
     display: flex;
-    flex-direction: column;
-    min-width: 0;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+}
+
+@media (min-width: 600px) {
+    /* max-content keeps each column at least as wide as its amount, so a long total
+       never runs into the next column. */
+    .summary-row {
+        grid-template-columns: auto repeat(3, minmax(max-content, 1fr));
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .summary-item {
+        flex-direction: column;
+        justify-content: flex-start;
+        align-items: stretch;
+        gap: 0;
+    }
 }
 
 .summary-label {

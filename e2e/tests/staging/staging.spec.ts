@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import {
   test,
   expect,
@@ -8,6 +9,7 @@ import {
   runTag,
   signIn,
   throwawayPassword,
+  todayInMadrid,
 } from './fixtures';
 
 // Staging (https://staging.finanzas.omnigestion.app) runs the production profile
@@ -68,6 +70,42 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(item).toContainText(/1[.,]23/);
 
     await deleteExpense(page, concept);
+  });
+
+  test('a 7-digit ARS total stays inside its own box on the dashboard and the ledger', async ({ page }) => {
+    // Issue #145: on a 375px phone a long ARS amount spilled out of its column and
+    // was drawn on top of the expense total.
+    const concept = `E2E ARS ${runTag(test.info())}`;
+    const income = page.getByRole('listitem').filter({ hasText: concept });
+    await page.goto('/transactions/new?type=INCOME');
+    await page.getByLabel('Importe').fill('3000000');
+    await page.getByLabel('Moneda').fill('ARS');
+    await page.getByLabel('Fecha').fill(todayInMadrid());
+    await page.getByLabel('Descripción').fill(concept);
+    await page.getByLabel('Categoría', { exact: true }).selectOption({ label: '+ Nueva categoría…' });
+    await page.getByLabel('O creá una categoría nueva').fill('E2E');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+    await expect(income).toBeVisible();
+
+    // Other ARS data in the period adds to the total: assert only that it is in the millions.
+    const millions = /\d\.\d{3}\.\d{3},\d{2}/;
+    try {
+      for (const width of [375, page.viewportSize()?.width ?? 1280]) {
+        await page.setViewportSize({ width, height: 812 });
+
+        await page.goto('/dashboard?currency=ARS');
+        await expect(page.locator('.stat-income .stat-value')).toContainText(millions);
+        expect(await overflowingAmounts(page, '.summary .stat', '.stat-value'), `dashboard at ${width}px`).toEqual([]);
+
+        await page.goto('/transactions');
+        await expect(page.locator('.summary-row').filter({ hasText: 'ARS' })).toContainText(millions);
+        expect(await overflowingAmounts(page, '.summary-row .summary-item', '.amount'), `ledger at ${width}px`).toEqual([]);
+      }
+    } finally {
+      // Clean up only what exists, so a failed save keeps its own error.
+      await page.goto('/transactions');
+      if ((await income.count()) > 0) await deleteExpense(page, concept);
+    }
   });
 
   test('the settings page loads (no key is saved)', async ({ page }) => {
@@ -284,3 +322,37 @@ test.describe('staging: anonymous', () => {
     expect(values('x-robots-tag')[0]).toContain('noindex');
   });
 });
+
+/**
+ * Describes every amount whose rendered text reaches outside its box, plus a page that
+ * scrolls sideways. The text itself is measured (a Range), not the element: a nowrap
+ * amount keeps its element's width while the glyphs paint past it.
+ */
+async function overflowingAmounts(page: Page, boxSelector: string, amountSelector: string): Promise<string[]> {
+  return page.evaluate(
+    ({ boxSelector, amountSelector }) => {
+      const problems: string[] = [];
+      const root = document.documentElement;
+      if (root.scrollWidth > root.clientWidth) {
+        problems.push(`page scrolls sideways: ${root.scrollWidth}px > ${root.clientWidth}px`);
+      }
+      for (const box of document.querySelectorAll(boxSelector)) {
+        const amount = box.querySelector(amountSelector);
+        if (!amount) continue;
+        const range = document.createRange();
+        range.selectNodeContents(amount);
+        const text = range.getBoundingClientRect();
+        const bounds = box.getBoundingClientRect();
+        // Half a pixel of tolerance for sub-pixel rounding.
+        if (text.left < bounds.left - 0.5 || text.right > bounds.right + 0.5) {
+          problems.push(
+            `"${amount.textContent?.replace(/\s+/g, ' ').trim()}" spans ${text.left.toFixed(1)}-${text.right.toFixed(1)}, ` +
+              `its box ${bounds.left.toFixed(1)}-${bounds.right.toFixed(1)}`,
+          );
+        }
+      }
+      return problems;
+    },
+    { boxSelector, amountSelector },
+  );
+}
