@@ -83,7 +83,7 @@ class PortableSchemaPostgresIT {
 
         MigrationInfo[] applied = flyway.info().applied();
         assertThat(applied).extracting(info -> info.getVersion().getVersion())
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18");
         assertThat(Arrays.stream(applied).allMatch(info -> info.getState().isApplied())).isTrue();
     }
 
@@ -679,5 +679,122 @@ class PortableSchemaPostgresIT {
         assertThat(requests.findTop200ByOrderByCreatedAtDescIdDesc()).extracting(ContactRequest::getCurrentMethods)
                 .containsExactly(java.util.EnumSet.of(ContactMethod.NONE), java.util.EnumSet.of(ContactMethod.OTHER_APP));
         assertThat(requests.countOpen()).isEqualTo(2);
+    }
+
+    // ---------- V18 ingest tokens and transaction review/source on a real PostgreSQL ----------
+
+    private static final String INGEST_TOKEN = "INSERT INTO ingest_token (user_id, token_hash, label, lang, zone_id,"
+            + " created_at) VALUES (?, ?, 'iPhone', ?, 'Europe/Rome', now())";
+
+    private static final String INGESTED = "INSERT INTO transactions (type, amount, currency, date, concept, user_id,"
+            + " source, ingest_key, ingest_merchant, created_at, updated_at)"
+            + " VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, ?, ?, ?, now(), now())";
+
+    @Test
+    void aTransactionDefaultsToManualUnflaggedWithoutIngestFields() {
+        jdbc.update("""
+                INSERT INTO transactions (type, amount, currency, date, concept, user_id, created_at, updated_at)
+                VALUES ('EXPENSE', 1.00, 'EUR', DATE '2026-06-01', 'x', ?, now(), now())
+                """, userId);
+
+        assertThat(jdbc.queryForObject("""
+                SELECT source = 'MANUAL' AND needs_review = FALSE AND ingest_key IS NULL AND ingest_merchant IS NULL
+                FROM transactions WHERE user_id = ?
+                """, Boolean.class, userId)).isTrue();
+    }
+
+    @Test
+    void aTransactionSourceOutsideTheListIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(INGESTED, userId, "BOGUS", null, null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transactions_source");
+    }
+
+    @Test
+    void aManualTransactionCannotCarryAnIngestKey() {
+        assertThatThrownBy(() -> jdbc.update(INGESTED, userId, "MANUAL", "key", null))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transactions_ingest_fields");
+    }
+
+    @Test
+    void aManualTransactionCannotCarryAnIngestMerchant() {
+        assertThatThrownBy(() -> jdbc.update(INGESTED, userId, "MANUAL", null, "mercadona"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_transactions_ingest_fields");
+    }
+
+    @Test
+    void anIngestKeyIsUniquePerUserButNotAcrossUsers() {
+        jdbc.update(INGESTED, userId, "INGEST", "same", "m");
+        jdbc.update(INGESTED, secondUserId(), "INGEST", "same", "m");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE ingest_key = 'same'", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aRepeatedIngestKeyOfOneUserIsRejected() {
+        jdbc.update(INGESTED, userId, "INGEST", "same", "m");
+
+        assertThatThrownBy(() -> jdbc.update(INGESTED, userId, "INGEST", "same", "m"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_transactions_user_ingest_key");
+    }
+
+    @Test
+    void manyTransactionsOfOneUserMayHaveNoIngestKey() {
+        jdbc.update(INGESTED, userId, "INGEST", null, null);
+        jdbc.update(INGESTED, userId, "INGEST", null, null);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions WHERE ingest_key IS NULL", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void anIngestTokenLanguageOutsideEsAndItIsRejected() {
+        assertThatThrownBy(() -> jdbc.update(INGEST_TOKEN, userId, "h1", "fr"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_ingest_token_lang");
+    }
+
+    @Test
+    void anIngestTokenHashIsUnique() {
+        jdbc.update(INGEST_TOKEN, userId, "same", "es");
+
+        assertThatThrownBy(() -> jdbc.update(INGEST_TOKEN, userId, "same", "it"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("uk_ingest_token_hash");
+    }
+
+    @Test
+    void anIngestTokenMustBelongToAnExistingUser() {
+        assertThatThrownBy(() -> jdbc.update(INGEST_TOKEN, 987654321L, "h1", "es"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_ingest_token_user");
+    }
+
+    @Test
+    void deletingTheUserDeletesTheirIngestTokens() {
+        long other = secondUserId();
+        jdbc.update(INGEST_TOKEN, other, "gone", "es");
+        jdbc.update(INGEST_TOKEN, userId, "kept", "it");
+
+        jdbc.update("DELETE FROM users WHERE id = ?", other);
+
+        assertThat(jdbc.queryForList("SELECT token_hash FROM ingest_token", String.class)).containsExactly("kept");
+    }
+
+    @Test
+    void ingestTokenTimestampsRoundTripWithTheirInstant() {
+        jdbc.update("INSERT INTO ingest_token (user_id, token_hash, label, lang, zone_id, created_at, last_used_at)"
+                + " VALUES (?, 'h1', 'iPhone', 'es', 'Europe/Rome', TIMESTAMP WITH TIME ZONE '2026-10-27 10:15:30.123456+00',"
+                + " TIMESTAMP WITH TIME ZONE '2026-10-27 11:00:00+00')", userId);
+
+        assertThat(jdbc.queryForObject("SELECT created_at FROM ingest_token", java.sql.Timestamp.class).toInstant())
+                .isEqualTo(Instant.parse("2026-10-27T10:15:30.123456Z"));
+        assertThat(jdbc.queryForObject("SELECT data_type FROM information_schema.columns"
+                + " WHERE table_name = 'ingest_token' AND column_name = 'revoked_at'", String.class))
+                .isEqualTo("timestamp with time zone");
     }
 }

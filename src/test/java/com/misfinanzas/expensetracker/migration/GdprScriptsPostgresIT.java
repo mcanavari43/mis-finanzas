@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * ops/gdpr/export-user.sql and ops/gdpr/delete-user.sql against a real PostgreSQL with the Flyway schema
- * (V1..V8), run with the same psql command as ops/gdpr/export-user.sh and delete-user.sh: the export holds
+ * (V1..V18), run with the same psql command as ops/gdpr/export-user.sh and delete-user.sh: the export holds
  * one account's data and no credential, and the deletion removes exactly that account's rows, or nothing
  * when it refuses. Each refusal is its own test (PostgreSQL aborts a transaction at its first error).
  * Skipped when Docker is not available, run in CI.
@@ -90,7 +90,9 @@ class GdprScriptsPostgresIT {
 
     /**
      * Categories, transactions (two of them installments of a series), a budget, AI settings, a remember-me
-     * login, a reset link and audit rows.
+     * login, a reset link, an ingest token, one transaction posted by the ingest endpoint and audit rows.
+     * The token hash is 64 hex characters, so the export's "no hash" pattern check catches a leak; the labels
+     * and the ingest key are deliberately not 32-hex strings.
      */
     private static void seedFinances(long userId, String tag, long categoryId) throws Exception {
         String email = tag + "@example.org";
@@ -118,6 +120,11 @@ class GdprScriptsPostgresIT {
                 + "('series-of-" + tag + "', '" + email + "', 'remember-token-of-" + tag + "', now());"
                 + "INSERT INTO account_token (purpose, token_hash, user_id, created_by, created_at, expires_at, revoked_at) VALUES "
                 + "('PASSWORD_RESET', md5('reset-" + tag + "') || md5('2'), " + userId + ", 1, now(), now() + interval '1 day', now());"
+                + "INSERT INTO ingest_token (user_id, token_hash, label, lang, zone_id, created_at, last_used_at) VALUES "
+                + "(" + userId + ", md5('ingest-" + tag + "') || md5('3'), 'iPhone " + tag + "', 'es', 'Europe/Rome',"
+                + " '2026-02-01T09:00:00Z', '2026-02-02T09:30:00Z');"
+                + "UPDATE transactions SET source = 'INGEST', needs_review = TRUE, ingest_key = 'key-" + tag + "',"
+                + " ingest_merchant = 'lunch' WHERE user_id = " + userId + " AND concept = 'Lunch " + tag + "';"
                 + "INSERT INTO account_audit (actor_user_id, target_user_id, action, created_at) VALUES "
                 + "(1, " + userId + ", 'RESET_ISSUED', now()), (1, " + userId + ", 'RESET_REVOKED', now()), "
                 + "(1, " + userId + ", 'USER_DISABLED', now());");
@@ -146,7 +153,7 @@ class GdprScriptsPostgresIT {
         Map<String, Long> rows = new LinkedHashMap<>();
         rows.put("users", count("SELECT COUNT(*) FROM users WHERE id = " + userId));
         for (String table : new String[] {"categories", "transactions", "transaction_series", "category_budgets",
-                "user_ai_settings"}) {
+                "user_ai_settings", "ingest_token"}) {
             rows.put(table, count("SELECT COUNT(*) FROM " + table + " WHERE user_id = " + userId));
         }
         rows.put("persistent_logins", count("SELECT COUNT(*) FROM persistent_logins WHERE username = '" + email + "'"));
@@ -161,7 +168,7 @@ class GdprScriptsPostgresIT {
     private static Map<String, Long> allRows() throws Exception {
         Map<String, Long> rows = new LinkedHashMap<>();
         for (String table : new String[] {"users", "categories", "transactions", "transaction_series",
-                "category_budgets", "user_ai_settings", "persistent_logins", "account_token", "account_audit"}) {
+                "category_budgets", "user_ai_settings", "ingest_token", "persistent_logins", "account_token", "account_audit"}) {
             rows.put(table, count("SELECT COUNT(*) FROM " + table));
         }
         rows.put("audit_without_target", count("SELECT COUNT(*) FROM account_audit WHERE target_user_id IS NULL"));
@@ -196,6 +203,14 @@ class GdprScriptsPostgresIT {
         assertThat(json.path("transactions").get(0).path("concept").asText()).isEqualTo("Lunch a");
         assertThat(json.path("transactions").get(0).path("category").asText()).isEqualTo("Food a");
         assertThat(json.path("transactions").get(0).path("series_id").isNull()).isTrue();
+        assertThat(json.path("transactions").get(0).path("source").asText()).isEqualTo("INGEST");
+        assertThat(json.path("transactions").get(0).path("needs_review").asBoolean()).isTrue();
+        assertThat(json.path("transactions").get(0).path("ingest_key").asText()).isEqualTo("key-a");
+        assertThat(json.path("transactions").get(1).path("source").asText()).isEqualTo("MANUAL");
+        assertThat(json.path("transactions").get(1).path("needs_review").asBoolean()).isFalse();
+        assertThat(json.path("transactions").get(1).path("ingest_key").isNull()).isTrue();
+        assertThat(json.path("ingest_tokens")).hasSize(1);
+        assertThat(json.path("ingest_tokens").get(0).path("label").asText()).isEqualTo("iPhone a");
         assertThat(json.path("transactions").get(4).path("concept").asText()).isEqualTo("Phone a");
         assertThat(json.path("transactions").get(4).path("series_id").asLong()).isEqualTo(10);
         assertThat(json.path("transactions").get(4).path("installment_number").asInt()).isEqualTo(2);
@@ -227,6 +242,34 @@ class GdprScriptsPostgresIT {
                 .doesNotContainPattern("[0-9a-f]{32}");
         assertThat(out.strip().lines()).hasSize(1);
         assertThat(allRows().get("users")).isEqualTo(4);
+    }
+
+    @Test
+    void theExportListsEveryIngestTokenOfTheAccountWithoutItsHash() throws Exception {
+        // A revoked token that was never used, next to the seeded active and used one.
+        sql("INSERT INTO ingest_token (user_id, token_hash, label, lang, zone_id, created_at, revoked_at)"
+                + " VALUES (2, md5('ingest-old') || md5('4'), 'Old phone', 'it', 'America/Argentina/Buenos_Aires',"
+                + " '2026-03-01T09:00:00Z', '2026-03-05T09:00:00Z')");
+
+        ExecResult result = export("a@example.org");
+
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        JsonNode tokens = new ObjectMapper().readTree(result.getStdout()).path("ingest_tokens");
+        assertThat(tokens).hasSize(2);
+        JsonNode active = tokens.get(0);
+        assertThat(active.path("label").asText()).isEqualTo("iPhone a");
+        assertThat(active.path("lang").asText()).isEqualTo("es");
+        assertThat(active.path("zone_id").asText()).isEqualTo("Europe/Rome");
+        assertThat(active.path("created_at").isNull()).isFalse();
+        assertThat(active.path("last_used_at").isNull()).isFalse();
+        assertThat(active.path("revoked_at").isNull()).isTrue();
+        JsonNode revoked = tokens.get(1);
+        assertThat(revoked.path("label").asText()).isEqualTo("Old phone");
+        assertThat(revoked.path("lang").asText()).isEqualTo("it");
+        assertThat(revoked.path("zone_id").asText()).isEqualTo("America/Argentina/Buenos_Aires");
+        assertThat(revoked.path("last_used_at").isNull()).isTrue();
+        assertThat(revoked.path("revoked_at").isNull()).isFalse();
+        assertThat(result.getStdout()).doesNotContain("token_hash", "iPhone b").doesNotContainPattern("[0-9a-f]{32}");
     }
 
     @Test
@@ -313,13 +356,15 @@ class GdprScriptsPostgresIT {
         assertThat(result.getStderr()).contains("deleted transactions: 5", "deleted transaction_series: 1",
                 "deleted categories: 2",
                 "deleted category_budgets: 2", "deleted user_ai_settings: 1", "deleted persistent_logins: 1",
-                "deleted account_token: 1", "anonymised account_audit (actions on this account): 3",
+                "deleted account_token: 1", "deleted ingest_token: 1", "anonymised account_audit (actions on this account): 3",
                 "deleted users: 1");
         assertThat(result.getStdout()).contains("Committed");
         assertThat(rowsOf(A, "a@example.org")).allSatisfy((table, rows) -> assertThat(rows).as(table).isZero());
         assertThat(rowsOf(B, "b@example.org")).isEqualTo(bBefore);
         assertThat(bBefore.get("transactions")).isEqualTo(5);
         assertThat(bBefore.get("transaction_series")).isEqualTo(1);
+        assertThat(bBefore.get("ingest_token")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM transactions WHERE source = 'INGEST' AND user_id = " + B)).isEqualTo(1);
         // The owner's own log keeps its three entries about A, without pointing at A.
         assertThat(count("SELECT COUNT(*) FROM account_audit")).isEqualTo(auditBefore);
         assertThat(count("SELECT COUNT(*) FROM account_audit WHERE target_user_id IS NULL"))

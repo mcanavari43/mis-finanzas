@@ -9,7 +9,7 @@
 -- Read-only (READ ONLY transaction). Prints only the JSON on stdout. An unknown email fails with
 -- an error on stderr and a non-zero exit code (3), and prints nothing on stdout.
 --
--- Never exported: the password hash, the encrypted AI key, token hashes and remember-me
+-- Never exported: the password hash, the encrypted AI key, token hashes (reset links and ingest tokens) and remember-me
 -- series/tokens (credentials, not information about the person), and other users' data
 -- (in audit entries about the account only the action and its time are kept, not which administrator
 -- performed it; the entries the person caused themselves also carry their reference, an id and a code such as invitation:12, never a name).
@@ -66,6 +66,11 @@ SELECT json_build_object(
                    -- An installment of an expense paid in installments: its series and 1-based position.
                    'series_id', x.series_id,
                    'installment_number', x.installment_number,
+                   -- How it got in (MANUAL or INGEST), whether it still waits for review, and the client's
+                   -- idempotency key (null for manual entries).
+                   'source', x.source,
+                   'needs_review', x.needs_review,
+                   'ingest_key', x.ingest_key,
                    'created_at', x.created_at,
                    'updated_at', x.updated_at) ORDER BY x.date, x.id)
         FROM transactions x
@@ -106,6 +111,16 @@ SELECT json_build_object(
     'remember_me_logins', COALESCE((
         SELECT json_agg(json_build_object('last_used', p.last_used) ORDER BY p.last_used)
         FROM persistent_logins p JOIN target t ON p.username = t.email), '[]'::json),
+    -- Automatic-expense tokens, revoked ones included: when each was created and last used, never the hash.
+    'ingest_tokens', COALESCE((
+        SELECT json_agg(json_build_object(
+                   'label', i.label,
+                   'lang', i.lang,
+                   'zone_id', i.zone_id,
+                   'created_at', i.created_at,
+                   'last_used_at', i.last_used_at,
+                   'revoked_at', i.revoked_at) ORDER BY i.created_at, i.id)
+        FROM ingest_token i JOIN target t ON i.user_id = t.id), '[]'::json),
     -- Password reset links issued for this account: dates only, never the token hash.
     'password_reset_links', COALESCE((
         SELECT json_agg(json_build_object(
