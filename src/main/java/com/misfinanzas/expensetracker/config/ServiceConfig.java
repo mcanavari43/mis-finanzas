@@ -24,9 +24,12 @@ import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
+import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.InsightsService;
+import com.misfinanzas.expensetracker.service.InvitationEmailService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordResetRequestService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
@@ -43,6 +46,7 @@ import org.springframework.core.env.Profiles;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.thymeleaf.TemplateEngine;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -193,15 +197,16 @@ public class ServiceConfig {
     }
 
     /**
-     * "Forgot password" emails. The work (lookup, token, SMTP) runs on a small dedicated pool so the page answers
-     * at once for known and unknown addresses alike; when the queue is full a request is dropped with a rate-limited
-     * warning (the per-address and per-email limits in front of it keep that from happening in practice). Defining an {@code Executor} makes
-     * Boot skip its default {@code applicationTaskExecutor}, which nothing here uses.
+     * The emails sent behind a request: "forgot password" and the password-changed notice. The work (lookup, token,
+     * SMTP) runs on a small dedicated pool so the page answers at once, for known and unknown addresses alike and
+     * whatever the mail server's speed; when the queue is full a task is dropped with a rate-limited warning (the
+     * per-address and per-email limits in front of it keep that from happening in practice). Defining an
+     * {@code Executor} makes Boot skip its default {@code applicationTaskExecutor}, which nothing here uses.
      */
     @Bean(destroyMethod = "shutdown")
-    public ThreadPoolTaskExecutor resetMailExecutor(Clock clock) {
+    public ThreadPoolTaskExecutor mailExecutor(Clock clock) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setThreadNamePrefix("reset-mail-");
+        executor.setThreadNamePrefix("mail-");
         executor.setCorePoolSize(1);
         executor.setMaxPoolSize(2);
         executor.setQueueCapacity(50);
@@ -209,17 +214,46 @@ public class ServiceConfig {
         return executor;
     }
 
+    /** The validated public address of this instance, for the links and the logo of the emails. */
+    @Bean
+    public PublicBaseUrl publicBaseUrl(Environment environment, @Value("${app.public-base-url:}") String configured) {
+        return PublicBaseUrl.of(configured, environment.acceptsProfiles(Profiles.of("prod")));
+    }
+
+    /** Lays every email out in the shared HTML layout and builds its plain-text twin. */
+    @Bean
+    public EmailComposer emailComposer(MessageSource messages, TemplateEngine templateEngine, PublicBaseUrl baseUrl) {
+        return new EmailComposer(messages, templateEngine, baseUrl);
+    }
+
     @Bean
     public PasswordResetRequestService passwordResetRequestService(UserRepository users, AccountTokenService tokens,
                                                                    AccountAuditRecorder audit, EmailSender emails,
-                                                                   MessageSource messages,
+                                                                   MessageSource messages, EmailComposer composer,
+                                                                   PublicBaseUrl baseUrl,
                                                                    PlatformTransactionManager transactionManager,
-                                                                   Clock clock, Environment environment,
-                                                                   @Value("${app.public-base-url:}") String publicBaseUrl,
-                                                                   ThreadPoolTaskExecutor resetMailExecutor) {
-        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
-        return new PasswordResetRequestService(users, tokens, audit, emails, messages,
-                PublicBaseUrl.of(publicBaseUrl, prod), transactionManager, clock, resetMailExecutor);
+                                                                   Clock clock,
+                                                                   ThreadPoolTaskExecutor mailExecutor) {
+        return new PasswordResetRequestService(users, tokens, audit, emails, messages, composer, baseUrl,
+                transactionManager, clock, mailExecutor);
+    }
+
+    /** The email that tells an account its password changed. */
+    @Bean
+    public PasswordChangedNoticeService passwordChangedNoticeService(UserRepository users, EmailSender emails,
+                                                                     MessageSource messages, EmailComposer composer,
+                                                                     PublicBaseUrl baseUrl, Clock clock,
+                                                                     @Value("${app.default-zone:Europe/Rome}") String zone,
+                                                                     ThreadPoolTaskExecutor mailExecutor) {
+        return new PasswordChangedNoticeService(users, emails, messages, composer, baseUrl, clock, zone,
+                mailExecutor);
+    }
+
+    /** The invitation email the admin sends from the link card. */
+    @Bean
+    public InvitationEmailService invitationEmailService(EmailSender emails, MessageSource messages,
+                                                         EmailComposer composer, Clock clock) {
+        return new InvitationEmailService(emails, messages, composer, clock);
     }
 
     /** The "Quiero usarla" requests. */

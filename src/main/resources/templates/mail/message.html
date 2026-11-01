@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!--/* The layout every email shares. Email clients differ wildly from browsers, so: tables for structure, inline
+     styles for everything that matters (the <style> block only adds the dark-mode colors, which clients that drop it
+     simply never see), no external CSS or scripts, and only absolute https images. The colors are the light and dark
+     tokens of app.css (--bg, --surface, --text, --text-muted, --border, --accent). */-->
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${language}" lang="es">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <meta name="color-scheme" content="light dark"/>
+    <meta name="supported-color-schemes" content="light dark"/>
+    <title th:text="${brand}">Mis Finanzas</title>
+    <style>
+        :root { color-scheme: light dark; supported-color-schemes: light dark; }
+        @media (prefers-color-scheme: dark) {
+            .page { background-color: #101217 !important; }
+            .card { background-color: #1a1d24 !important; border-color: #2c313b !important; }
+            .ink { color: #eceef2 !important; }
+            .muted { color: #a1a8b5 !important; }
+            .button { background-color: #8f8aff !important; }
+            .button a { color: #101217 !important; }
+        }
+    </style>
+</head>
+<body class="page" style="margin:0;padding:0;background-color:#f4f5f7;">
+<table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f4f5f7"
+       style="background-color:#f4f5f7;">
+    <tr>
+        <td align="center" style="padding:24px 16px;">
+            <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"
+                   style="width:100%;max-width:560px;">
+                <tr>
+                    <td style="padding:0 0 16px 0;">
+                        <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                            <tr>
+                                <td style="padding:0 12px 0 0;vertical-align:middle;">
+                                    <img th:src="${logoUrl}" th:alt="${logoAlt}" src="" alt="" width="48" height="48"
+                                         style="display:block;width:48px;height:48px;border:0;border-radius:10px;"/>
+                                </td>
+                                <td class="ink" th:text="${brand}"
+                                    style="vertical-align:middle;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;font-weight:700;color:#15171c;">Mis Finanzas</td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="card" bgcolor="#ffffff"
+                        style="background-color:#ffffff;border:1px solid #e1e4e9;border-radius:12px;padding:28px 24px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                        <p class="ink" th:text="${greeting}"
+                           style="margin:0 0 16px 0;font-size:16px;line-height:24px;color:#15171c;">Hola:</p>
+                        <p class="ink" th:text="${message}"
+                           style="margin:0 0 24px 0;font-size:16px;line-height:24px;color:#15171c;">Message.</p>
+                        <table role="presentation" cellpadding="0" cellspacing="0" border="0" th:if="${ctaUrl != null}"
+                               style="margin:0 0 24px 0;">
+                            <tr>
+                                <td class="button" align="center" bgcolor="#4b45d6"
+                                    style="background-color:#4b45d6;border-radius:8px;">
+                                    <a th:href="${ctaUrl}" th:text="${ctaLabel}" href="#" target="_blank"
+                                       style="display:inline-block;padding:12px 24px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;font-weight:600;line-height:20px;color:#ffffff;text-decoration:none;border-radius:8px;">Button</a>
+                                </td>
+                            </tr>
+                        </table>
+                        <p class="muted" th:each="note : ${notes}" th:text="${note}"
+                           style="margin:0 0 12px 0;font-size:14px;line-height:21px;color:#5b6270;">Note.</p>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="muted" align="center"
+                        style="padding:16px 0 0 0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;color:#8a909c;">
+                        <span th:text="${host}">finanzas.example.org</span>
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

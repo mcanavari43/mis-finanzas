@@ -126,10 +126,11 @@ class IdorIT {
 
     /**
      * Routes with a path variable that is not a tenant resource id, so nothing to attack by id: a language code,
-     * and an invitation id on an admin-only route (invitations belong to no user; {@code AdminControllerIT} proves
-     * that everyone but an admin gets 404 there).
+     * and an invitation id on two admin-only routes (invitations belong to no user; {@code AdminControllerIT} and
+     * {@code AdminInvitationEmailIntegrationTest} prove that everyone but an admin gets 404 there).
      */
-    static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}", "/admin/invitations/{id}/shared");
+    static final Set<String> NON_RESOURCE_ROUTES = Set.of("/locale/{lang}", "/admin/invitations/{id}/shared",
+            "/admin/invitations/{id}/email");
 
     static Stream<Probe> idRouteProbes() {
         return PROBES.stream();

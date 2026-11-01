@@ -34,6 +34,54 @@ class MessageBundlesTest {
         assertThat(load(bundle).getProperty("category.required")).as(bundle).isNotBlank();
     }
 
+    private static final String[] EMAIL_KEYS = {"mail.layout.brand", "mail.layout.logoAlt", "mail.reset.subject",
+            "mail.reset.greeting", "mail.reset.message", "mail.reset.cta", "mail.reset.note.expiry",
+            "mail.reset.note.ignore", "mail.passwordChanged.subject", "mail.passwordChanged.greeting",
+            "mail.passwordChanged.message", "mail.passwordChanged.cta", "mail.passwordChanged.note.wasYou",
+            "mail.passwordChanged.note.notYou", "mail.invitation.subject", "mail.invitation.greeting",
+            "mail.invitation.message", "mail.invitation.cta", "mail.invitation.note.expiry",
+            "mail.invitation.note.ignore", "admin.issued.sendMail", "admin.issued.sendMail.to",
+            "admin.invitations.email.sentNotice", "admin.invitations.email.failed",
+            "admin.invitations.email.invalid", "admin.invitations.email.unavailable", "privacy.serviceEmails.heading",
+            "privacy.serviceEmails.changed", "privacy.serviceEmails.invitation", "privacy.serviceEmails.nothingElse",
+            "reset.token.invalid", "reset.token.requestNew", "admin.invitations.email.throttled"};
+
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})
+    void emailCopy_isDefinedInEveryBundle(String bundle) throws IOException {
+        Properties properties = load(bundle);
+        for (String key : EMAIL_KEYS) {
+            assertThat(properties.getProperty(key)).as(bundle + " " + key).isNotBlank();
+        }
+    }
+
+    @Test
+    void emailCopy_followsTheVoseoAndEnlaceRuleInSpanishAndIsItalianInItalian() throws IOException {
+        Properties es = load("messages_es.properties");
+        Properties it = load("messages_it.properties");
+
+        assertThat(es.getProperty("mail.reset.message")).contains("enlace").contains("Abrí");
+        assertThat(es.getProperty("mail.reset.note.ignore")).contains("ignorá");
+        assertThat(it.getProperty("mail.reset.message")).contains("link");
+        assertThat(it.getProperty("mail.reset.note.ignore")).contains("l'hai chiesto").doesNotContain("''");
+    }
+
+    @Test
+    void resetUsedActivityText_isNeutralBecauseTheLinkMayHaveBeenRequestedByTheOwnerHimself() {
+        ResourceBundleMessageSource messages = new ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        messages.setFallbackToSystemLocale(false);
+        Object[] args = {null, "ana@example.com", null, null};
+
+        assertThat(messages.getMessage("admin.activity.text.RESET_USED", args, Locale.forLanguageTag("es")))
+                .isEqualTo("ana@example.com restableció su contraseña con un enlace de restablecimiento")
+                .doesNotContain("tu enlace");
+        assertThat(messages.getMessage("admin.activity.text.RESET_USED", args, Locale.ITALIAN))
+                .isEqualTo("ana@example.com ha reimpostato la password con un link di reimpostazione")
+                .doesNotContain("tuo");
+    }
+
     @Test
     void categoryRequired_isLocalized_notTheEnglishFallback() {
         ResourceBundleMessageSource messages = new ResourceBundleMessageSource();

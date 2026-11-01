@@ -948,4 +948,47 @@ class AdminAccountServiceTest {
                 .hasMessageContaining("https");
         assertThatCode(() -> serviceFor("https://finanzas.example.org", true)).doesNotThrowAnyException();
     }
+
+    // ---- the link an admin sends by email -------------------------------------------------
+
+    @Test
+    void aPendingInvitationLinkIsRecognisedWithItsExpiry() {
+        long boss = actor();
+        IssuedLink issued = service.issueInvitation(boss, "for Ana");
+
+        assertThat(service.pendingInvitationLink(issued.id(), issued.url()))
+                .hasValueSatisfying(found -> {
+                    assertThat(found.id()).isEqualTo(issued.id());
+                    assertThat(found.url()).isEqualTo(issued.url());
+                    assertThat(found.expiresAt()).isCloseTo(issued.expiresAt(), within(1, ChronoUnit.SECONDS));
+                });
+    }
+
+    @Test
+    void aLinkThatBelongsToAnotherInvitationOrAnotherKindOfLinkIsNotRecognised() {
+        long boss = actor();
+        long ana = account("ana@example.com", UserRole.USER, true);
+        IssuedLink first = service.issueInvitation(boss, "first");
+        IssuedLink second = service.issueInvitation(boss, "second");
+        IssuedLink reset = service.issuePasswordReset(boss, ana);
+
+        assertThat(service.pendingInvitationLink(first.id(), second.url())).isEmpty();
+        assertThat(service.pendingInvitationLink(reset.id(), reset.url())).isEmpty();
+        assertThat(service.pendingInvitationLink(first.id(), "https://evil.example.net/register?token="
+                + tokenOf(first, "/register"))).isEmpty();
+        assertThat(service.pendingInvitationLink(first.id(), BASE_URL + "/register?token=nope")).isEmpty();
+        assertThat(service.pendingInvitationLink(first.id(), null)).isEmpty();
+    }
+
+    @Test
+    void aRevokedOrReplacedInvitationLinkIsNoLongerRecognised() {
+        long boss = actor();
+        IssuedLink revoked = service.issueInvitation(boss, "revoked");
+        IssuedLink replaced = service.issueInvitation(boss, "replaced");
+        service.revokeInvitation(boss, revoked.id());
+        service.regenerateInvitation(boss, replaced.id());
+
+        assertThat(service.pendingInvitationLink(revoked.id(), revoked.url())).isEmpty();
+        assertThat(service.pendingInvitationLink(replaced.id(), replaced.url())).isEmpty();
+    }
 }

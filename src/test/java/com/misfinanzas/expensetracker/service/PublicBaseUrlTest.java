@@ -15,6 +15,19 @@ class PublicBaseUrlTest {
     }
 
     @Test
+    void anAbsoluteUrlIsTheBaseUrlAndThePath() {
+        PublicBaseUrl base = PublicBaseUrl.of("https://finanzas.example.org/", true);
+
+        assertThat(base.absolute("/icons/icon-192.png")).isEqualTo("https://finanzas.example.org/icons/icon-192.png");
+    }
+
+    @Test
+    void theHostIsTheAuthorityOfTheBaseUrl() {
+        assertThat(PublicBaseUrl.of("https://finanzas.example.org/", true).host()).isEqualTo("finanzas.example.org");
+        assertThat(PublicBaseUrl.of("http://localhost:8080", false).host()).isEqualTo("localhost:8080");
+    }
+
+    @Test
     void aMissingBaseUrlNamesTheVariable() {
         assertThatThrownBy(() -> PublicBaseUrl.of(" ", false)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("APP_PUBLIC_BASE_URL");

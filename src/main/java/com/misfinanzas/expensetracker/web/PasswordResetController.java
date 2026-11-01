@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,11 +16,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.time.Duration;
+import java.util.Locale;
 
 /**
  * Redemption of an admin-issued password-reset link. {@code GET /reset?token=...} only checks the
  * link (read-only) and renders the form with the token in a hidden field; {@code POST /reset}
- * redeems it. Nobody is signed in afterwards: the user is sent to the login page.
+ * redeems it and tells the account, by email, that its password changed. Nobody is signed in afterwards: the user
+ * is sent to the login page.
  *
  * <p>Failed attempts are throttled per remote address ({@value #ATTEMPT_LIMIT} per 15 minutes); valid
  * visits and successful resets never count. Invalid, used, revoked and expired links are
@@ -34,10 +37,13 @@ public class PasswordResetController {
 
     private final PasswordResetService reset;
     private final RateLimiter limiter;
+    private final PasswordChangedNoticeService passwordChangedNotice;
 
-    public PasswordResetController(PasswordResetService reset, RateLimiter limiter) {
+    public PasswordResetController(PasswordResetService reset, RateLimiter limiter,
+                                   PasswordChangedNoticeService passwordChangedNotice) {
         this.reset = reset;
         this.limiter = limiter;
+        this.passwordChangedNotice = passwordChangedNotice;
     }
 
     @GetMapping
@@ -59,7 +65,7 @@ public class PasswordResetController {
 
     @PostMapping
     public String redeem(@ModelAttribute("form") ResetForm form, BindingResult bindingResult,
-                         HttpServletRequest request, HttpServletResponse response, Model model) {
+                         HttpServletRequest request, HttpServletResponse response, Locale locale, Model model) {
         if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
         }
@@ -73,7 +79,8 @@ public class PasswordResetController {
             return page(Page.FORM, response, model);
         }
         try {
-            reset.reset(form.getToken(), password);
+            long userId = reset.reset(form.getToken(), password);
+            passwordChangedNotice.notifyChanged(userId, locale);
             return "redirect:/login?reset";
         } catch (PasswordRejectedException e) {
             if ("token".equals(e.getField())) {

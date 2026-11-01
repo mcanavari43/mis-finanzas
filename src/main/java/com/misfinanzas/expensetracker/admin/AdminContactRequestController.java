@@ -88,6 +88,9 @@ public class AdminContactRequestController {
         model.addAttribute("issued", issued);
         model.addAttribute("issuedFor", id);
         model.addAttribute("issuedShareText", text);
+        model.addAttribute("issuedLanguage", language.getLanguage());
+        // The address the person left, when it has one, for the "send by mail" form of the card.
+        model.addAttribute("issuedEmailTo", InvitationShareLinks.email(request.getContact()).orElse(null));
         // The chosen channel gets its link only; an older request (no channel) gets whatever its text holds.
         ContactChannel channel = request.getContactChannel();
         model.addAttribute("issuedChannel", channel == null ? null : channel.name());

@@ -10,6 +10,7 @@ import com.misfinanzas.expensetracker.service.DefaultCurrency;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyRejectedException;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
+import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
 import com.misfinanzas.expensetracker.domain.AiProvider;
 import jakarta.servlet.http.Cookie;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -46,15 +48,17 @@ public class SettingsController {
     private final AiSettingsService aiSettings;
     private final PasswordChangeService passwordChange;
     private final AdminResetNoticeService resetNotice;
+    private final PasswordChangedNoticeService passwordChangedNotice;
     private final DefaultCurrencyService currencyPreference;
     private final ViewerCurrencyResolver viewerCurrency;
 
     public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
-                              AdminResetNoticeService resetNotice, DefaultCurrencyService currencyPreference,
-                              ViewerCurrencyResolver viewerCurrency) {
+                              AdminResetNoticeService resetNotice, PasswordChangedNoticeService passwordChangedNotice,
+                              DefaultCurrencyService currencyPreference, ViewerCurrencyResolver viewerCurrency) {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
         this.resetNotice = resetNotice;
+        this.passwordChangedNotice = passwordChangedNotice;
         this.currencyPreference = currencyPreference;
         this.viewerCurrency = viewerCurrency;
     }
@@ -144,14 +148,14 @@ public class SettingsController {
 
     /**
      * Changes the signed-in user's password. The current session stays signed in; every other session,
-     * every remember-me token and every pending reset link of the account is revoked. No password is ever
-     * echoed back or logged.
+     * every remember-me token and every pending reset link of the account is revoked, and the account is told by
+     * email (when a mail server is configured). No password is ever echoed back or logged.
      */
     @PostMapping("/password")
     public String changePassword(@CurrentUserId long userId,
                                  @ModelAttribute("passwordForm") PasswordChangeForm form, BindingResult bindingResult,
-                                 HttpServletRequest request, HttpServletResponse response, Model model,
-                                 RedirectAttributes redirect) {
+                                 HttpServletRequest request, HttpServletResponse response, Locale locale,
+                                 Model model, RedirectAttributes redirect) {
         String current = form.getCurrentPassword();
         String next = form.getNewPassword();
         boolean mismatch = next == null || !next.equals(form.getConfirmPassword());
@@ -175,6 +179,7 @@ public class SettingsController {
             }
             return show(userId, request, model);
         }
+        passwordChangedNotice.notifyChanged(userId, locale);
         clearRememberMeCookie(request, response);
         redirect.addFlashAttribute("notice", "settings.password.savedNotice");
         return "redirect:/settings";

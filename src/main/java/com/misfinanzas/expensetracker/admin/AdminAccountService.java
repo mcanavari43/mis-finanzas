@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.admin;
 import com.misfinanzas.expensetracker.domain.AccountAudit;
 import com.misfinanzas.expensetracker.domain.AccountToken;
 import com.misfinanzas.expensetracker.domain.AuditAction;
+import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
@@ -218,6 +219,24 @@ public class AdminAccountService {
             return token;
         });
         return Optional.ofNullable(issued).map(token -> link(token, REGISTER_PATH));
+    }
+
+    /**
+     * The link of a pending invitation, when {@code url} really is that invitation's link: this instance's register
+     * address with the invitation's own token, and the invitation still pending. Used to email the link the admin
+     * is looking at, which the database cannot give back (it holds only a hash). Empty for anything else, so a
+     * crafted request cannot make the panel email an arbitrary text or the link of another kind.
+     */
+    public Optional<IssuedLink> pendingInvitationLink(long invitationId, String url) {
+        String prefix = baseUrl.link(REGISTER_PATH, "");
+        if (url == null || !url.startsWith(prefix)) {
+            return Optional.empty();
+        }
+        String rawToken = url.substring(prefix.length());
+        return tokens.find(rawToken)
+                .filter(token -> token.getId().equals(invitationId) && token.getPurpose() == TokenPurpose.INVITATION)
+                .filter(token -> tokens.isRedeemable(rawToken, TokenPurpose.INVITATION))
+                .map(token -> new IssuedLink(token.getId(), url, token.getExpiresAt()));
     }
 
     /** What {@link #recordInvitationShared} did. */

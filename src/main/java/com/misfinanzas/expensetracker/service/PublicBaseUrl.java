@@ -12,9 +12,11 @@ import java.util.Locale;
 public final class PublicBaseUrl {
 
     private final String value;
+    private final String host;
 
-    private PublicBaseUrl(String value) {
+    private PublicBaseUrl(String value, String host) {
         this.value = value;
+        this.host = host;
     }
 
     /**
@@ -51,7 +53,17 @@ public final class PublicBaseUrl {
         while (normalized.endsWith("/")) {
             normalized = normalized.substring(0, normalized.length() - 1);
         }
-        return new PublicBaseUrl(normalized);
+        return new PublicBaseUrl(normalized, uri.getAuthority());
+    }
+
+    /** {@code <base><path>}, for a page or an asset of this instance (the logo of an email, for example). */
+    public String absolute(String path) {
+        return value + path;
+    }
+
+    /** The public host (with its port when the address has one), as shown in the footer of an email. */
+    public String host() {
+        return host;
     }
 
     /** {@code <base><path>?token=<rawToken>}: the only place that shape is built. */
