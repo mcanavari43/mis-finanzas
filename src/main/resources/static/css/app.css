@@ -792,6 +792,7 @@ svg {
 
 .breakdown-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
 }
 
@@ -801,8 +802,11 @@ svg {
     margin: 0 auto;
 }
 
+/* minmax(0, 1fr): an implicit grid track never shrinks below its content, so a long no-wrap
+   row would widen the layout viewport and make the whole page scroll sideways. */
 .legend {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     margin: 0;
     padding: 0;
@@ -865,6 +869,22 @@ svg {
 
 .legend-value {
     font-weight: 600;
+}
+
+/* Amount and percentage are too long to share a phone row with the label: they drop to their
+   own line instead of cutting the label short, and wrap at a space if still too wide. */
+.kind-split li {
+    flex-wrap: wrap;
+}
+
+.kind-split .legend-name {
+    flex-basis: auto;
+}
+
+.kind-split .legend-value {
+    margin-left: auto;
+    text-align: right;
+    white-space: normal;
 }
 
 /* ---------- Ledger ---------- */
