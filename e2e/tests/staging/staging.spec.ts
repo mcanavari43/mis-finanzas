@@ -146,6 +146,9 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(page.getByRole('heading', { name: 'Personalizar', level: 1 })).toBeVisible();
     await expect(page.getByRole('heading', { name: '+ Nueva categoría' })).toBeVisible();
 
+    // Without ?currency the page opens in the account's default currency, which can be changed in Settings.
+    await page.goto('/customize?currency=EUR');
+
     // Accounts get the default categories at sign-in, so there is at least one row.
     const budget = page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)');
     const original = await budget.inputValue();
@@ -158,7 +161,7 @@ test.describe('staging: signed in as the E2E admin', () => {
       await expect(page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)')).toHaveValue('12.34');
     } finally {
       // Put back what was there; an empty value means no budget.
-      await page.goto('/customize');
+      await page.goto('/customize?currency=EUR');
       await page.getByRole('main').getByRole('listitem').first().getByLabel('Presupuesto mensual (EUR)').fill(original);
       await save.click();
       await expect(saved).toBeVisible();
