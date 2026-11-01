@@ -5,6 +5,8 @@ import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.IngestTokenLookupRepository;
+import com.misfinanzas.expensetracker.repository.IngestTokenRepository;
 import com.misfinanzas.expensetracker.repository.ContactRequestRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.TransactionSeriesRepository;
@@ -26,6 +28,7 @@ import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
@@ -35,6 +38,7 @@ import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.web.ViewerZoneResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -128,6 +132,19 @@ public class ServiceConfig {
     @Bean
     public DefaultCurrencyService defaultCurrencyService(UserRepository users) {
         return new DefaultCurrencyService(users);
+    }
+
+    /**
+     * Ingest tokens. A token without a usable zone gets {@code app.default-zone}, validated here with the same
+     * fail-fast as the web layer.
+     */
+    @Bean
+    public IngestTokenService ingestTokenService(IngestTokenRepository tokens, IngestTokenLookupRepository lookup,
+                                                 UserRepository users, TokenCodec codec,
+                                                 PlatformTransactionManager transactionManager, Clock clock,
+                                                 @Value("${app.default-zone:Europe/Rome}") String defaultZone) {
+        return new IngestTokenService(tokens, lookup, users, codec, transactionManager, clock,
+                ViewerZoneResolver.withDefault(defaultZone).defaultZone());
     }
 
     /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
