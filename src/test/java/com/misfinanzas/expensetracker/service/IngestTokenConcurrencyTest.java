@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:IngestTokenConcurrency;MODE=PostgreSQL;"
         + "DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class IngestTokenConcurrencyIT {
+class IngestTokenConcurrencyTest {
 
     private static final ZoneId ROME = ZoneId.of("Europe/Rome");
 
