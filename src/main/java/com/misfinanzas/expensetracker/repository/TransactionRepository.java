@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,25 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
     Transaction save(Transaction transaction);
 
     Optional<Transaction> findByIdAndUserId(Long id, Long userId);
+
+    /** The user's transaction posted with this idempotency key; manual rows have none. */
+    Optional<Transaction> findByUserIdAndIngestKey(Long userId, String ingestKey);
+
+    /**
+     * The user's ingest-created expenses that match on normalized merchant, amount, currency and date and were
+     * created after {@code createdAfter}, newest first: the content window that spots a repeated request when no
+     * idempotency key was sent. Manual rows never match (they have no ingest merchant).
+     */
+    @Query("""
+            SELECT t FROM Transaction t
+            WHERE t.userId = :userId AND t.source = com.misfinanzas.expensetracker.domain.TransactionSource.INGEST
+              AND t.ingestMerchant = :merchant AND t.amount = :amount AND t.currency = :currency
+              AND t.date = :date AND t.createdAt > :createdAfter
+            ORDER BY t.createdAt DESC, t.id DESC
+            """)
+    List<Transaction> findIngestedSince(@Param("userId") Long userId, @Param("merchant") String merchant,
+                                        @Param("amount") BigDecimal amount, @Param("currency") String currency,
+                                        @Param("date") LocalDate date, @Param("createdAfter") Instant createdAfter);
 
     /** Deletes the user's row; returns 0 when the id is unknown or belongs to someone else. */
     @Transactional
