@@ -511,6 +511,19 @@ class SettingsControllerTest {
     }
 
     @Test
+    void aTokenLabelIsRenderedEscapedNeverAsRawMarkup() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        when(ingestTokens.all(7L)).thenReturn(List.of(token(1, "<script>alert(1)</script>", false, false)));
+
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(7))))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).doesNotContain("<script>alert(1)</script>");
+        assertThat(html).contains("&lt;script&gt;alert(1)&lt;/script&gt;");
+    }
+
+    @Test
     void withoutTokensThePageSaysSoAndShowsNoRawToken() throws Exception {
         when(aiSettings.find(7L)).thenReturn(Optional.empty());
 
