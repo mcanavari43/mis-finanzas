@@ -25,9 +25,12 @@ public class AppChromeAdvice {
             ContactSentController.class);
 
     private final ObjectProvider<TonePreferenceResolver> toneResolver;
+    private final ObjectProvider<AnalyticsSettings> analyticsSettings;
 
-    public AppChromeAdvice(ObjectProvider<TonePreferenceResolver> toneResolver) {
+    public AppChromeAdvice(ObjectProvider<TonePreferenceResolver> toneResolver,
+                           ObjectProvider<AnalyticsSettings> analyticsSettings) {
         this.toneResolver = toneResolver;
+        this.analyticsSettings = analyticsSettings;
     }
 
     /**
@@ -49,6 +52,36 @@ public class AppChromeAdvice {
     @ModelAttribute("tone")
     public Tone tone(HttpServletRequest request) {
         return toneResolver.getIfAvailable(CookieTonePreferenceResolver::new).resolve(request);
+    }
+
+    /**
+     * The analytics tracker for this page: off when analytics is not configured and on every administration page,
+     * judged on the original url because the hidden admin 404 is a forward to an unmapped path.
+     */
+    @ModelAttribute("analytics")
+    public AnalyticsTag analytics(HttpServletRequest request) {
+        AnalyticsSettings settings = analyticsSettings.getIfAvailable(AnalyticsSettings::disabled);
+        if (!settings.enabled() || isAdminPath(originalPath(request), request.getContextPath())) {
+            return AnalyticsTag.OFF;
+        }
+        return settings.tag();
+    }
+
+    private static boolean isAdminPath(String path, String contextPath) {
+        String local = contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)
+                ? path.substring(contextPath.length()) : path;
+        return local.equals("/admin") || local.startsWith("/admin/");
+    }
+
+    /** The url the visitor asked for: the forwarded one, else the errored one, else this request's. */
+    private static String originalPath(HttpServletRequest request) {
+        if (request.getAttribute("jakarta.servlet.forward.request_uri") instanceof String forwarded) {
+            return forwarded;
+        }
+        if (request.getAttribute("jakarta.servlet.error.request_uri") instanceof String errored) {
+            return errored;
+        }
+        return request.getRequestURI();
     }
 
     /** Path and query of this page, the return target of the tone selector. */
