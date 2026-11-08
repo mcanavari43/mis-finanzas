@@ -85,4 +85,24 @@ class AppChromeAdviceTest {
 
         assertThat(advice(ENABLED).currentUrl(request)).isEqualTo("/admin?a=1");
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/%61dmin/users", "/%61dmin", "/admin%2Fusers", "/%41dmin/x", "//admin/users",
+            "/./admin/users", "/x/../admin/users", "/admin;jsessionid=1/users", "/admin/;x=1/users"})
+    void isOffWhenTheAdminPathIsEncodedOrNotNormalized(String uri) {
+        assertThat(advice(ENABLED).analytics(request(uri))).as(uri).isSameAs(AnalyticsTag.OFF);
+    }
+
+    @Test
+    void decodesTheForwardedUriToo() {
+        MockHttpServletRequest request = request("/__not-found__");
+        request.setAttribute("jakarta.servlet.forward.request_uri", "/%61dmin/users");
+
+        assertThat(advice(ENABLED).analytics(request)).isSameAs(AnalyticsTag.OFF);
+    }
+
+    @Test
+    void anEncodedNonAdminPathStaysOn() {
+        assertThat(advice(ENABLED).analytics(request("/%61dministrator"))).isSameAs(ENABLED.tag());
+    }
 }

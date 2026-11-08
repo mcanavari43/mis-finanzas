@@ -6,8 +6,11 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.UrlPathHelper;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -61,16 +64,24 @@ public class AppChromeAdvice {
     @ModelAttribute("analytics")
     public AnalyticsTag analytics(HttpServletRequest request) {
         AnalyticsSettings settings = analyticsSettings.getIfAvailable(AnalyticsSettings::disabled);
-        if (!settings.enabled() || isAdminPath(originalPath(request), request.getContextPath())) {
+        if (!settings.enabled() || isAdminPath(originalPath(request), request.getContextPath(), request)) {
             return AnalyticsTag.OFF;
         }
         return settings.tag();
     }
 
-    private static boolean isAdminPath(String path, String contextPath) {
+    /**
+     * Fails closed: the path is decoded, stripped of path parameters ({@code ;x=1}), cleaned of {@code //}, {@code .}
+     * and {@code ..} segments and lower-cased before looking for the administration, so an encoded or
+     * non-normalized spelling that still routes there ({@code /%61dmin/x}) cannot get the tracker.
+     */
+    private static boolean isAdminPath(String path, String contextPath, HttpServletRequest request) {
         String local = contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)
                 ? path.substring(contextPath.length()) : path;
-        return local.equals("/admin") || local.startsWith("/admin/");
+        String decoded = UrlPathHelper.defaultInstance.decodeRequestString(request, local);
+        String normalized = StringUtils.cleanPath(decoded.replaceAll(";[^/]*", "").replaceAll("/{2,}", "/"))
+                .toLowerCase(Locale.ROOT);
+        return normalized.equals("/admin") || normalized.startsWith("/admin/");
     }
 
     /** The url the visitor asked for: the forwarded one, else the errored one, else this request's. */

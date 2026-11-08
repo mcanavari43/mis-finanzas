@@ -88,4 +88,11 @@ class AnalyticsEnabledIT {
         assertThat(result.getResponse().getContentAsString()).doesNotContain("script.js")
                 .doesNotContain("data-website-id");
     }
+
+    /** Whatever the stack does with an encoded spelling of the administration, the tracker is never rendered. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/%61dmin/users", "/%61dmin", "/admin%2Fusers", "/admin;x=1/users"})
+    void anEncodedAdminPathNeverRendersTheTracker(String path) throws Exception {
+        assertThat(body(path, true)).doesNotContain("script.js").doesNotContain("data-website-id");
+    }
 }
