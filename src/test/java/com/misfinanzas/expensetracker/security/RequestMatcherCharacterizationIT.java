@@ -163,9 +163,9 @@ class RequestMatcherCharacterizationIT {
             "admin     | /admin/users/          | 404",
             "admin     | /admin/nope            | 404",
             "admin     | /admin/users/x/y       | 404",
-            "admin     | /ADMIN                 | 404",
-            "admin     | /Admin/users           | 404",
-            "admin     | /adminx                | 404",
+            "admin     | /ADMIN                 | 302 /admin",
+            "admin     | /Admin/users           | 302 /admin",
+            "admin     | /adminx                | 302 /admin",
             "admin     | /%61dmin/users         | 200",
     })
     void adminPathsAreHiddenFromEveryoneButAnAdmin(String who, String path, String expected) throws Exception {
@@ -291,7 +291,8 @@ class RequestMatcherCharacterizationIT {
         Reply page = get("/login", Map.of());
         Map<String, String> jar = new LinkedHashMap<>(page.cookies());
         Reply reply = send("POST", "/login", jar, Map.of("email", email, "password", PASSWORD, "_csrf", page.csrf()));
-        assertThat(reply.location()).as("signed in as " + email).endsWith("/dashboard");
+        assertThat(reply.location()).as("signed in as " + email)
+                .endsWith(ADMIN_EMAIL.equals(email) ? "/admin" : "/dashboard");
         jar.putAll(reply.cookies());
         return jar;
     }

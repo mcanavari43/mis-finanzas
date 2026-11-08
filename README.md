@@ -55,7 +55,7 @@ Security notes:
 |---|---|---|
 | Unit | `./mvnw test` | Fast, in-memory H2, no Docker |
 | Integration | `./mvnw verify` | Adds the `*IT` classes (failsafe). The PostgreSQL ITs use Testcontainers and **skip themselves without Docker**; they run in CI |
-| End-to-end | `cd e2e && npm ci && npx playwright test tests/<suite>` | Playwright, in `e2e/`. Runs against a deployed instance: `E2E_BASE_URL` plus `E2E_EMAIL` / `E2E_PASSWORD` for `tests/staging`. The main Pipeline runs it against staging |
+| End-to-end | `cd e2e && npm ci && npx playwright test tests/<suite>` | Playwright, in `e2e/`. Runs against a deployed instance: `E2E_BASE_URL` plus `E2E_EMAIL` / `E2E_PASSWORD` (admin) and `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` (normal user) for `tests/staging`. The main Pipeline runs it against staging |
 
 ## CI/CD
 

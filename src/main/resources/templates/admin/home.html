@@ -173,14 +173,17 @@
                     <h3 id="weeklyHeading" class="card-title" th:text="#{admin.home.weekly.title}">Sign-ups per week</h3>
                     <span class="muted admin-small" th:text="#{admin.home.weekly.range}">12 weeks</span>
                 </div>
-                <svg class="admin-bars" viewBox="0 0 120 50" preserveAspectRatio="none" role="img"
+                <p class="muted admin-empty" th:if="${overview.weeksMax() == 0}"
+                   th:text="#{admin.home.weekly.empty}">No sign-ups in these 12 weeks yet.</p>
+                <svg class="admin-bars" th:if="${overview.weeksMax() > 0}" viewBox="0 0 120 50"
+                     preserveAspectRatio="none" role="img"
                      th:attr="aria-label=#{admin.home.weekly.alt(${overview.weeklyCounts()})}">
                     <rect class="admin-bar" th:each="w, i : ${overview.weeks}" width="8"
                           th:classappend="${w.current} ? 'admin-bar-current'"
                           th:with="h=${w.barHeight(overview.weeksMax(), 50)}"
                           th:attr="x=${i.index * 10},y=${50 - h},height=${h}"/>
                 </svg>
-                <div class="admin-bars-x muted admin-small">
+                <div class="admin-bars-x muted admin-small" th:if="${overview.weeksMax() > 0}">
                     <span th:text="${#temporals.format(overview.weeks.get(0).start, 'd MMM')}">18 ago</span>
                     <span th:text="#{admin.home.weekly.current}">this week</span>
                 </div>
