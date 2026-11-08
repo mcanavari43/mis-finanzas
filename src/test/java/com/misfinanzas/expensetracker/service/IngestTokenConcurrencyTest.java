@@ -14,7 +14,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -58,35 +58,37 @@ class IngestTokenConcurrencyTest {
     }
 
     @Test
-    void twoSimultaneousCreationsAtFourActiveTokensLeaveExactlyFive() throws Exception {
-        long owner = Owners.create(users, "race@example.com");
-        createTokens(owner, 4);
-        int racers = 2;
-        CountDownLatch start = new CountDownLatch(1);
+    void simultaneousCreationsAtFourActiveTokensLeaveExactlyFive() throws Exception {
+        int racers = 8;
+        int rounds = 5;
         ExecutorService pool = Executors.newFixedThreadPool(racers);
         try {
-            List<Future<Boolean>> results = new ArrayList<>();
-            for (int i = 0; i < racers; i++) {
-                int n = i;
-                results.add(pool.submit(() -> {
-                    start.await();
-                    try {
-                        service.create(owner, "racer " + n, Locale.forLanguageTag("es"), ROME);
-                        return true;
-                    } catch (IngestTokenRejectedException e) {
-                        return false;
-                    }
-                }));
-            }
-            start.countDown();
-            int succeeded = 0;
-            for (Future<Boolean> result : results) {
-                if (result.get(30, TimeUnit.SECONDS)) {
-                    succeeded++;
+            for (int round = 0; round < rounds; round++) {
+                long owner = Owners.create(users, "race" + round + "@example.com");
+                createTokens(owner, 4);
+                CyclicBarrier barrier = new CyclicBarrier(racers);
+                List<Future<Boolean>> results = new ArrayList<>();
+                for (int i = 0; i < racers; i++) {
+                    int n = i;
+                    results.add(pool.submit(() -> {
+                        barrier.await(30, TimeUnit.SECONDS);
+                        try {
+                            service.create(owner, "racer " + n, Locale.forLanguageTag("es"), ROME);
+                            return true;
+                        } catch (IngestTokenRejectedException e) {
+                            return false;
+                        }
+                    }));
                 }
+                int succeeded = 0;
+                for (Future<Boolean> result : results) {
+                    if (result.get(30, TimeUnit.SECONDS)) {
+                        succeeded++;
+                    }
+                }
+                assertThat(succeeded).as("round %d successes", round).isEqualTo(1);
+                assertThat(tokens.countByUserIdAndRevokedAtIsNull(owner)).as("round %d active", round).isEqualTo(5);
             }
-            assertThat(succeeded).isEqualTo(1);
-            assertThat(tokens.countByUserIdAndRevokedAtIsNull(owner)).isEqualTo(5);
         } finally {
             pool.shutdownNow();
         }
