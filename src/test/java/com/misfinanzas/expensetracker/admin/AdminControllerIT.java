@@ -198,10 +198,11 @@ class AdminControllerIT {
     }
 
     @Test
-    void theAdminRootGoesToTheUserList() throws Exception {
+    void theAdminRootIsTheHomePageNotARedirect() throws Exception {
         mockMvc.perform(get("/admin").with(user(adminPrincipal)))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/admin/users"));
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(content().string(containsString("Usuarios activos")));
     }
 
     @Test

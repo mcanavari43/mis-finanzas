@@ -1,31 +1,49 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
-<!-- The shared admin shell header: the page title and the section navigation, in this order: requests,
-     invitations, users, activity. "active" is requests | invitations | users | activity. On a phone it is a
-     switcher above the content; on a wide screen app.css turns it into the left sidebar. The counts (requests
-     not answered yet, accounts) come from AdminNavAdvice. Pages put it inside <div class="admin-shell">,
-     followed by <div class="admin-content">. -->
+<!-- The shared admin shell header: the page title and the section navigation, in this order: home, requests,
+     invitations, users, activity. "active" is home | requests | invitations | users | activity. On a phone it is a
+     switcher above the content (icons and the group label hidden); on a wide screen app.css turns it into the left
+     sidebar. The counts (requests not answered yet, invitations pending, accounts) come from AdminNavAdvice. Pages
+     put it inside <div class="admin-shell">, followed by <div class="admin-content">. -->
 <div class="admin-sidebar" th:fragment="nav(active)">
-    <h1 class="page-title admin-title" th:text="#{admin.title}">Administration</h1>
+    <h1 class="page-title admin-title">
+        <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>
+        <span th:text="#{admin.title}">Administration</span>
+    </h1>
     <nav class="admin-segmented admin-nav" th:aria-label="#{admin.sections}">
+        <a class="admin-segmented-option" th:href="@{/admin}"
+           th:attr="aria-current=${active == 'home'} ? 'page' : null">
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg>
+            <span class="admin-nav-label" th:text="#{admin.tab.home}">Home</span>
+        </a>
+        <span class="admin-nav-group" aria-hidden="true" th:text="#{admin.nav.group}">Manage</span>
         <a class="admin-segmented-option" th:href="@{/admin/requests}"
            th:attr="aria-current=${active == 'requests'} ? 'page' : null">
-            <span th:text="#{admin.tab.requests}">Requests</span>
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v12H8l-4 4z"/></svg>
+            <span class="admin-nav-label" th:text="#{admin.tab.requests}">Requests</span>
             <th:block th:if="${openRequests != null and openRequests > 0}">
                 <span class="pill admin-count" th:text="${openRequests}">2</span>
                 <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
             </th:block>
         </a>
         <a class="admin-segmented-option" th:href="@{/admin/invitations}"
-           th:attr="aria-current=${active == 'invitations'} ? 'page' : null" th:text="#{admin.tab.invitations}">Invitations</a>
+           th:attr="aria-current=${active == 'invitations'} ? 'page' : null">
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+            <span class="admin-nav-label" th:text="#{admin.tab.invitations}">Invitations</span>
+            <span class="admin-count-plain" th:if="${pendingInvitations != null and pendingInvitations > 0}" th:text="${pendingInvitations}">3</span>
+        </a>
         <a class="admin-segmented-option" th:href="@{/admin/users}"
            th:attr="aria-current=${active == 'users'} ? 'page' : null">
-            <span th:text="#{admin.tab.users}">Users</span>
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-6"/></svg>
+            <span class="admin-nav-label" th:text="#{admin.tab.users}">Users</span>
             <span class="admin-count-plain" th:if="${userCount != null and userCount > 0}" th:text="${userCount}">12</span>
         </a>
         <a class="admin-segmented-option" th:href="@{/admin/activity}"
-           th:attr="aria-current=${active == 'activity'} ? 'page' : null" th:text="#{admin.tab.activity}">Activity</a>
+           th:attr="aria-current=${active == 'activity'} ? 'page' : null">
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+            <span class="admin-nav-label" th:text="#{admin.tab.activity}">Activity</span>
+        </a>
     </nav>
 </div>
 

@@ -157,7 +157,7 @@ class RequestMatcherCharacterizationIT {
             "user      | /adminx                | 404",
             "user      | /%61dmin/users         | 404",
             "user      | /__not-found__         | 404",
-            "admin     | /admin                 | 302 /admin/users",
+            "admin     | /admin                 | 200",
             "admin     | /admin/                | 404",
             "admin     | /admin/users           | 200",
             "admin     | /admin/users/          | 404",

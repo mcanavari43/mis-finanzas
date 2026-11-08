@@ -69,4 +69,35 @@ public interface AccountTokenRepository extends Repository<AccountToken, Long> {
             + "com.misfinanzas.expensetracker.domain.TokenPurpose.PASSWORD_RESET"
             + " and t.usedAt is null and t.revokedAt is null")
     int revokePasswordReset(@Param("id") long id, @Param("now") Instant now);
+
+    // ---- admin overview ----
+
+    /** How many tokens of the purpose could still be redeemed at {@code now}. */
+    @Query("select count(t) from AccountToken t where t.purpose = :purpose and t.usedAt is null"
+            + " and t.revokedAt is null and t.expiresAt > :now")
+    long countPending(@Param("purpose") TokenPurpose purpose, @Param("now") Instant now);
+
+    /** Tokens of the purpose created in {@code [from, to)}, in any state. */
+    @Query("select count(t) from AccountToken t where t.purpose = :purpose and t.createdAt >= :from"
+            + " and t.createdAt < :to")
+    long countCreatedBetween(@Param("purpose") TokenPurpose purpose, @Param("from") Instant from,
+                             @Param("to") Instant to);
+
+    /** Tokens of the purpose created in {@code [from, to)} that were used. */
+    @Query("select count(t) from AccountToken t where t.purpose = :purpose and t.createdAt >= :from"
+            + " and t.createdAt < :to and t.usedAt is not null")
+    long countUsedCreatedBetween(@Param("purpose") TokenPurpose purpose, @Param("from") Instant from,
+                                 @Param("to") Instant to);
+
+    /** Tokens created in {@code [from, to)} that are settled at {@code now}: used, revoked or expired. */
+    @Query("select count(t) from AccountToken t where t.purpose = :purpose and t.createdAt >= :from"
+            + " and t.createdAt < :to and (t.usedAt is not null or t.revokedAt is not null or t.expiresAt <= :now)")
+    long countResolvedCreatedBetween(@Param("purpose") TokenPurpose purpose, @Param("from") Instant from,
+                                     @Param("to") Instant to, @Param("now") Instant now);
+
+    /** Pending tokens of the purpose that expire in {@code (now, until]}, soonest first. */
+    @Query("select t from AccountToken t where t.purpose = :purpose and t.usedAt is null and t.revokedAt is null"
+            + " and t.expiresAt > :now and t.expiresAt <= :until order by t.expiresAt asc, t.id asc")
+    List<AccountToken> findPendingExpiring(@Param("purpose") TokenPurpose purpose, @Param("now") Instant now,
+                                           @Param("until") Instant until);
 }

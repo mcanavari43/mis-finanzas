@@ -100,6 +100,11 @@ public class AccountTokenService {
         return tokens.findPending(TokenPurpose.INVITATION, clock.instant());
     }
 
+    /** How many invitations could still be redeemed (for the admin navigation). */
+    public long pendingInvitationCount() {
+        return tokens.countPending(TokenPurpose.INVITATION, clock.instant());
+    }
+
     /** Password-reset links that could still be redeemed, newest first. */
     public List<AccountToken> pendingPasswordResets() {
         return tokens.findPending(TokenPurpose.PASSWORD_RESET, clock.instant());

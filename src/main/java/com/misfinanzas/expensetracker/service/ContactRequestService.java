@@ -165,6 +165,16 @@ public class ContactRequestService {
         return rows(requests.findOpen(PageRequest.of(0, LIST_LIMIT)));
     }
 
+    /** The newest {@code limit} open requests (see {@link #listOpen}); the admin home shows only a few. */
+    public List<Row> latestOpen(int limit) {
+        return rows(requests.findOpen(PageRequest.of(0, limit)));
+    }
+
+    /** How many requests arrived in {@code [from, to)}, answered or not. */
+    public long countCreatedBetween(Instant from, Instant to) {
+        return requests.countCreatedBetween(from, to);
+    }
+
     private List<Row> rows(List<ContactRequest> found) {
         List<Long> invitationIds = found.stream().map(ContactRequest::getInvitationId).filter(Objects::nonNull)
                 .toList();

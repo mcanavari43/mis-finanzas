@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService;
+import com.misfinanzas.expensetracker.admin.AdminOverviewService;
 import com.misfinanzas.expensetracker.repository.AccountAuditRepository;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
@@ -298,5 +299,14 @@ public class ServiceConfig {
         boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
         return new AdminAccountService(users, tokens, audit, recorder, contactRequests, sessionRevoker,
                 transactionManager, publicBaseUrl, prod);
+    }
+
+    /** The numbers on the admin home page: aggregates over accounts, tokens, requests and the audit trail. */
+    @Bean
+    public AdminOverviewService adminOverviewService(UserRepository users, AccountTokenRepository tokens,
+                                                     AccountTokenService tokenService,
+                                                     ContactRequestService contactRequests,
+                                                     AdminAccountService accounts, Clock clock) {
+        return new AdminOverviewService(users, tokens, tokenService, contactRequests, accounts, clock);
     }
 }
