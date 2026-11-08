@@ -526,6 +526,38 @@
             + (window.location.protocol === 'https:' ? '; Secure' : '');
     }
 
+    // Analytics: data-before-send on the tracker script names this hook, called with every payload before it is
+    // sent. The page url loses its query string and hash, a same-origin referrer is emptied (it can carry a
+    // one-time token, e.g. /register?token=) and an external one is cut to origin and path. Always returns the
+    // payload, so it never blocks a send.
+    function withoutQueryAndHash(value) {
+        if (typeof value !== 'string') {
+            return value;
+        }
+        var cut = value.search(/[?#]/);
+        return cut < 0 ? value : value.slice(0, cut);
+    }
+
+    function cleanReferrer(value) {
+        if (typeof value !== 'string' || !value) {
+            return '';
+        }
+        try {
+            var ref = new URL(value, window.location.href);
+            return ref.origin === window.location.origin ? '' : ref.origin + ref.pathname;
+        } catch (ignored) {
+            return '';
+        }
+    }
+
+    window.mfAnalyticsBeforeSend = function (type, payload) {
+        if (payload) {
+            payload.url = withoutQueryAndHash(payload.url);
+            payload.referrer = cleanReferrer(payload.referrer);
+        }
+        return payload;
+    };
+
     document.addEventListener('DOMContentLoaded', syncTimeZoneCookie);
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);

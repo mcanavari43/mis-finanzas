@@ -22,6 +22,12 @@
               href="/icons/apple-touch-icon.png"/>
         <link rel="stylesheet" th:href="@{/css/app.css}" href="/css/app.css"/>
         <script th:src="@{/js/app.js}" src="/js/app.js" defer></script>
+        <!-- Self-hosted Umami, only when analytics is configured and never on the administration pages. The query
+             string, the hash and the referrer query are removed before sending (mfAnalyticsBeforeSend, app.js). -->
+        <script th:if="${analytics != null and analytics.enabled}" defer th:src="${analytics.scriptUrl}"
+                th:attr="data-website-id=${analytics.websiteId},data-domains=${analytics.domains}"
+                data-exclude-search="true" data-exclude-hash="true" data-do-not-track="true"
+                data-before-send="mfAnalyticsBeforeSend"></script>
     </th:block>
 </head>
 <body>
