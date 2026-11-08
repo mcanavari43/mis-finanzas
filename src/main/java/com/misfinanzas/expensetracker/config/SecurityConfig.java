@@ -12,6 +12,7 @@ import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
+import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ContactController;
 import com.misfinanzas.expensetracker.web.ForgotPasswordController;
 import com.misfinanzas.expensetracker.web.PrivacyController;
@@ -179,8 +180,8 @@ public class SecurityConfig {
      */
     @Bean
     @Order(1)
-    public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http) throws Exception {
-        common(http);
+    public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http, AnalyticsSettings analytics) throws Exception {
+        common(http, contentSecurityPolicy(analytics));
         http.securityMatcher(staticPathMatchers())
                 .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                 // CSRF stays on (the token is only loaded when used): the 404 page of an unknown /landing/... path
@@ -200,8 +201,9 @@ public class SecurityConfig {
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
                                               SessionRegistry sessionRegistry, RateLimiter rateLimiter,
                                               UserRepository users, Clock clock,
-                                              DefaultCategoriesOnSignIn onSignIn) throws Exception {
-        common(http);
+                                              DefaultCategoriesOnSignIn onSignIn,
+                                              AnalyticsSettings analytics) throws Exception {
+        common(http, contentSecurityPolicy(analytics));
         LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock, onSignIn);
         HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
         RequestMatcher adminPaths = PathPatternRequestMatcher.withDefaults().matcher(ADMIN_PATHS);
@@ -269,13 +271,27 @@ public class SecurityConfig {
             + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     /**
+     * The policy of the running app. Without analytics it is {@link #CONTENT_SECURITY_POLICY} itself, byte for
+     * byte; with it, the validated analytics origin is added to {@code script-src} and {@code connect-src} and
+     * nowhere else: no inline script and no {@code unsafe-*} source.
+     */
+    static String contentSecurityPolicy(AnalyticsSettings analytics) {
+        if (!analytics.enabled()) {
+            return CONTENT_SECURITY_POLICY;
+        }
+        return CONTENT_SECURITY_POLICY
+                .replace("script-src 'self';", "script-src 'self' " + analytics.origin() + ";")
+                .replace("connect-src 'self';", "connect-src 'self' " + analytics.origin() + ";");
+    }
+
+    /**
      * The app is the single owner of these headers: nginx must not add them too,
      * or browsers see each one twice (deploy/nginx/check.sh guards that). HSTS is
      * written on secure requests only, which behind nginx means X-Forwarded-Proto
      * https (forward-headers-strategy). No includeSubDomains or preload: other
      * omnigestion.app sites must not be forced onto HTTPS by this one.
      */
-    private static void common(HttpSecurity http) throws Exception {
+    private static void common(HttpSecurity http, String contentSecurityPolicy) throws Exception {
         http.headers(headers -> headers
                 .contentTypeOptions(Customizer.withDefaults())
                 .frameOptions(frames -> frames.deny())
@@ -284,6 +300,6 @@ public class SecurityConfig {
                         .includeSubDomains(false)
                         .preload(false))
                 .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
-                .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY)));
+                .contentSecurityPolicy(csp -> csp.policyDirectives(contentSecurityPolicy)));
     }
 }
