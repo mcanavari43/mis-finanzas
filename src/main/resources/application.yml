@@ -155,6 +155,13 @@ app:
   # localhost (a local run), and always https under the prod profile. The test configuration sets it.
   # See deploy/README.md, section 13.11.
   public-base-url: ${APP_PUBLIC_BASE_URL:}
+  # Self-hosted Umami analytics (cookieless pageviews and three funnel events). Both empty, the default,
+  # means no tracker, no script tag and the original Content-Security-Policy; setting only one aborts
+  # startup. host is a bare https origin (https://analytics.example.org), website-id the Umami website UUID.
+  # Clear both and redeploy to switch analytics off. See deploy/README.md, section 13.15.
+  analytics:
+    host: ${APP_ANALYTICS_HOST:}
+    website-id: ${APP_ANALYTICS_WEBSITE_ID:}
   # How long the "your password was reset with a link the administrator issued" notice stays
   # visible to the user after the reset (a Spring duration, e.g. 2h, 30m). It is also cleared when
   # the user changes their own password. Not dismissable on purpose (see AdminResetNoticeService).

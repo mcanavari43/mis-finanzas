@@ -39,6 +39,7 @@ import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ViewerZoneResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -236,6 +237,17 @@ public class ServiceConfig {
     @Bean
     public PublicBaseUrl publicBaseUrl(Environment environment, @Value("${app.public-base-url:}") String configured) {
         return PublicBaseUrl.of(configured, environment.acceptsProfiles(Profiles.of("prod")));
+    }
+
+    /**
+     * The self-hosted analytics endpoint. Both values empty (the default) means analytics is off and the app is
+     * unchanged; exactly one set aborts startup. See deploy/README.md, section 13.15.
+     */
+    @Bean
+    public AnalyticsSettings analyticsSettings(PublicBaseUrl publicBaseUrl,
+                                               @Value("${app.analytics.host:}") String host,
+                                               @Value("${app.analytics.website-id:}") String websiteId) {
+        return AnalyticsSettings.of(host, websiteId, publicBaseUrl.host());
     }
 
     /** Lays every email out in the shared HTML layout and builds its plain-text twin. */

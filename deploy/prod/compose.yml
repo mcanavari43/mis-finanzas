@@ -91,6 +91,9 @@ services:
       # Inside the container the app must listen on all interfaces so the
       # published port works; the host side stays bound to 127.0.0.1 above.
       SERVER_ADDRESS: 0.0.0.0
+      # Analytics (deploy/README.md 13.15): empty means off. Set both together or neither.
+      APP_ANALYTICS_HOST: ${APP_ANALYTICS_HOST:-}
+      APP_ANALYTICS_WEBSITE_ID: ${APP_ANALYTICS_WEBSITE_ID:-}
       # Behind nginx (TLS): Tomcat's RemoteIpValve applies X-Forwarded-* only
       # from loopback and the Docker bridge (server.tomcat.remoteip.internal-proxies);
       # the prod profile pins forward-headers-strategy=native and secure cookies.
