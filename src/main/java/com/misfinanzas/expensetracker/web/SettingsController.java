@@ -9,6 +9,8 @@ import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
 import com.misfinanzas.expensetracker.service.DefaultCurrency;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyRejectedException;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
+import com.misfinanzas.expensetracker.service.IngestTokenRejectedException;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
@@ -18,12 +20,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -33,9 +37,10 @@ import java.util.Optional;
 
 /**
  * The signed-in user's settings: the receipt-reading provider and API key, the
- * default currency and the password. The key field is write-only: a blank value
+ * default currency, the ingest tokens and the password. The key field is write-only: a blank value
  * keeps the stored key, the stored key is shown only as a masked hint, and
- * nothing here logs or echoes the submitted value.
+ * nothing here logs or echoes the submitted value. A new ingest token's secret travels once, as a flash
+ * attribute of the redirect that follows its creation, and is gone after that page is rendered.
  */
 @Controller
 @RequestMapping("/settings")
@@ -51,16 +56,22 @@ public class SettingsController {
     private final PasswordChangedNoticeService passwordChangedNotice;
     private final DefaultCurrencyService currencyPreference;
     private final ViewerCurrencyResolver viewerCurrency;
+    private final IngestTokenService ingestTokens;
+    private final ViewerZoneResolver viewerZone;
 
     public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
                               AdminResetNoticeService resetNotice, PasswordChangedNoticeService passwordChangedNotice,
-                              DefaultCurrencyService currencyPreference, ViewerCurrencyResolver viewerCurrency) {
+                              DefaultCurrencyService currencyPreference, ViewerCurrencyResolver viewerCurrency,
+                              IngestTokenService ingestTokens,
+                              @Value("${app.default-zone:Europe/Rome}") String defaultZone) {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
         this.resetNotice = resetNotice;
         this.passwordChangedNotice = passwordChangedNotice;
         this.currencyPreference = currencyPreference;
         this.viewerCurrency = viewerCurrency;
+        this.ingestTokens = ingestTokens;
+        this.viewerZone = ViewerZoneResolver.withDefault(defaultZone);
     }
 
     /** The signed-in account's email, for the username field next to the new-password inputs. */
@@ -85,6 +96,10 @@ public class SettingsController {
             currencyForm.setCurrency(currencyPreference.preference(userId).orElse(""));
             model.addAttribute("currencyForm", currencyForm);
         }
+        if (!model.containsAttribute("ingestForm")) {
+            model.addAttribute("ingestForm", new IngestTokenForm());
+        }
+        model.addAttribute("ingestTokens", ingestTokens.all(userId));
         model.addAttribute("currencyChoices", DefaultCurrency.CHOICES);
         // What "automatic" means right now, in this browser, so the user can tell whether they need to choose.
         model.addAttribute("automaticCurrency", viewerCurrency.automatic(request));
@@ -138,6 +153,35 @@ public class SettingsController {
         }
         redirect.addFlashAttribute("notice", "settings.currency.savedNotice");
         return "redirect:/settings";
+    }
+
+    /**
+     * Creates an ingest token. The language and time zone of this browser are snapshotted on it (the device that
+     * later calls the endpoint has neither). The raw secret goes to the redirected page as a flash attribute, so it
+     * is shown once and never rides in a URL; a refused label or the five-token limit is a field error.
+     */
+    @PostMapping("/ingest-tokens")
+    public String createIngestToken(@CurrentUserId long userId, @ModelAttribute("ingestForm") IngestTokenForm form,
+                                    BindingResult bindingResult, HttpServletRequest request, Locale locale,
+                                    Model model, RedirectAttributes redirect) {
+        try {
+            IngestTokenService.Created created = ingestTokens.create(userId, form.getLabel(), locale,
+                    viewerZone.resolve(request));
+            redirect.addFlashAttribute("ingestTokenRaw", created.rawToken());
+            redirect.addFlashAttribute("notice", "settings.ingest.createdNotice");
+            return "redirect:/settings#ingest-tokens";
+        } catch (IngestTokenRejectedException e) {
+            bindingResult.rejectValue("label", e.getMessageKey());
+            return show(userId, request, model);
+        }
+    }
+
+    /** Revokes one of the signed-in user's tokens; an id that is not theirs is a 404, like an unknown one. */
+    @PostMapping("/ingest-tokens/{id}/revoke")
+    public String revokeIngestToken(@CurrentUserId long userId, @PathVariable long id, RedirectAttributes redirect) {
+        ingestTokens.revoke(userId, id);
+        redirect.addFlashAttribute("notice", "settings.ingest.revokedNotice");
+        return "redirect:/settings#ingest-tokens";
     }
 
     /** The password form lives on the settings page; this keeps the bookmarkable URL working. */

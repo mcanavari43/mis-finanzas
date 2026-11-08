@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.architecture;
 import com.misfinanzas.expensetracker.domain.Category;
 import com.misfinanzas.expensetracker.repository.CategoryBudgetRepository;
 import com.misfinanzas.expensetracker.repository.CategoryRepository;
+import com.misfinanzas.expensetracker.repository.IngestTokenRepository;
 import com.misfinanzas.expensetracker.repository.TransactionRepository;
 import com.misfinanzas.expensetracker.repository.TransactionSeriesRepository;
 import com.misfinanzas.expensetracker.repository.UserAiSettingsRepository;
@@ -43,7 +44,7 @@ class RepositoryScopeTest {
 
     private static final List<Class<?>> TENANT_REPOSITORIES =
             List.of(TransactionRepository.class, CategoryRepository.class, CategoryBudgetRepository.class,
-                    UserAiSettingsRepository.class, TransactionSeriesRepository.class);
+                    UserAiSettingsRepository.class, TransactionSeriesRepository.class, IngestTokenRepository.class);
     private static final Set<String> OWNED_BY_THE_ENTITY = Set.of("save", "delete");
     private static final Pattern WHERE_USER = Pattern.compile("\\buserId\\s*=\\s*:userId\\b");
 
