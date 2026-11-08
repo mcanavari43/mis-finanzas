@@ -633,13 +633,11 @@ class SettingsControllerTest {
     }
 
     @Test
-    void revokingATokenOfAnotherUserIsRefusedWithoutRevealingAnything() throws Exception {
-        doThrow(new IngestTokenRejectedException("settings.ingest.notFound")).when(ingestTokens).revoke(7L, 99L);
+    void revokingAnUnknownOrForeignTokenIsA404() throws Exception {
+        doThrow(new java.util.NoSuchElementException("Ingest token not found: 99")).when(ingestTokens).revoke(7L, 99L);
 
         mockMvc.perform(post("/settings/ingest-tokens/99/revoke").with(csrf()).with(user(TestUsers.principal(7))))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
-                        .attribute("notice", "settings.ingest.notFound"));
+                .andExpect(status().isNotFound());
     }
 
     @Test

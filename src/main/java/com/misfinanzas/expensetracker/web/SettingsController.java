@@ -176,15 +176,11 @@ public class SettingsController {
         }
     }
 
-    /** Revokes one of the signed-in user's tokens; an id that is not theirs is answered like an unknown one. */
+    /** Revokes one of the signed-in user's tokens; an id that is not theirs is a 404, like an unknown one. */
     @PostMapping("/ingest-tokens/{id}/revoke")
     public String revokeIngestToken(@CurrentUserId long userId, @PathVariable long id, RedirectAttributes redirect) {
-        try {
-            ingestTokens.revoke(userId, id);
-            redirect.addFlashAttribute("notice", "settings.ingest.revokedNotice");
-        } catch (IngestTokenRejectedException e) {
-            redirect.addFlashAttribute("notice", e.getMessageKey());
-        }
+        ingestTokens.revoke(userId, id);
+        redirect.addFlashAttribute("notice", "settings.ingest.revokedNotice");
         return "redirect:/settings#ingest-tokens";
     }
 

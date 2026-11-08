@@ -65,7 +65,7 @@ class IdorIT {
 
     /**
      * One attempt by A against one of B's resources. {@code path} and params (names and values) may use {@code {tx}}, {@code {budget}},
-     * {@code {cat}}, {@code {cat2}} (B's second category) and {@code {own}} (A's own category).
+     * {@code {cat}}, {@code {cat2}} (B's second category), {@code {token}} (B's ingest token) and {@code {own}} (A's own category).
      */
     record Probe(String name, HttpMethod method, String routePattern, String path, Map<String, String> params) {
 
@@ -108,7 +108,9 @@ class IdorIT {
             probe("recolour B's category", HttpMethod.POST,
                     "/categories/{id}/color", "/categories/{cat}/color", "slot", "7"),
             probe("mark B's category as fixed", HttpMethod.POST,
-                    "/categories/{id}/kind", "/categories/{cat}/kind", "kind", "FIXED"));
+                    "/categories/{id}/kind", "/categories/{cat}/kind", "kind", "FIXED"),
+            probe("revoke B's ingest token", HttpMethod.POST,
+                    "/settings/ingest-tokens/{id}/revoke", "/settings/ingest-tokens/{token}/revoke"));
 
     /** Attacks that reference B's resources through a form body instead of the path. */
     static final List<Probe> FORM_PROBES = List.of(
@@ -175,6 +177,7 @@ class IdorIT {
     private long bCategory;
     private long bSecondCategory;
     private long aCategoryId;
+    private long bIngestToken;
 
     @BeforeEach
     void createTwoUsersWithData() {
@@ -197,6 +200,10 @@ class IdorIT {
         bCategory = category.getId();
         bTransaction = transaction.getId();
         bBudget = budget.getId();
+        jdbc.update("""
+                INSERT INTO ingest_token (user_id, token_hash, label, lang, zone_id, created_at)
+                VALUES (?, ?, 'B phone', 'es', 'Europe/Rome', CURRENT_TIMESTAMP)""", userB, "b".repeat(64));
+        bIngestToken = jdbc.queryForObject("SELECT id FROM ingest_token WHERE user_id = ?", Long.class, userB);
     }
 
     // ---- by id on every route -------------------------------------------------------------
@@ -217,7 +224,7 @@ class IdorIT {
     void aForeignIdLooksLikeAnIdThatDoesNotExist(Probe probe) throws Exception {
         String foreign = mockMvc.perform(request(probe).with(csrf()).with(user(TestUsers.principal(userA))))
                 .andReturn().getResponse().getContentAsString();
-        String missing = mockMvc.perform(request(probe, 999_999L, 999_999L, 999_999L, 999_999L).with(csrf())
+        String missing = mockMvc.perform(request(probe, 999_999L, 999_999L, 999_999L, 999_999L, 999_999L).with(csrf())
                         .with(user(TestUsers.principal(userA))))
                 .andExpect(status().isNotFound())
                 .andReturn().getResponse().getContentAsString();
@@ -363,31 +370,33 @@ class IdorIT {
     }
 
     private MockHttpServletRequestBuilder request(Probe probe) {
-        return request(probe, bTransaction, bBudget, bCategory, bSecondCategory);
+        return request(probe, bTransaction, bBudget, bCategory, bSecondCategory, bIngestToken);
     }
 
-    private MockHttpServletRequestBuilder request(Probe probe, long tx, long budget, long cat, long cat2) {
-        String path = fill(probe.path(), tx, budget, cat, cat2);
+    private MockHttpServletRequestBuilder request(Probe probe, long tx, long budget, long cat, long cat2,
+                                                 long token) {
+        String path = fill(probe.path(), tx, budget, cat, cat2, token);
         MockHttpServletRequestBuilder builder = probe.method() == HttpMethod.GET ? get(path) : post(path);
-        probe.params().forEach((key, value) -> builder.param(fill(key, tx, budget, cat, cat2),
-                fill(value, tx, budget, cat, cat2)));
+        probe.params().forEach((key, value) -> builder.param(fill(key, tx, budget, cat, cat2, token),
+                fill(value, tx, budget, cat, cat2, token)));
         return builder;
     }
 
     /** {@code {own}} is always A's own category: only B's side is replaced by a missing id. */
-    private String fill(String template, long tx, long budget, long cat, long cat2) {
+    private String fill(String template, long tx, long budget, long cat, long cat2, long token) {
         return template.replace("{tx}", String.valueOf(tx)).replace("{budget}", String.valueOf(budget))
                 .replace("{cat2}", String.valueOf(cat2)).replace("{cat}", String.valueOf(cat))
-                .replace("{own}", String.valueOf(aCategoryId));
+                .replace("{token}", String.valueOf(token)).replace("{own}", String.valueOf(aCategoryId));
     }
 
-    /** All rows of the three financial tables, whoever owns them. */
+    /** All rows of the financial and ingest-token tables, whoever owns them. */
     private List<Map<String, Object>> snapshot() {
         entityManager.flush();
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
         rows.addAll(jdbc.queryForList("SELECT * FROM categories ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM transactions ORDER BY id"));
         rows.addAll(jdbc.queryForList("SELECT * FROM category_budgets ORDER BY id"));
+        rows.addAll(jdbc.queryForList("SELECT * FROM ingest_token ORDER BY id"));
         return rows;
     }
 
@@ -398,6 +407,7 @@ class IdorIT {
         rows.addAll(jdbc.queryForList("SELECT * FROM categories WHERE user_id = ? ORDER BY id", userId));
         rows.addAll(jdbc.queryForList("SELECT * FROM transactions WHERE user_id = ? ORDER BY id", userId));
         rows.addAll(jdbc.queryForList("SELECT * FROM category_budgets WHERE user_id = ? ORDER BY id", userId));
+        rows.addAll(jdbc.queryForList("SELECT * FROM ingest_token WHERE user_id = ? ORDER BY id", userId));
         return rows;
     }
 }

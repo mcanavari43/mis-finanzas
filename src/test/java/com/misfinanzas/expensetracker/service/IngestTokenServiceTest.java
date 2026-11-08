@@ -169,8 +169,7 @@ class IngestTokenServiceTest {
         when(tokens.findByIdAndUserId(5L, 7L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.revoke(7L, 5L))
-                .isInstanceOf(IngestTokenRejectedException.class)
-                .extracting("messageKey").isEqualTo("settings.ingest.notFound");
+                .isInstanceOf(java.util.NoSuchElementException.class);
 
         verify(tokens, never()).revoke(anyLong(), anyLong(), any());
     }

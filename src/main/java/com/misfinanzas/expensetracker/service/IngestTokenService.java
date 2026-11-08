@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 /**
@@ -95,11 +96,12 @@ public class IngestTokenService {
     /**
      * Revokes one of the user's tokens; revoking an already revoked one is a no-op.
      *
-     * @throws IngestTokenRejectedException when the id is unknown or belongs to someone else
+     * @throws NoSuchElementException when the id is unknown or belongs to someone else (a 404, like any other
+     *                                foreign id)
      */
     public void revoke(long userId, long id) {
         if (tokens.findByIdAndUserId(id, userId).isEmpty()) {
-            throw new IngestTokenRejectedException("settings.ingest.notFound");
+            throw new NoSuchElementException("Ingest token not found: " + id);
         }
         tokens.revoke(id, userId, clock.instant());
     }
