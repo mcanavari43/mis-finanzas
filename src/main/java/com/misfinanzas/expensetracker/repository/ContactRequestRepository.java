@@ -69,5 +69,9 @@ public interface ContactRequestRepository extends Repository<ContactRequest, Lon
     @Query("UPDATE ContactRequest r SET r.invitationId = :invitation WHERE r.id = :id AND r.invitationId = :previous")
     int replaceInvitation(@Param("id") long id, @Param("previous") long previous, @Param("invitation") long invitation);
 
+    /** Requests received in {@code [from, to)}, answered or not. */
+    @Query("SELECT COUNT(r) FROM ContactRequest r WHERE r.createdAt >= :from AND r.createdAt < :to")
+    long countCreatedBetween(@Param("from") java.time.Instant from, @Param("to") java.time.Instant to);
+
     void delete(ContactRequest request);
 }

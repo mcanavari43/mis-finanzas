@@ -387,6 +387,16 @@ public class AdminAccountService {
         } else {
             latest = audit.searchByEmail("%" + escapeLike(term.toLowerCase(Locale.ROOT)) + "%", page);
         }
+        return views(latest);
+    }
+
+    /** The newest {@code limit} audited actions (at most 50), newest first, rendered like {@link #recentActivity()}. */
+    public List<ActivityView> latestActivity(int limit) {
+        List<AccountAudit> latest = audit.findTop50ByOrderByCreatedAtDescIdDesc();
+        return views(latest.subList(0, Math.max(0, Math.min(limit, latest.size()))));
+    }
+
+    private List<ActivityView> views(List<AccountAudit> latest) {
         Map<Long, String> emails = new HashMap<>();
         List<Long> ids = latest.stream()
                 .flatMap(entry -> Stream.of(entry.getActorUserId(), entry.getTargetUserId()))

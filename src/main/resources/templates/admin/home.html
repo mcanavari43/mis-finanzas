@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{admin.title}">Administration</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
+<main id="main" class="page admin-page">
+<div class="admin-shell">
+    <th:block th:replace="~{admin/fragments :: nav(${section})}"></th:block>
+    <div class="admin-content">
+
+    <!-- Phone: a few big actions and two numbers; analysis stays on the web. Hidden from 900px up (app.css). -->
+    <section class="admin-home-phone" aria-labelledby="adminHelloHeading">
+        <h2 id="adminHelloHeading" class="admin-hello" th:text="#{admin.home.phone.heading}">What do you need to do?</h2>
+        <div class="admin-tiles">
+            <a class="admin-tile admin-tile-primary" th:href="@{/admin/invitations}">
+                <span class="admin-tile-icon"><svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></span>
+                <span class="admin-tile-text">
+                    <strong th:text="#{admin.home.phone.invite}">Send an invitation link</strong>
+                    <span th:text="#{admin.home.phone.invite.hint}">By WhatsApp or email</span>
+                </span>
+            </a>
+            <a class="admin-tile" th:href="@{/admin/users}">
+                <span class="admin-tile-icon"><svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+                <span class="admin-tile-text">
+                    <strong th:text="#{admin.home.phone.reset}">Renew a password</strong>
+                    <span th:text="#{admin.home.phone.reset.hint}">Pick the user and send the link</span>
+                </span>
+            </a>
+            <a class="admin-tile" th:href="@{/admin/requests}">
+                <span class="admin-tile-icon"><svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v12H8l-4 4z"/></svg></span>
+                <span class="admin-tile-text">
+                    <strong th:text="#{admin.tab.requests}">Requests</strong>
+                    <span th:if="${overview.openRequestNames.isEmpty()}" th:text="#{admin.home.phone.requests.none}">Nothing waiting</span>
+                    <span th:unless="${overview.openRequestNames.isEmpty()}" th:text="${#strings.listJoin(overview.openRequestNames, ', ')}">Ana, Ben</span>
+                </span>
+                <th:block th:if="${overview.openRequests > 0}">
+                    <span class="pill admin-count" th:text="${overview.openRequests}">2</span>
+                    <span class="visually-hidden" th:text="#{admin.tab.requests.open}">not answered</span>
+                </th:block>
+            </a>
+        </div>
+        <div class="admin-mini">
+            <div class="card admin-mini-stat">
+                <div class="muted" th:text="#{admin.home.kpi.active}">Active users</div>
+                <div class="admin-mini-value" th:text="${overview.activeUsers}">11</div>
+            </div>
+            <div class="card admin-mini-stat">
+                <div class="muted" th:text="#{admin.home.phone.new(${overview.rangeDays})}">Sign-ups 30 d</div>
+                <div class="admin-mini-value" th:text="${overview.newUsers.value}">4</div>
+            </div>
+        </div>
+        <p class="muted admin-web-hint">
+            <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>
+            <span th:text="#{admin.home.phone.web}">Users, activity and metrics: on the web</span>
+        </p>
+    </section>
+
+    <!-- Wide screens: the full overview. Hidden below 900px (app.css). -->
+    <div class="admin-home-wide">
+        <div class="admin-home-head">
+            <h2 class="admin-home-title" th:text="#{admin.tab.home}">Home</h2>
+            <!-- The range is a plain link: no script, and the address says what is shown. -->
+            <nav class="admin-segmented admin-range" th:aria-label="#{admin.home.range.label}">
+                <a class="admin-segmented-option" th:each="r : ${ranges}" th:href="@{/admin(range=${r})}"
+                   th:attr="aria-current=${r == overview.rangeDays} ? 'true' : null"
+                   th:text="#{admin.home.range.option(${r})}">30 d</a>
+            </nav>
+            <a class="button button-primary admin-home-create" th:href="@{/admin/invitations}">
+                <svg class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+                <span th:text="#{admin.invitations.create}">Create invitation</span>
+            </a>
+        </div>
+
+        <div class="admin-kpis">
+            <section class="card admin-kpi">
+                <h3 class="admin-kpi-label" th:text="#{admin.home.kpi.active}">Active users</h3>
+                <p class="admin-kpi-value" th:text="${overview.activeUsers}">11</p>
+                <p class="admin-delta admin-delta-flat" th:text="#{admin.home.kpi.active.base(${overview.enabledUsers})}">of 14 accounts</p>
+            </section>
+            <section class="card admin-kpi" th:with="k=${overview.newUsers}">
+                <h3 class="admin-kpi-label" th:text="#{admin.home.kpi.new}">New sign-ups</h3>
+                <p class="admin-kpi-value" th:text="${k.value}">4</p>
+                <p class="admin-delta" th:classappend="'admin-delta-' + ${k.trend}"
+                   th:text="#{${'admin.home.delta.' + k.trend}(${k.absDelta},${overview.rangeDays})}">+1 vs. previous 30 d</p>
+            </section>
+            <section class="card admin-kpi" th:with="c=${overview.invitations}">
+                <h3 class="admin-kpi-label" th:text="#{admin.home.kpi.conversion}">Invitation conversion</h3>
+                <p class="admin-kpi-value" th:text="${c.none()} ? '—' : (${c.percent()} + '%')">67%</p>
+                <p class="admin-delta admin-delta-flat"
+                   th:text="${c.none()} ? #{admin.home.conversion.none} : #{admin.home.conversion.detail(${c.used()},${c.resolved()})}">4 of 6 accepted</p>
+            </section>
+            <section class="card admin-kpi">
+                <h3 class="admin-kpi-label" th:text="#{admin.home.kpi.dormant}">Not signed in for 30 d</h3>
+                <p class="admin-kpi-value" th:text="${overview.dormantUsers}">3</p>
+                <p class="admin-delta" th:classappend="${overview.dormantUsers > 0} ? 'admin-delta-down' : 'admin-delta-flat'"
+                   th:text="${overview.dormantUsers > 0} ? #{admin.home.dormant.review} : #{admin.home.dormant.none}">Review</p>
+            </section>
+        </div>
+
+        <div class="admin-grid2">
+            <section class="card admin-panel" aria-labelledby="attentionHeading">
+                <div class="admin-panel-head">
+                    <h3 id="attentionHeading" class="card-title" th:text="#{admin.home.attention.title}">Needs your attention</h3>
+                    <span class="muted admin-small" th:if="${overview.attentionTotal > 0}"
+                          th:text="#{admin.home.attention.count(${overview.attentionTotal})}">4 pending</span>
+                </div>
+                <div class="empty-state admin-empty" th:if="${overview.attention.isEmpty()}">
+                    <p th:text="#{admin.home.attention.none}">Nothing pending.</p>
+                </div>
+                <ul class="admin-inbox" th:unless="${overview.attention.isEmpty()}">
+                    <li th:each="a : ${overview.attention}">
+                        <span class="admin-avatar" aria-hidden="true" th:text="${a.initials}">LR</span>
+                        <span class="admin-inbox-what">
+                            <strong th:if="${a.request}" th:text="#{admin.home.attention.request(${a.title})}">Ana asked for access</strong>
+                            <strong th:if="${a.invitation and a.title != null}" th:text="#{admin.home.attention.invitation(${a.title})}">Ana's invitation expires</strong>
+                            <strong th:if="${a.invitation and a.title == null}" th:text="#{admin.home.attention.invitation.nolabel}">An invitation expires</strong>
+                            <strong th:if="${a.reset}" th:text="#{admin.home.attention.reset(${a.title})}">Password link for ana@example.com</strong>
+                            <span class="muted admin-small">
+                                <th:block th:if="${a.request}">
+                                    <th:block th:if="${a.channel != null}"><span th:text="#{${'admin.requests.channel.' + a.channel}}">WhatsApp</span> &middot; </th:block>
+                                    <time th:datetime="${dateTime.iso(a.at)}" th:title="${dateTime.absolute(a.at)}" th:text="${dateTime.format(a.at)}">hace 2 h</time>
+                                </th:block>
+                                <th:block th:unless="${a.request}">
+                                    <time th:datetime="${dateTime.iso(a.at)}" th:title="${dateTime.absolute(a.at)}" th:text="#{admin.home.attention.expires(${dateTime.format(a.at)})}">Expires tomorrow 09:00</time>
+                                </th:block>
+                            </span>
+                        </span>
+                        <a class="button button-ghost button-small"
+                           th:href="${a.request} ? @{/admin/requests(selected=${a.id})} : (${a.invitation} ? @{/admin/invitations} : @{/admin/users})"
+                           th:text="#{admin.home.attention.view}">View</a>
+                    </li>
+                </ul>
+            </section>
+
+            <section class="card admin-panel" aria-labelledby="funnelHeading">
+                <div class="admin-panel-head">
+                    <h3 id="funnelHeading" class="card-title" th:text="#{admin.home.funnel.title}">Sign-up funnel</h3>
+                    <span class="muted admin-small" th:text="#{admin.home.funnel.range(${overview.rangeDays})}">last 30 d</span>
+                </div>
+                <!-- The bars are SVG drawn here (geometry attributes, not styles, so the strict CSP holds); the numbers are text. -->
+                <ul class="admin-funnel" th:with="f=${overview.funnel}">
+                    <li class="admin-funnel-row">
+                        <span th:text="#{admin.home.funnel.requests}">Requests</span>
+                        <svg class="admin-funnel-track" height="10" aria-hidden="true" focusable="false"><rect class="admin-funnel-bg" x="0" y="0" width="100%" height="10" rx="5"/><rect class="admin-funnel-fill" x="0" y="0" height="10" rx="5" th:attr="width=${f.width(f.requests)} + '%'"/></svg>
+                        <strong class="admin-funnel-n" th:text="${f.requests}">8</strong>
+                    </li>
+                    <li class="admin-funnel-row">
+                        <span th:text="#{admin.home.funnel.invitations}">Invitations sent</span>
+                        <svg class="admin-funnel-track" height="10" aria-hidden="true" focusable="false"><rect class="admin-funnel-bg" x="0" y="0" width="100%" height="10" rx="5"/><rect class="admin-funnel-fill" x="0" y="0" height="10" rx="5" th:attr="width=${f.width(f.invitations)} + '%'"/></svg>
+                        <strong class="admin-funnel-n" th:text="${f.invitations}">6</strong>
+                    </li>
+                    <li class="admin-funnel-row">
+                        <span th:text="#{admin.home.funnel.accounts}">Accounts created</span>
+                        <svg class="admin-funnel-track" height="10" aria-hidden="true" focusable="false"><rect class="admin-funnel-bg" x="0" y="0" width="100%" height="10" rx="5"/><rect class="admin-funnel-fill" x="0" y="0" height="10" rx="5" th:attr="width=${f.width(f.accounts)} + '%'"/></svg>
+                        <strong class="admin-funnel-n" th:text="${f.accounts}">4</strong>
+                    </li>
+                    <li class="admin-funnel-row">
+                        <span th:text="#{admin.home.funnel.entered}">Signed in at least once</span>
+                        <svg class="admin-funnel-track" height="10" aria-hidden="true" focusable="false"><rect class="admin-funnel-bg" x="0" y="0" width="100%" height="10" rx="5"/><rect class="admin-funnel-fill" x="0" y="0" height="10" rx="5" th:attr="width=${f.width(f.enteredOnce)} + '%'"/></svg>
+                        <strong class="admin-funnel-n" th:text="${f.enteredOnce}">3</strong>
+                    </li>
+                </ul>
+            </section>
+        </div>
+
+        <div class="admin-grid2">
+            <section class="card admin-panel" aria-labelledby="weeklyHeading">
+                <div class="admin-panel-head">
+                    <h3 id="weeklyHeading" class="card-title" th:text="#{admin.home.weekly.title}">Sign-ups per week</h3>
+                    <span class="muted admin-small" th:text="#{admin.home.weekly.range}">12 weeks</span>
+                </div>
+                <svg class="admin-bars" viewBox="0 0 120 50" preserveAspectRatio="none" role="img"
+                     th:attr="aria-label=#{admin.home.weekly.alt(${overview.weeklyCounts()})}">
+                    <rect class="admin-bar" th:each="w, i : ${overview.weeks}" width="8"
+                          th:classappend="${w.current} ? 'admin-bar-current'"
+                          th:with="h=${w.barHeight(overview.weeksMax(), 50)}"
+                          th:attr="x=${i.index * 10},y=${50 - h},height=${h}"/>
+                </svg>
+                <div class="admin-bars-x muted admin-small">
+                    <span th:text="${#temporals.format(overview.weeks.get(0).start, 'd MMM')}">18 ago</span>
+                    <span th:text="#{admin.home.weekly.current}">this week</span>
+                </div>
+            </section>
+
+            <section class="card admin-panel" aria-labelledby="recentHeading">
+                <div class="admin-panel-head">
+                    <h3 id="recentHeading" class="card-title" th:text="#{admin.home.recent.title}">Recent activity</h3>
+                    <a class="admin-small admin-link" th:href="@{/admin/activity}" th:text="#{admin.home.recent.all}">See all</a>
+                </div>
+                <p class="muted" th:if="${overview.recentActivity.isEmpty()}" th:text="#{admin.activity.none}">No activity yet.</p>
+                <ul class="admin-feed" th:unless="${overview.recentActivity.isEmpty()}">
+                    <li th:each="a : ${overview.recentActivity}">
+                        <span th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()},#{${a.channelKey()}})}">Account disabled</span>
+                        <time class="muted admin-small" th:datetime="${dateTime.iso(a.createdAt())}" th:title="${dateTime.absolute(a.createdAt())}" th:text="${dateTime.format(a.createdAt())}">hace 5 min</time>
+                    </li>
+                </ul>
+            </section>
+        </div>
+    </div>
+
+    </div>
+</div>
+</main>
+</body>
+</html>

@@ -77,4 +77,34 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** When the account's password was last reset through an admin-issued link; empty when never (or unknown id). */
     @Query("select u.passwordResetByAdminAt from User u where u.id = :id")
     Optional<Instant> findPasswordResetByAdminAtById(@Param("id") long id);
+
+    // ---- admin overview: aggregates over account metadata only, portable JPQL (H2 and PostgreSQL) ----
+
+    /** Enabled accounts of the role whose last login falls in {@code [from, to)}. */
+    @Query("select count(u) from User u where u.enabled = true and u.role = :role"
+            + " and u.lastLoginAt >= :from and u.lastLoginAt < :to")
+    long countActiveBetween(@Param("role") UserRole role, @Param("from") Instant from, @Param("to") Instant to);
+
+    /** Enabled accounts of the role (the base the "active" count is read against). */
+    @Query("select count(u) from User u where u.enabled = true and u.role = :role")
+    long countEnabled(@Param("role") UserRole role);
+
+    /** Accounts of the role created in {@code [from, to)}. */
+    @Query("select count(u) from User u where u.role = :role and u.createdAt >= :from and u.createdAt < :to")
+    long countCreatedBetween(@Param("role") UserRole role, @Param("from") Instant from, @Param("to") Instant to);
+
+    /** Accounts of the role created in {@code [from, to)} that have signed in at least once. */
+    @Query("select count(u) from User u where u.role = :role and u.createdAt >= :from and u.createdAt < :to"
+            + " and u.lastLoginAt is not null")
+    long countCreatedBetweenWhoSignedIn(@Param("role") UserRole role, @Param("from") Instant from,
+                                        @Param("to") Instant to);
+
+    /** Enabled accounts of the role that never signed in or whose last login is before {@code cutoff}. */
+    @Query("select count(u) from User u where u.enabled = true and u.role = :role"
+            + " and (u.lastLoginAt is null or u.lastLoginAt < :cutoff)")
+    long countDormant(@Param("role") UserRole role, @Param("cutoff") Instant cutoff);
+
+    /** The creation instants of the role since {@code since}; the caller buckets them (weeks depend on the zone). */
+    @Query("select u.createdAt from User u where u.role = :role and u.createdAt >= :since")
+    List<Instant> findCreatedAtSince(@Param("role") UserRole role, @Param("since") Instant since);
 }

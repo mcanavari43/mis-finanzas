@@ -66,6 +66,27 @@ class MessageBundlesTest {
         assertThat(it.getProperty("mail.reset.note.ignore")).contains("l'hai chiesto").doesNotContain("''");
     }
 
+    /**
+     * Spring runs MessageFormat only on messages that take arguments: there {@code ''} is one apostrophe and a lone
+     * {@code '} would swallow text; without arguments the text is printed as written, so {@code ''} would show twice.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"messages.properties", "messages_es.properties", "messages_it.properties"})
+    void adminHomeCopy_escapesApostrophesOnlyWhereTheMessageTakesArguments(String bundle) throws IOException {
+        Properties properties = load(bundle);
+        for (String key : properties.stringPropertyNames()) {
+            if (!key.startsWith("admin.home.")) {
+                continue;
+            }
+            String text = properties.getProperty(key);
+            if (text.contains("{")) {
+                assertThat(text.replace("''", "")).as(bundle + " " + key).doesNotContain("'");
+            } else {
+                assertThat(text).as(bundle + " " + key).doesNotContain("''");
+            }
+        }
+    }
+
     @Test
     void resetUsedActivityText_isNeutralBecauseTheLinkMayHaveBeenRequestedByTheOwnerHimself() {
         ResourceBundleMessageSource messages = new ResourceBundleMessageSource();

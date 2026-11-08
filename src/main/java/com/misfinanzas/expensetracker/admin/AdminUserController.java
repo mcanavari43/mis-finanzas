@@ -32,11 +32,6 @@ public class AdminUserController {
         this.accounts = accounts;
     }
 
-    @GetMapping
-    public String root() {
-        return USERS;
-    }
-
     @GetMapping("/users")
     public String users(Model model) {
         return page(model);
