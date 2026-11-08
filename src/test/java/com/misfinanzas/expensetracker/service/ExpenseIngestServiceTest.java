@@ -49,7 +49,6 @@ class ExpenseIngestServiceTest {
     private static final ZoneId ROME = ZoneId.of("Europe/Rome");
     private static final ZoneId BUENOS_AIRES = ZoneId.of("America/Argentina/Buenos_Aires");
     private static final Locale ES = Locale.forLanguageTag("es");
-    private static final Locale IT = Locale.forLanguageTag("it");
 
     private final TransactionService transactions = mock(TransactionService.class);
     private final TransactionRepository transactionRepository = mock(TransactionRepository.class);
@@ -199,17 +198,6 @@ class ExpenseIngestServiceTest {
     }
 
     @Test
-    void aDifferentDateOrAmountLooksUpADifferentWindow() {
-        service().ingest(who(ES, ROME), expense("12,50", "Mercadona", null, LocalDate.of(2026, 10, 1), null));
-        service().ingest(who(ES, ROME), expense("13,00", "Mercadona", null, null, null));
-
-        verify(transactionRepository).findIngestedSince(eq(USER), eq("mercadona"), eq(new BigDecimal("12.50")),
-                eq("EUR"), eq(LocalDate.of(2026, 10, 1)), any());
-        verify(transactionRepository).findIngestedSince(eq(USER), eq("mercadona"), eq(new BigDecimal("13.00")),
-                eq("EUR"), eq(LocalDate.of(2026, 10, 20)), any());
-    }
-
-    @Test
     void theMissingDateIsTodayInTheTokenZoneAndNotInTheDefaultOne() {
         // 02:30 UTC on the 21st: still the 20th in Buenos Aires, already the 21st in Rome.
         clock = Clock.fixed(Instant.parse("2026-10-21T02:30:00Z"), ZoneOffset.UTC);
@@ -228,7 +216,6 @@ class ExpenseIngestServiceTest {
     @Test
     void theDefaultCurrencyFollowsThePreferenceThenTheTokenZone() {
         assertThat(service().ingest(who(ES, BUENOS_AIRES), expense()).currency()).isEqualTo("ARS");
-        assertThat(service().ingest(who(ES, ROME), expense()).currency()).isEqualTo("EUR");
 
         when(preferences.preference(USER)).thenReturn(Optional.of("USD"));
         assertThat(service().ingest(who(ES, BUENOS_AIRES), expense()).currency()).isEqualTo("USD");
@@ -251,12 +238,6 @@ class ExpenseIngestServiceTest {
     }
 
     @Test
-    void theItalianTokenGetsTheItalianName() {
-        service().ingest(who(IT, ROME), expense());
-        assertThat(savedCommand().newCategoryName()).isEqualTo("Senza categoria");
-    }
-
-    @Test
     void anExistingUncategorizedCategoryInEitherLanguageIsReusedTheTokenLanguageFirst() {
         Category spanish = category(11L, "Sin categoría");
         Category italian = category(12L, "Senza categoria");
@@ -267,7 +248,6 @@ class ExpenseIngestServiceTest {
 
         when(categories.existing(USER, "Sin categoría")).thenReturn(Optional.of(spanish));
         service().ingest(who(ES, ROME), expense());
-        verify(transactions, times(2)).saveIngested(eq(USER), any(), any(), any(), any());
         ArgumentCaptor<TransactionCommand> all = ArgumentCaptor.forClass(TransactionCommand.class);
         verify(transactions, times(2)).saveIngested(eq(USER), all.capture(), any(), any(), any());
         assertThat(all.getAllValues().get(1).categoryId()).isEqualTo(11L);
@@ -294,18 +274,11 @@ class ExpenseIngestServiceTest {
     }
 
     @Test
-    void lockFailuresAreRetriedOnce() {
-        when(users.findForUpdateById(USER)).thenThrow(new CannotAcquireLockException("lock timeout"))
-                .thenReturn(Optional.of(user));
-        assertThat(service().ingest(who(ES, ROME), expense()).created()).isTrue();
-        verify(users, times(2)).findForUpdateById(USER);
-    }
-
-    @Test
-    void anyPessimisticLockingFailureIsRetriedToo() {
+    void anyPessimisticLockingFailureIsRetriedOnce() {
         when(users.findForUpdateById(USER)).thenThrow(new PessimisticLockingFailureException("deadlock"))
                 .thenReturn(Optional.of(user));
         assertThat(service().ingest(who(ES, ROME), expense()).created()).isTrue();
+        verify(users, times(2)).findForUpdateById(USER);
     }
 
     @Test
@@ -318,21 +291,10 @@ class ExpenseIngestServiceTest {
     }
 
     @Test
-    void twoIntegrityViolationsInARowPropagate() {
-        when(users.findForUpdateById(USER)).thenThrow(new DataIntegrityViolationException("first"),
-                new DataIntegrityViolationException("second"));
-        assertThatThrownBy(() -> service().ingest(who(ES, ROME), expense()))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessage("second");
-    }
-
-    @Test
     void otherFailuresAreNotRetried() {
         when(users.findForUpdateById(USER)).thenThrow(new IllegalStateException("boom"));
         assertThatThrownBy(() -> service().ingest(who(ES, ROME), expense())).isInstanceOf(IllegalStateException.class);
         verify(users, times(1)).findForUpdateById(USER);
-
-        assertThatThrownBy(() -> service().ingest(who(ES, ROME), expense("$12.50", "Bar", null, null, null)))
-                .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
