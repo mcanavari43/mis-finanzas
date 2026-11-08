@@ -117,6 +117,70 @@
         </div>
     </form>
 
+    <section id="ingest-tokens" class="card form" th:unless="${adminOnly}">
+        <h2 class="card-title" th:text="#{settings.ingest.heading}">Automatic expenses</h2>
+        <p class="muted" th:text="#{settings.ingest.intro}">Create a token for your phone automation.</p>
+
+        <!-- The secret exists only in this response: it came as a flash attribute and is gone on the next visit. -->
+        <div th:if="${ingestTokenRaw != null}">
+            <p class="notice notice-warning" role="alert" th:text="#{settings.ingest.raw.warning}">Copy it now.</p>
+            <div class="field">
+                <label class="field-label" for="ingestTokenRaw" th:text="#{settings.ingest.raw.label}">Token</label>
+                <textarea id="ingestTokenRaw" class="input issued-link" readonly rows="2" spellcheck="false"
+                          autocomplete="off" autocapitalize="off" th:text="${ingestTokenRaw}">token</textarea>
+            </div>
+            <div class="issued-actions">
+                <button class="button button-secondary" type="button" data-copy-target="ingestTokenRaw"
+                        th:attr="data-copied-message=#{settings.ingest.copied},data-copy-failed-message=#{settings.ingest.copyFailed}"
+                        th:text="#{settings.ingest.copy}">Copy token</button>
+                <span class="muted" role="status" aria-live="polite" data-copy-status></span>
+            </div>
+        </div>
+
+        <form th:action="@{/settings/ingest-tokens}" method="post" th:object="${ingestForm}" novalidate
+              autocomplete="off">
+            <div class="field" th:classappend="${#fields.hasErrors('label')} ? 'has-error'">
+                <label class="field-label" for="ingestLabel" th:text="#{settings.ingest.label}">Name</label>
+                <input id="ingestLabel" class="input" type="text" th:field="*{label}" maxlength="60" required/>
+                <span class="muted" th:text="#{settings.ingest.labelHint}">For example, the device it is for.</span>
+                <span class="fieldError" th:if="${#fields.hasErrors('label')}" th:errors="*{label}">Error</span>
+            </div>
+            <div class="form-actions">
+                <button class="button button-primary" type="submit" th:text="#{settings.ingest.create}">
+                    Create token</button>
+            </div>
+        </form>
+
+        <h3 class="key-guide-heading" th:text="#{settings.ingest.list.heading}">Your tokens</h3>
+        <p class="muted" th:if="${ingestTokens.isEmpty()}" th:text="#{settings.ingest.none}">None yet.</p>
+        <ul class="admin-list" th:unless="${ingestTokens.isEmpty()}">
+            <li class="card admin-item" th:each="t : ${ingestTokens}">
+                <div class="admin-main">
+                    <strong class="admin-email" th:text="${t.label}">Pixel</strong>
+                    <span class="muted" th:text="#{'settings.ingest.status.' + ${t.status().name()}}">Active</span>
+                </div>
+                <p class="muted admin-meta">
+                    <span th:text="#{settings.ingest.createdOn}">Created</span>:
+                    <time th:datetime="${dateTime.iso(t.createdAt)}" th:title="${dateTime.absolute(t.createdAt)}"
+                          th:text="${dateTime.format(t.createdAt)}">hace 5 min</time>
+                    &middot;
+                    <span th:text="#{settings.ingest.lastUsed}">Last used</span>:
+                    <time th:if="${t.lastUsedAt != null}" th:datetime="${dateTime.iso(t.lastUsedAt)}"
+                          th:title="${dateTime.absolute(t.lastUsedAt)}" th:text="${dateTime.format(t.lastUsedAt)}">
+                        hace 5 min</time>
+                    <span th:if="${t.lastUsedAt == null}" th:text="#{settings.ingest.never}">Never</span>
+                </p>
+                <div class="admin-actions" th:if="${t.active}">
+                    <form th:action="@{/settings/ingest-tokens/{id}/revoke(id=${t.id})}" method="post"
+                          th:attr="data-confirm=#{settings.ingest.revokeConfirm}">
+                        <button class="button button-danger-ghost button-small" type="submit"
+                                th:text="#{settings.ingest.revoke}">Revoke</button>
+                    </form>
+                </div>
+            </li>
+        </ul>
+    </section>
+
     <form id="password" class="card form" th:action="@{/settings/password}" method="post"
           th:object="${passwordForm}" novalidate>
         <h2 class="card-title" th:text="#{settings.password.heading}">Password</h2>

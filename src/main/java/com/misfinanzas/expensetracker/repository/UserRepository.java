@@ -53,6 +53,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<User> findByRoleAndEnabledTrueOrderByIdAsc(UserRole role);
 
+    /**
+     * The account row, locked until the transaction ends. Token creation and ingest take it first, so one user's
+     * concurrent requests serialise here.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<User> findForUpdateById(Long id);
+
     /** Enables or disables an account; callers revoke the sessions of a disabled one. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -173,7 +173,8 @@ class AdminOnlyAccountIT {
                 .andExpect(content().string(containsString("action=\"/settings/password\"")))
                 .andExpect(content().string(not(containsString("/settings/ai"))))
                 .andExpect(content().string(not(containsString("Lectura de recibos con IA"))))
-                .andExpect(content().string(not(containsString("/settings/currency"))));
+                .andExpect(content().string(not(containsString("/settings/currency"))))
+                .andExpect(content().string(not(containsString("/settings/ingest-tokens"))));
     }
 
     @Test
@@ -182,6 +183,7 @@ class AdminOnlyAccountIT {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("action=\"/settings/ai\"")))
                 .andExpect(content().string(containsString("action=\"/settings/currency\"")))
+                .andExpect(content().string(containsString("action=\"/settings/ingest-tokens\"")))
                 .andExpect(content().string(containsString("action=\"/settings/password\"")));
     }
 
@@ -193,6 +195,8 @@ class AdminOnlyAccountIT {
         mockMvc.perform(post("/settings/ai/delete").with(user(admin)).with(csrf()))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"));
         mockMvc.perform(post("/settings/currency").with(user(admin)).with(csrf()).param("currency", "ARS"))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"));
+        mockMvc.perform(post("/settings/ingest-tokens").with(user(admin)).with(csrf()).param("label", "phone"))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_ai_settings", Integer.class)).isZero();
