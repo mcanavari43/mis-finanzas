@@ -71,6 +71,16 @@ class ProdProfileConfigTest {
     }
 
     @Test
+    void sessionsAreNeverPersistedSoAFlashedIngestTokenSecretCannotReachDisk() {
+        runner.withPropertyValues("spring.profiles.active=prod").run(context ->
+                assertThat(context.getEnvironment().getProperty("server.servlet.session.persistent", Boolean.class, false))
+                        .isFalse());
+        runner.run(context ->
+                assertThat(context.getEnvironment().getProperty("server.servlet.session.persistent", Boolean.class, false))
+                        .isFalse());
+    }
+
+    @Test
     void prodProfileDoesNotSwitchOnTheH2BackupJob() {
         runner.withPropertyValues("spring.profiles.active=prod").run(context ->
                 assertThat(context.getEnvironment().getProperty("app.backup.enabled", Boolean.class, false)).isFalse());

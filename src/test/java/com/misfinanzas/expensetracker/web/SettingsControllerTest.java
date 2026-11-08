@@ -5,6 +5,11 @@ import com.misfinanzas.expensetracker.domain.AiProvider;
 import com.misfinanzas.expensetracker.service.AiSettingsRejectedException;
 import com.misfinanzas.expensetracker.service.AiSettingsService;
 import com.misfinanzas.expensetracker.service.AiSettingsService.AiSettingsView;
+import com.misfinanzas.expensetracker.service.IngestTokenRejectedException;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
+import com.misfinanzas.expensetracker.domain.IngestToken;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MvcResult;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
@@ -22,6 +27,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +80,9 @@ class SettingsControllerTest {
 
     @MockitoBean
     private com.misfinanzas.expensetracker.service.AdminResetNoticeService resetNotice;
+
+    @MockitoBean
+    private IngestTokenService ingestTokens;
 
     @Test
     void currencySectionOffersAutomaticFirst_showingWhatItResolvesToInThisBrowser() throws Exception {
@@ -466,5 +477,165 @@ class SettingsControllerTest {
         mockMvc.perform(get("/settings").with(user(TestUsers.principal(2))))
                 .andExpect(model().attributeDoesNotExist("adminResetNotice"))
                 .andExpect(content().string(not(containsString("enlace emitido por el administrador"))));
+    }
+
+    private static final String RAW_TOKEN = "Zk3-aB9_Qw7xYt2LmN5pRs8VuC1dEf4GhJ6kOq0TiA";
+
+    private static IngestToken token(long id, String label, boolean used, boolean revoked) {
+        IngestToken row = new IngestToken(7L, "h".repeat(64), label, "es", "Europe/Rome",
+                Instant.parse("2026-10-10T10:00:00Z"));
+        ReflectionTestUtils.setField(row, "id", id);
+        if (used) {
+            ReflectionTestUtils.setField(row, "lastUsedAt", Instant.parse("2026-10-12T10:00:00Z"));
+        }
+        if (revoked) {
+            row.revoke(Instant.parse("2026-10-13T10:00:00Z"));
+        }
+        return row;
+    }
+
+    @Test
+    void thePageListsActiveAndRevokedTokensWithTheirLastUseOrNever() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        when(ingestTokens.all(7L)).thenReturn(List.of(token(1, "Pixel", false, false), token(2, "Old phone", true, true)));
+
+        String html = mockMvc.perform(get("/settings").with(user(TestUsers.principal(7))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("action=\"/settings/ingest-tokens\"")))
+                .andExpect(content().string(containsString("action=\"/settings/ingest-tokens/1/revoke\"")))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("Pixel", "Old phone", "Activo", "Revocado");
+        assertThat(html).doesNotContain("action=\"/settings/ingest-tokens/2/revoke\"");
+        assertThat(html.split("Nunca", -1)).hasSize(2);
+    }
+
+    @Test
+    void withoutTokensThePageSaysSoAndShowsNoRawToken() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(7))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Todavía no creaste ningún token")))
+                .andExpect(content().string(not(containsString("id=\"ingestTokenRaw\""))));
+    }
+
+    @Test
+    void creatingATokenSnapshotsTheLanguageAndTheTimeZoneOfTheBrowser() throws Exception {
+        when(ingestTokens.create(anyLong(), any(), any(), any())).thenReturn(new IngestTokenService.Created(3, RAW_TOKEN));
+
+        mockMvc.perform(post("/settings/ingest-tokens").with(csrf()).with(user(TestUsers.principal(7)))
+                        .header("Accept-Language", "it")
+                        .cookie(new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires"))
+                        .param("label", "My phone"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings#ingest-tokens"));
+
+        verify(ingestTokens).create(eq(7L), eq("My phone"), argThat(locale -> "it".equals(locale.getLanguage())),
+                eq(ZoneId.of("America/Argentina/Buenos_Aires")));
+    }
+
+    @Test
+    void withoutATimeZoneCookieTheDefaultZoneIsSnapshotted() throws Exception {
+        when(ingestTokens.create(anyLong(), any(), any(), any())).thenReturn(new IngestTokenService.Created(3, RAW_TOKEN));
+
+        mockMvc.perform(post("/settings/ingest-tokens").with(csrf()).with(user(TestUsers.principal(7)))
+                        .param("label", "My phone"))
+                .andExpect(status().is3xxRedirection());
+
+        verify(ingestTokens).create(eq(7L), eq("My phone"), any(), eq(ZoneId.of("Europe/Rome")));
+    }
+
+    @Test
+    void theRawTokenIsShownOnceAfterTheRedirectAndNeverOnTheNextVisit() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        when(ingestTokens.create(anyLong(), any(), any(), any())).thenReturn(new IngestTokenService.Created(3, RAW_TOKEN));
+        MockHttpSession session = new MockHttpSession();
+
+        MvcResult created = mockMvc.perform(post("/settings/ingest-tokens").with(csrf())
+                        .with(user(TestUsers.principal(7))).session(session).param("label", "My phone"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("ingestTokenRaw", RAW_TOKEN))
+                .andReturn();
+        assertThat(created.getResponse().getRedirectedUrl()).doesNotContain(RAW_TOKEN);
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(7))).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(RAW_TOKEN)))
+                .andExpect(content().string(containsString("id=\"ingestTokenRaw\"")))
+                .andExpect(content().string(containsString("data-copy-target=\"ingestTokenRaw\"")));
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(7))).session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString(RAW_TOKEN))));
+    }
+
+    @Test
+    void theRawTokenIsNeverLogged(CapturedOutput output) throws Exception {
+        when(ingestTokens.create(anyLong(), any(), any(), any())).thenReturn(new IngestTokenService.Created(3, RAW_TOKEN));
+
+        mockMvc.perform(post("/settings/ingest-tokens").with(csrf()).with(user(TestUsers.principal(7)))
+                .param("label", "My phone"));
+
+        assertThat(output.getAll()).doesNotContain(RAW_TOKEN);
+    }
+
+    @Test
+    void reachingTheLimitIsAFieldErrorAndNothingIsShown() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        when(ingestTokens.create(anyLong(), any(), any(), any()))
+                .thenThrow(new IngestTokenRejectedException("settings.ingest.limit"));
+
+        mockMvc.perform(post("/settings/ingest-tokens").with(csrf()).with(user(TestUsers.principal(7)))
+                        .param("label", "sixth"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("settings"))
+                .andExpect(model().attributeHasFieldErrorCode("ingestForm", "label", "settings.ingest.limit"))
+                .andExpect(content().string(containsString("Ya tenés 5 tokens activos")))
+                .andExpect(content().string(not(containsString("id=\"ingestTokenRaw\""))));
+    }
+
+    @Test
+    void anInvalidLabelIsAFieldError() throws Exception {
+        when(aiSettings.find(7L)).thenReturn(Optional.empty());
+        when(ingestTokens.create(anyLong(), any(), any(), any()))
+                .thenThrow(new IngestTokenRejectedException("settings.ingest.label.invalid"));
+
+        mockMvc.perform(post("/settings/ingest-tokens").with(csrf()).with(user(TestUsers.principal(7)))
+                        .param("label", " "))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrorCode("ingestForm", "label", "settings.ingest.label.invalid"))
+                .andExpect(content().string(containsString("Escribí un nombre de 1 a 60 caracteres")));
+    }
+
+    @Test
+    void revokingATokenPassesTheCallerAndTheIdThenRedirectsWithANotice() throws Exception {
+        mockMvc.perform(post("/settings/ingest-tokens/5/revoke").with(csrf()).with(user(TestUsers.principal(7))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/settings#ingest-tokens"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("notice", "settings.ingest.revokedNotice"));
+
+        verify(ingestTokens).revoke(7L, 5L);
+    }
+
+    @Test
+    void revokingATokenOfAnotherUserIsRefusedWithoutRevealingAnything() throws Exception {
+        doThrow(new IngestTokenRejectedException("settings.ingest.notFound")).when(ingestTokens).revoke(7L, 99L);
+
+        mockMvc.perform(post("/settings/ingest-tokens/99/revoke").with(csrf()).with(user(TestUsers.principal(7))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                        .attribute("notice", "settings.ingest.notFound"));
+    }
+
+    @Test
+    void creatingOrRevokingATokenWithoutACsrfTokenIsForbidden() throws Exception {
+        mockMvc.perform(post("/settings/ingest-tokens").with(user(TestUsers.principal(7))).param("label", "x"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/settings/ingest-tokens/5/revoke").with(user(TestUsers.principal(7))))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(ingestTokens);
     }
 }
