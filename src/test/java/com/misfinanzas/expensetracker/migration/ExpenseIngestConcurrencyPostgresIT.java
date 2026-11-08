@@ -9,12 +9,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.SQLException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -66,8 +68,10 @@ class ExpenseIngestConcurrencyPostgresIT extends ExpenseIngestRaces {
             assertThat(locked.await(30, TimeUnit.SECONDS)).isTrue();
 
             // NOWAIT fails at once if another transaction holds the row: proof the lock clause reached PostgreSQL.
+            // JdbcTemplate leaves 55P03 (lock_not_available) uncategorized, so the SQL state is what is checked.
             assertThatThrownBy(() -> database.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE NOWAIT",
-                    owner)).isInstanceOf(PessimisticLockingFailureException.class);
+                    owner)).isInstanceOfSatisfying(DataAccessException.class, e -> assertThat(e.getMostSpecificCause())
+                    .isInstanceOfSatisfying(SQLException.class, sql -> assertThat(sql.getSQLState()).isEqualTo("55P03")));
         } finally {
             release.countDown();
             holder.get(30, TimeUnit.SECONDS);
