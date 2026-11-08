@@ -69,6 +69,14 @@ class AmountParserTest {
     }
 
     @Test
+    void aNarrowOrNonBreakingSpaceInsideTheDigitsIsRejected() {
+        assertRejected("1 234,56", AmountRejectedException.INVALID_AMOUNT);
+        assertRejected("1 234,56", AmountRejectedException.INVALID_AMOUNT);
+        assertRejected("1 234,56", AmountRejectedException.INVALID_AMOUNT);
+        assertThat(text(" 12,50 ")).isEqualByComparingTo("12.50");
+    }
+
+    @Test
     void stripsOneCurrencyTokenAndReportsItAsAHint() {
         assertThat(AmountParser.parseText("€10,50")).isEqualTo(new ParsedAmount(new BigDecimal("10.50"), "EUR", false));
         assertThat(AmountParser.parseText("10,50 €").currencyOrNull()).isEqualTo("EUR");

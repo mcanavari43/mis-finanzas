@@ -120,9 +120,44 @@ class IngestRequestReaderTest {
     }
 
     @Test
-    void aFutureDateIsAccepted() {
-        assertThat(read("{\"amount\":5,\"merchant\":\"Bar\",\"date\":\"2999-01-01\"}").date())
-                .isEqualTo(LocalDate.of(2999, 1, 1));
+    void theDatesAtTheEdgesOfTheLedgerYearsAreAccepted() {
+        assertThat(read("{\"amount\":5,\"merchant\":\"Bar\",\"date\":\"1900-01-01\"}").date())
+                .isEqualTo(LocalDate.of(1900, 1, 1));
+        assertThat(read("{\"amount\":5,\"merchant\":\"Bar\",\"date\":\"2200-12-31\"}").date())
+                .isEqualTo(LocalDate.of(2200, 12, 31));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1899-12-31", "2201-01-01", "2999-01-01", "+999999999-12-31", "-999999999-01-01",
+            "0000-01-01", "-0001-06-15"})
+    void aDateOutsideTheLedgerYearsIsMalformed(String date) {
+        assertMalformed("{\"amount\":5,\"merchant\":\"Bar\",\"date\":\"" + date + "\"}");
+    }
+
+    @Test
+    void aMalformedRequestCarriesAStableCodeAndNeverQuotesTheBody() {
+        String secret = "s3cr3t-merchant-text";
+
+        assertThat(MalformedIngestRequestException.MALFORMED_REQUEST).isEqualTo("malformed_request");
+        assertThatThrownBy(() -> read("{\"amount\":5,\"merchant\":\"" + secret + "\", \"date\": nope-" + secret + "}"))
+                .isInstanceOfSatisfying(MalformedIngestRequestException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo("malformed_request");
+                    assertThat(e.getMessage()).doesNotContain(secret);
+                    assertThat(e.getCause()).isNull();
+                });
+        assertThatThrownBy(() -> read("{\"amount\":5,\"merchant\":\"Bar\",\"date\":\"" + secret + "\"}"))
+                .isInstanceOfSatisfying(MalformedIngestRequestException.class, e -> {
+                    assertThat(e.getMessage()).doesNotContain(secret);
+                    assertThat(e.getCause()).isNull();
+                });
+    }
+
+    @Test
+    void aNumberLiteralOfOverAThousandDigitsIsMalformedNotAServerError() {
+        String digits = "9".repeat(1001);
+
+        assertMalformed("{\"amount\":" + digits + ",\"merchant\":\"Bar\"}");
+        assertMalformed("{\"amount\":0." + digits + ",\"merchant\":\"Bar\"}");
     }
 
     @Test

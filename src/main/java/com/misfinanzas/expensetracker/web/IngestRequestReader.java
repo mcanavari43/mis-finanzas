@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.type.LogicalType;
 import com.misfinanzas.expensetracker.service.IngestExpense;
+import com.misfinanzas.expensetracker.service.InstallmentPlan;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -66,8 +67,8 @@ public class IngestRequestReader {
         }
         try {
             return mapper.readValue(body, IngestExpenseRequest.class);
-        } catch (JsonProcessingException e) {
-            throw new MalformedIngestRequestException("body is not a valid request", e);
+        } catch (JsonProcessingException e) { // not chained: its message can echo the body
+            throw new MalformedIngestRequestException("body is not a valid request");
         }
     }
 
@@ -76,9 +77,14 @@ public class IngestRequestReader {
             return null;
         }
         try {
-            return LocalDate.parse(date);
+            LocalDate parsed = LocalDate.parse(date);
+            if (parsed.getYear() < InstallmentPlan.MIN_YEAR || parsed.getYear() > InstallmentPlan.MAX_YEAR) {
+                throw new MalformedIngestRequestException("date year must be between " + InstallmentPlan.MIN_YEAR
+                        + " and " + InstallmentPlan.MAX_YEAR);
+            }
+            return parsed;
         } catch (DateTimeParseException e) {
-            throw new MalformedIngestRequestException("date must be yyyy-MM-dd", e);
+            throw new MalformedIngestRequestException("date must be yyyy-MM-dd");
         }
     }
 
