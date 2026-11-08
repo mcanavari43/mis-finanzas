@@ -752,6 +752,24 @@ MAIL_FROM=no-reply@mail.<your domain>
 - The address of the account is sent to the email provider, only to deliver
   the link; the privacy notice says so.
 
+### 13.15 Analytics (APP_ANALYTICS_HOST, APP_ANALYTICS_WEBSITE_ID)
+
+Cookieless pageview and funnel analytics through a self-hosted Umami (the
+`analytics` repository). It is **off** unless both variables are set.
+
+- `APP_ANALYTICS_HOST`: a bare `https` origin such as
+  `https://analytics.omnigestion.app` (lowercase host, optional port, no path,
+  query or credentials). `APP_ANALYTICS_WEBSITE_ID`: the UUID of the website
+  created in Umami.
+- Both empty (the default in `deploy/prod/.env.example`) keeps the app exactly
+  as before. Setting only one aborts startup with a message naming both
+  variables; an invalid value aborts it too and is never echoed.
+- Only prod passes them; staging stays disabled.
+- Set them **only after** the analytics host answers on `/script.js` and the
+  release that renders the tracker is deployed. The value feeds the
+  `Content-Security-Policy` header, so it is validated strictly.
+- Rollback: clear both variables and redeploy. No code revert is needed.
+
 ## 14. Production cutover to the multi-user instance
 
 Replaces the interim instance (section 13: one user, H2 file, nginx basic auth)
