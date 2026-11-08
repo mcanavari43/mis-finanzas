@@ -10,6 +10,8 @@ import org.springframework.security.web.authentication.AuthenticationFailureHand
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationFailureHandler;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
 
 import java.io.IOException;
 import java.time.Clock;
@@ -60,14 +62,34 @@ public final class LoginOutcomeHandlers {
     }
 
     public AuthenticationSuccessHandler success(String defaultTargetUrl) {
+        return success(defaultTargetUrl, null);
+    }
+
+    /**
+     * An ADMIN goes to {@link AdminOnlyAccess#HOME} unless they were sent to the login page from a page they may
+     * open (a saved request to a finance page is dropped); everyone else continues to the page that was asked for.
+     */
+    public AuthenticationSuccessHandler success(String defaultTargetUrl, AdminOnlyAccess adminAccess) {
         SavedRequestAwareAuthenticationSuccessHandler redirect = new SavedRequestAwareAuthenticationSuccessHandler();
         redirect.setDefaultTargetUrl(defaultTargetUrl);
+        SavedRequestAwareAuthenticationSuccessHandler adminRedirect =
+                new SavedRequestAwareAuthenticationSuccessHandler();
+        adminRedirect.setDefaultTargetUrl(AdminOnlyAccess.HOME);
+        HttpSessionRequestCache cache = new HttpSessionRequestCache();
         return (request, response, authentication) -> {
             LoginEmailMemory.recall(request); // forget any email kept from an earlier failed attempt
             limiter.clear(LoginThrottleFilter.emailKey(authentication.getName(), request.getRemoteAddr()));
             if (authentication.getPrincipal() instanceof AppUserPrincipal principal) {
                 users.recordLogin(principal.getUserId(), clock.instant());
                 onSignIn.accept(request, principal);
+            }
+            if (adminAccess != null && AdminOnlyAccess.isAdmin(authentication)) {
+                SavedRequest saved = cache.getRequest(request, response);
+                if (saved != null && !adminAccess.allowsUrl(saved.getRedirectUrl())) {
+                    cache.removeRequest(request, response);
+                }
+                adminRedirect.onAuthenticationSuccess(request, response, authentication);
+                return;
             }
             redirect.onAuthenticationSuccess(request, response, authentication);
         };

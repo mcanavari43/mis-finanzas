@@ -4,8 +4,10 @@
 #   Deploy script tests ───────────┘                  (skipped unless STAGING_ENABLED)   (skipped unless enabled)
 #
 # Staging (staging.finanzas.omnigestion.app, port 9204) runs the production
-# profile on its own PostgreSQL with test data, and its E2E signs in with a
-# dedicated account (E2E_EMAIL / E2E_PASSWORD). Both staging jobs are SKIPPED
+# profile on its own PostgreSQL with test data, and its E2E signs in with two
+# dedicated accounts: the admin (E2E_EMAIL / E2E_PASSWORD) and a normal user
+# (E2E_USER_EMAIL / E2E_USER_PASSWORD), because an admin account never sees the
+# finance app. Both staging jobs are SKIPPED
 # until the repository variable STAGING_ENABLED is 'true' (deploy/README.md,
 # section 15), so this workflow keeps working before the VPS side exists.
 #
@@ -282,8 +284,8 @@ jobs:
     # Each browser takes under 2 minutes (setup included); 3 of them are the
     # readiness wait's own cap.
     timeout-minutes: 12
-    # E2E_EMAIL / E2E_PASSWORD: secrets of the `staging` environment once those
-    # are available, until then repository secrets of the same name.
+    # E2E_EMAIL / E2E_PASSWORD (admin) and E2E_USER_EMAIL / E2E_USER_PASSWORD (user): secrets of the
+    # `staging` environment once those are available, until then repository secrets of the same name.
     environment:
       name: staging
       url: https://staging.finanzas.omnigestion.app
@@ -348,9 +350,15 @@ jobs:
           PROJECT: ${{ matrix.project }}
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
+          E2E_USER_PASSWORD: ${{ secrets.E2E_USER_PASSWORD }}
         run: |
           if [ -z "$E2E_EMAIL" ] || [ -z "$E2E_PASSWORD" ]; then
             echo "::error::E2E_EMAIL or E2E_PASSWORD is not set"
+            exit 1
+          fi
+          if [ -z "$E2E_USER_EMAIL" ] || [ -z "$E2E_USER_PASSWORD" ]; then
+            echo "::error::E2E_USER_EMAIL or E2E_USER_PASSWORD is not set"
             exit 1
           fi
           npx playwright test tests/staging --project="$PROJECT" --reporter=list
