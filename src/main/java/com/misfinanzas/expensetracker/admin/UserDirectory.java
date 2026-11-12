@@ -4,8 +4,6 @@ import com.misfinanzas.expensetracker.admin.AdminAccountService.ResetView;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.UserView;
 import com.misfinanzas.expensetracker.domain.UserRole;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -21,8 +19,6 @@ public final class UserDirectory {
 
     /** How long without signing in before an enabled account counts as inactive. */
     static final Duration INACTIVE_AFTER = Duration.ofDays(30);
-
-    static final int MAX_QUERY_LENGTH = 254;
 
     /** Any number of up to 18 digits fits a long; a longer one cannot be an account id. */
     private static final int MAX_ID_DIGITS = 18;
@@ -106,10 +102,9 @@ public final class UserDirectory {
     public record FilterCount(Filter filter, long count) {
     }
 
-    /** The search term: trimmed, cut to {@value #MAX_QUERY_LENGTH} characters, empty when there is none. */
+    /** The search term: trimmed, cut to {@value AdminParams#MAX_QUERY_LENGTH} characters, empty when there is none. */
     static String normalize(String query) {
-        String term = query == null ? "" : query.strip();
-        return term.length() > MAX_QUERY_LENGTH ? term.substring(0, MAX_QUERY_LENGTH) : term;
+        return AdminParams.normalizeQuery(query);
     }
 
     /**
@@ -177,22 +172,7 @@ public final class UserDirectory {
         }
 
         private static String url(Filter filter, String query, Long selected) {
-            StringBuilder url = new StringBuilder(USERS);
-            if (filter != Filter.ALL) {
-                append(url, "filter", filter.param());
-            }
-            if (!query.isEmpty()) {
-                append(url, "q", query);
-            }
-            if (selected != null) {
-                append(url, "selected", String.valueOf(selected));
-            }
-            return url.toString();
-        }
-
-        private static void append(StringBuilder url, String name, String value) {
-            url.append(url.indexOf("?") < 0 ? '?' : '&').append(name).append('=')
-                    .append(URLEncoder.encode(value, StandardCharsets.UTF_8));
+            return AdminParams.url(USERS, filter == Filter.ALL ? null : filter.param(), query, selected);
         }
     }
 }

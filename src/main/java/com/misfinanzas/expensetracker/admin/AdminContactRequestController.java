@@ -54,7 +54,7 @@ public class AdminContactRequestController {
     @GetMapping
     public String list(@RequestParam(name = "filter", required = false) String filter,
                        @RequestParam(name = "selected", required = false) String selected, Model model) {
-        return page(FILTER_ALL.equals(filter), parseId(selected), model);
+        return page(FILTER_ALL.equals(filter), AdminParams.parseId(selected), model);
     }
 
     /** Sends an invitation for a request that has none, or whose invitation expired or was revoked. */
@@ -66,11 +66,11 @@ public class AdminContactRequestController {
         Optional<Row> row = requests.find(id);
         if (row.isEmpty()) {
             redirect.addFlashAttribute("error", "admin.requests.notFound");
-            return redirectTo(all, null);
+            return redirectTo(all, null, redirect);
         }
         if (!row.get().invitation().canInvite()) {
             redirect.addFlashAttribute("error", "admin.requests.invite.notNeeded");
-            return redirectTo(all, id);
+            return redirectTo(all, id, redirect);
         }
         ContactRequest request = row.get().request();
         IssuedLink issued = accounts.issueInvitation(adminId, request.getName());
@@ -79,7 +79,7 @@ public class AdminContactRequestController {
             accounts.revokeInvitation(adminId, issued.id());
             boolean exists = requests.find(id).isPresent();
             redirect.addFlashAttribute("error", exists ? "admin.requests.invite.notNeeded" : "admin.requests.notFound");
-            return redirectTo(all, exists ? id : null);
+            return redirectTo(all, exists ? id : null, redirect);
         }
 
         Locale language = Locale.forLanguageTag(request.getLocale());
@@ -118,11 +118,11 @@ public class AdminContactRequestController {
         Optional<Boolean> handled = requests.toggleHandled(id);
         if (handled.isEmpty()) {
             redirect.addFlashAttribute("error", "admin.requests.notFound");
-            return redirectTo(all, null);
+            return redirectTo(all, null, redirect);
         }
         redirect.addFlashAttribute("notice",
                 handled.get() ? "admin.requests.handledNotice" : "admin.requests.openNotice");
-        return redirectTo(all, id);
+        return redirectTo(all, id, redirect);
     }
 
     @PostMapping("/delete")
@@ -133,7 +133,7 @@ public class AdminContactRequestController {
         } else {
             redirect.addFlashAttribute("error", "admin.requests.notFound");
         }
-        return redirectTo(FILTER_ALL.equals(filter), null);
+        return redirectTo(FILTER_ALL.equals(filter), null, redirect);
     }
 
     private String page(boolean all, Long selectedId, Model model) {
@@ -145,30 +145,8 @@ public class AdminContactRequestController {
         return "admin/requests";
     }
 
-    /** The id in {@code ?selected=}, or null when it is missing, not a number or not positive. */
-    private static Long parseId(String value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            long id = Long.parseLong(value.strip());
-            return id > 0 ? id : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     /** Back to the list, keeping the filter and the request the admin was looking at. */
-    private static String redirectTo(boolean all, Long selectedId) {
-        StringBuilder url = new StringBuilder("redirect:").append(REQUESTS);
-        String separator = "?";
-        if (all) {
-            url.append(separator).append("filter=").append(FILTER_ALL);
-            separator = "&";
-        }
-        if (selectedId != null) {
-            url.append(separator).append("selected=").append(selectedId);
-        }
-        return url.toString();
+    private static String redirectTo(boolean all, Long selectedId, RedirectAttributes redirect) {
+        return AdminParams.redirect(REQUESTS, all ? FILTER_ALL : null, "", selectedId, redirect);
     }
 }
