@@ -231,8 +231,8 @@ test.describe('staging: signed in as the E2E admin', () => {
     // The app keeps 5 requests per hour per address: one browser project is enough.
     test.skip(test.info().project.name !== 'desktop-chromium', 'runs in one project to stay under the hourly limit');
     const name = `E2E ${runTag(test.info())}`;
-    // A row of the requests list (a link to ?selected=<id>) and, once chosen, the request's detail panel.
-    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+    // A row of the requests table (its link opens ?selected=<id>) and, once chosen, the request's detail panel.
+    const row = page.getByRole('main').getByRole('row').filter({ hasText: name });
     const detail = page.getByRole('region', { name });
 
     try {
