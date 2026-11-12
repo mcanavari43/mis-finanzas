@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.web;
 
+import com.misfinanzas.expensetracker.security.IngestJsonErrors;
 import com.misfinanzas.expensetracker.security.IngestPayloadTooLargeException;
 import com.misfinanzas.expensetracker.service.AmountRejectedException;
 import com.misfinanzas.expensetracker.service.IngestTokenRevokedException;
@@ -56,6 +57,19 @@ class IngestErrorResolverTest {
         expect(new IngestTokenRevokedException(), 401, "unauthorized");
         expect(new DataIntegrityViolationException("second"), 500, "internal_error");
         expect(new IllegalStateException("boom"), 500, "internal_error");
+    }
+
+    @Test
+    void aRevokedTokenIsTheSame401AsEveryOtherOne() throws Exception {
+        MockHttpServletResponse expected = new MockHttpServletResponse();
+        IngestJsonErrors.unauthorized(new MockHttpServletRequest(), expected, null);
+
+        MockHttpServletResponse response = resolve("/api/ingest/expenses", "", new IngestTokenRevokedException());
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
+        assertThat(response.getContentType()).isEqualTo(expected.getContentType());
+        assertThat(response.getContentAsString()).isEqualTo(expected.getContentAsString());
     }
 
     @Test

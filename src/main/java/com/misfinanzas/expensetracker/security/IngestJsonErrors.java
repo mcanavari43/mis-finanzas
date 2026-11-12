@@ -41,7 +41,7 @@ public final class IngestJsonErrors {
         unauthorized(response);
     }
 
-    static void unauthorized(HttpServletResponse response) throws IOException {
+    public static void unauthorized(HttpServletResponse response) throws IOException {
         response.setHeader("WWW-Authenticate", "Bearer");
         write(response, HttpServletResponse.SC_UNAUTHORIZED, UNAUTHORIZED, "Missing or invalid token");
     }

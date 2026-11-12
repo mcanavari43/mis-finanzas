@@ -60,7 +60,8 @@ public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
             } else if (exception instanceof AmountRejectedException rejected) {
                 write(response, 422, rejected.getCode(), rejected.getMessage());
             } else if (exception instanceof IngestTokenRevokedException) {
-                write(response, 401, IngestJsonErrors.UNAUTHORIZED, "Missing or invalid token");
+                response.resetBuffer();
+                IngestJsonErrors.unauthorized(response); // identical to every other 401, challenge header included
             } else {
                 log.error("Ingest request failed", exception);
                 write(response, 500, IngestJsonErrors.INTERNAL_ERROR, "Unexpected error");
