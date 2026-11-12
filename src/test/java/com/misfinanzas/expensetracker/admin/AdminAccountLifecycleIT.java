@@ -182,7 +182,7 @@ class AdminAccountLifecycleIT {
                 "_csrf", get("/admin/users", boss).csrf()));
 
         assertThat(disabled.status()).isEqualTo(302);
-        assertThat(disabled.location()).endsWith("/admin/users");
+        assertThat(disabled.location()).endsWith("/admin/users?selected=" + idOf(ANA));
         Reply liveSession = get("/dashboard", ana);
         assertThat(liveSession.status()).isEqualTo(302);
         assertThat(liveSession.location()).endsWith("/login");
