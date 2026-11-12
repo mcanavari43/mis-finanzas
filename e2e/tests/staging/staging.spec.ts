@@ -210,13 +210,18 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(guest.getByRole('status').filter({ hasText: 'Cerraste la sesión' })).toBeVisible();
 
     // 4. The admin disables the account (there is no delete), so staging stays tidy.
+    // The table row links to the account's detail panel, a region named after the email.
     await page.goto('/admin/users');
-    const account = page.getByRole('listitem').filter({ hasText: invitee.email });
+    await page.getByRole('link', { name: invitee.email }).click();
+    const account = page.getByRole('region', { name: invitee.email });
     await expect(account).toContainText('Activa');
     page.once('dialog', (dialog) => dialog.accept());
     await account.getByRole('button', { name: 'Desactivar' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Cuenta desactivada' })).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: invitee.email })).toContainText('Desactivada');
+    await expect(page.getByRole('region', { name: invitee.email })).toContainText('Desactivada');
+    // Back on the list (a phone shows the detail alone), the row carries the new state too.
+    await page.goto('/admin/users?filter=disabled');
+    await expect(page.getByRole('main').locator('tr').filter({ hasText: invitee.email })).toContainText('Desactivada');
   });
 
   test('a visitor sends the "Quiero usarla" form and the admin sees and deletes it', async ({
