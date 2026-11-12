@@ -44,6 +44,12 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
         this.throttle = throttle;
     }
 
+    /** Anything outside {@code /api/ingest} is not this filter's business, whatever it carries. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !IngestPaths.isIngest(request);
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {

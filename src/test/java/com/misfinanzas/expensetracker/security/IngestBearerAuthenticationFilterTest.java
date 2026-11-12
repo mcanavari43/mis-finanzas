@@ -165,6 +165,35 @@ class IngestBearerAuthenticationFilterTest {
     }
 
     @Test
+    void aPathOutsideIngestPassesThroughUntouched() throws Exception {
+        for (String path : new String[]{"/dashboard", "/api/ingestx", "/api/other/ingest", "/API/INGEST/x"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+            request.setRemoteAddr("10.0.0.1");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(response.getStatus()).as(path).isEqualTo(200);
+        }
+        verify(chain, times(4)).doFilter(any(), any());
+        verify(tokens, never()).identify(anyString());
+        assertThat(throttle.isFailureBlocked("10.0.0.1")).isFalse();
+    }
+
+    @Test
+    void theBarePathAndThePathUnderAContextPathAreFiltered() throws Exception {
+        MockHttpServletRequest bare = new MockHttpServletRequest("POST", "/api/ingest");
+        bare.setRemoteAddr("10.0.0.1");
+        MockHttpServletRequest inContext = new MockHttpServletRequest("POST", "/app/api/ingest/expenses");
+        inContext.setContextPath("/app");
+        inContext.setRemoteAddr("10.0.0.1");
+
+        assertThat(run(bare).getStatus()).isEqualTo(401);
+        assertThat(run(inContext).getStatus()).isEqualTo(401);
+        verify(chain, never()).doFilter(any(), any());
+    }
+
+    @Test
     void theSixtyFirstRequestOfATokenIs429WithRetryAfter() throws Exception {
         when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         for (int i = 0; i < 60; i++) {

@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.security.IngestJsonErrors;
+import com.misfinanzas.expensetracker.security.IngestPaths;
 import com.misfinanzas.expensetracker.security.IngestPayloadTooLargeException;
 import com.misfinanzas.expensetracker.service.AmountRejectedException;
 import com.misfinanzas.expensetracker.service.IngestTokenRevokedException;
@@ -30,8 +31,6 @@ import java.io.IOException;
  */
 public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
 
-    static final String BASE = "/api/ingest";
-
     private static final Logger log = LoggerFactory.getLogger(IngestErrorResolver.class);
 
     @Override
@@ -42,7 +41,7 @@ public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
     @Override
     public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response, Object handler,
                                          Exception exception) {
-        if (!isIngestPath(request)) {
+        if (!IngestPaths.isIngest(request)) {
             return null;
         }
         try {
@@ -70,12 +69,6 @@ public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
             log.warn("Could not write the ingest error response: {}", e.getClass().getSimpleName());
         }
         return new ModelAndView(); // handled: the response is complete
-    }
-
-    private static boolean isIngestPath(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        String path = uri.substring(Math.min(request.getContextPath().length(), uri.length()));
-        return path.equals(BASE) || path.startsWith(BASE + "/");
     }
 
     private static boolean hasCause(Throwable error, Class<? extends Throwable> type) {
