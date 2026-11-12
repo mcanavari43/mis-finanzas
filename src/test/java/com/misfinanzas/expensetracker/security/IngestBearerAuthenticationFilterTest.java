@@ -60,7 +60,7 @@ class IngestBearerAuthenticationFilterTest {
 
     @Test
     void everyKindOfFailureIsTheSameByteIdentical401() throws Exception {
-        when(tokens.authenticate(UNKNOWN)).thenReturn(Optional.empty()); // unknown, revoked or disabled owner
+        when(tokens.identify(UNKNOWN)).thenReturn(Optional.empty()); // unknown, revoked or disabled owner
         String[] headers = {null, "Bearer", "Basic abc", "Bearer short", "Bearer " + TOKEN + "x", "Bearer " + UNKNOWN};
 
         for (String header : headers) {
@@ -79,7 +79,7 @@ class IngestBearerAuthenticationFilterTest {
         MockHttpServletResponse response = run(request("Bearer " + "A".repeat(10_000), "10.0.0.1"));
 
         assertThat(response.getStatus()).isEqualTo(401);
-        verify(tokens, never()).authenticate(anyString());
+        verify(tokens, never()).identify(anyString());
     }
 
     @Test
@@ -90,7 +90,7 @@ class IngestBearerAuthenticationFilterTest {
         request.setContent(("{\"token\":\"" + TOKEN + "\"}").getBytes());
 
         assertThat(run(request).getStatus()).isEqualTo(401);
-        verify(tokens, never()).authenticate(anyString());
+        verify(tokens, never()).identify(anyString());
     }
 
     @Test
@@ -108,7 +108,7 @@ class IngestBearerAuthenticationFilterTest {
 
     @Test
     void anAddressOverItsFailureBudgetIsRefusedBeforeAnyTokenLookup() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         for (int i = 0; i < 20; i++) {
             run(request(null, "10.0.0.1"));
         }
@@ -120,13 +120,13 @@ class IngestBearerAuthenticationFilterTest {
         assertThat(withValidToken.getStatus()).isEqualTo(429);
         assertThat(withGuess.getStatus()).isEqualTo(429);
         assertThat(otherAddress.getStatus()).isEqualTo(200);
-        verify(tokens, never()).authenticate(UNKNOWN);
-        verify(tokens, times(1)).authenticate(TOKEN); // only the request from the other address
+        verify(tokens, never()).identify(UNKNOWN);
+        verify(tokens, times(1)).identify(TOKEN); // only the request from the other address
     }
 
     @Test
     void aSuccessfulAuthenticationSetsTheIdentityAndContinues() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         doAnswer(invocation -> {
             var authentication = SecurityContextHolder.getContext().getAuthentication();
             assertThat(authentication).isInstanceOf(IngestAuthentication.class);
@@ -143,7 +143,7 @@ class IngestBearerAuthenticationFilterTest {
 
     @Test
     void theSixtyFirstRequestOfATokenIs429WithRetryAfter() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         for (int i = 0; i < 60; i++) {
             assertThat(run(request("Bearer " + TOKEN, "10.0.0.1")).getStatus()).isEqualTo(200);
         }
@@ -155,8 +155,23 @@ class IngestBearerAuthenticationFilterTest {
     }
 
     @Test
+    void aTokenOverItsLimitIs429WithoutBeingStampedAsUsed() throws Exception {
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        for (int i = 0; i < 60; i++) {
+            run(request("Bearer " + TOKEN, "10.0.0.1"));
+        }
+        verify(tokens, times(60)).markUsed(IDENTITY);
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(429);
+        verify(tokens, times(60)).markUsed(IDENTITY); // the 61st did not write
+        verify(tokens, never()).authenticate(anyString());
+    }
+
+    @Test
     void aBodyOverSixteenKilobytesIs413WithoutReachingTheController() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         MockHttpServletRequest request = request("Bearer " + TOKEN, "10.0.0.1");
         request.setContent(new byte[16 * 1024 + 1]);
 
@@ -169,7 +184,7 @@ class IngestBearerAuthenticationFilterTest {
 
     @Test
     void anUnexpectedFailureIsAJson500ThatNeverEchoesTheToken() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenThrow(new IllegalStateException("db down for " + TOKEN));
+        when(tokens.identify(TOKEN)).thenThrow(new IllegalStateException("db down for " + TOKEN));
 
         MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
 

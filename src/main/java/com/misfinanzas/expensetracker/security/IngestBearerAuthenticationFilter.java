@@ -63,6 +63,7 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
                 IngestJsonErrors.write(response, 429, IngestJsonErrors.RATE_LIMITED, "Too many requests for this token");
                 return;
             }
+            tokens.markUsed(identity.get()); // only a request within its limit writes
             if (request.getContentLengthLong() > MAX_BODY_BYTES) {
                 IngestJsonErrors.write(response, 413, IngestJsonErrors.PAYLOAD_TOO_LARGE, "Request body is too large");
                 return;
@@ -87,7 +88,7 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
             return Optional.empty();
         }
         Matcher matcher = BEARER.matcher(header);
-        return matcher.matches() ? tokens.authenticate(matcher.group(1)) : Optional.empty();
+        return matcher.matches() ? tokens.identify(matcher.group(1)) : Optional.empty();
     }
 
     private void refuseFailure(HttpServletResponse response, String address) throws IOException {
