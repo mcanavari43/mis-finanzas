@@ -27,6 +27,7 @@ import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
+import com.misfinanzas.expensetracker.service.ExpenseIngestService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
@@ -147,6 +148,18 @@ public class ServiceConfig {
                                                  @Value("${app.default-zone:Europe/Rome}") String defaultZone) {
         return new IngestTokenService(tokens, lookup, users, codec, transactionManager, clock,
                 ViewerZoneResolver.withDefault(defaultZone).defaultZone());
+    }
+
+    /** Stores the expenses posted to the ingest endpoint, once each. */
+    @Bean
+    public ExpenseIngestService expenseIngestService(TransactionService transactionService,
+                                                     TransactionRepository transactionRepository,
+                                                     IngestTokenRepository tokens, UserRepository users,
+                                                     CategoryNormalizer categoryNormalizer,
+                                                     DefaultCurrencyService defaultCurrencyService,
+                                                     PlatformTransactionManager transactionManager, Clock clock) {
+        return new ExpenseIngestService(transactionService, transactionRepository, tokens, users, categoryNormalizer,
+                defaultCurrencyService, transactionManager, clock);
     }
 
     /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
