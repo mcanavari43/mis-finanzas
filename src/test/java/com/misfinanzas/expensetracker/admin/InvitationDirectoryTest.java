@@ -2,7 +2,7 @@ package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.InvitationView;
 import com.misfinanzas.expensetracker.admin.InvitationDirectory.Filter;
-import com.misfinanzas.expensetracker.admin.InvitationDirectory.Row;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.InvitationRow;
 import com.misfinanzas.expensetracker.admin.InvitationDirectory.Status;
 import org.junit.jupiter.api.Test;
 
@@ -32,8 +32,8 @@ class InvitationDirectoryTest {
 
     @Test
     void onlyAPendingInvitationHasActions() {
-        assertThat(Row.of(view("a", LATER, null, null), NOW).pending()).isTrue();
-        assertThat(Row.of(view("a", LATER, null, BEFORE), NOW).pending()).isFalse();
+        assertThat(InvitationRow.of(view("a", LATER, null, null), NOW).pending()).isTrue();
+        assertThat(InvitationRow.of(view("a", LATER, null, BEFORE), NOW).pending()).isFalse();
     }
 
     @Test

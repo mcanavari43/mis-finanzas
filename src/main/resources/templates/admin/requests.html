@@ -60,7 +60,7 @@
                         </tr>
                         </thead>
                         <tbody>
-                        <tr th:each="entry : ${rows}" th:with="row=${entry.row()}, r=${row.request()}"
+                        <tr th:each="requestRow : ${rows}" th:with="row=${requestRow.row()}, r=${row.request()}"
                             th:attr="aria-current=${selectedRequest != null and selectedRequest.row().request().id == r.id} ? 'true' : null">
                             <td>
                                 <a class="admin-who" th:href="@{${links.select(r.id)}}">
@@ -79,8 +79,8 @@
                                 <time th:datetime="${dateTime.iso(r.createdAt)}" th:title="${dateTime.absolute(r.createdAt)}"
                                       th:text="${dateTime.format(r.createdAt)}">hace 2 h</time>
                             </td>
-                            <td><span class="admin-tag" th:classappend="${'admin-tag-' + entry.status().key()}"
-                                      th:text="#{'admin.requests.' + ${entry.status().key()}}">Not answered</span></td>
+                            <td><span class="admin-tag" th:classappend="${'admin-tag-' + requestRow.status().tag()}"
+                                      th:text="#{'admin.requests.status.' + ${requestRow.status().name()}}">Not answered</span></td>
                         </tr>
                         </tbody>
                     </table>
@@ -107,8 +107,8 @@
                                       th:title="${dateTime.absolute(r.createdAt)}" th:text="${dateTime.format(r.createdAt)}">hace 2 h</time>
                             </p>
                             <p class="admin-status">
-                                <span class="admin-tag" th:classappend="${'admin-tag-' + selectedRequest.status().key()}"
-                                      th:text="#{'admin.requests.' + ${selectedRequest.status().key()}}">Not answered</span>
+                                <span class="admin-tag" th:classappend="${'admin-tag-' + selectedRequest.status().tag()}"
+                                      th:text="#{'admin.requests.status.' + ${selectedRequest.status().name()}}">Not answered</span>
                             </p>
                         </div>
                     </header>

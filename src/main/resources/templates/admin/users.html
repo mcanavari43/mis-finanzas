@@ -22,7 +22,7 @@
                     <a class="admin-segmented-option" th:each="option : ${filterCounts}"
                        th:href="@{${links.filter(option.filter())}}"
                        th:attr="aria-current=${option.filter() == filter} ? 'true' : null">
-                        <span th:text="#{'admin.users.filter.' + ${option.filter().param()}}">All</span>
+                        <span th:text="#{'admin.users.filter.' + ${option.filter().key()}}">All</span>
                         <span class="admin-count-plain" th:text="${option.count()}">14</span>
                     </a>
                 </nav>

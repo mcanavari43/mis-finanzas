@@ -3,7 +3,7 @@ package com.misfinanzas.expensetracker.admin;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.InvitationView;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.admin.InvitationDirectory.Filter;
-import com.misfinanzas.expensetracker.admin.InvitationDirectory.Row;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.InvitationRow;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.domain.ContactAddress;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
@@ -206,7 +206,7 @@ public class AdminInvitationController {
         List<InvitationView> all = accounts.recentInvitations().stream()
                 .filter(invitation -> InvitationDirectory.matches(invitation, query)).toList();
         model.addAttribute("rows", (filter == Filter.ALL ? all : pending).stream()
-                .map(invitation -> Row.of(invitation, now)).toList());
+                .map(invitation -> InvitationRow.of(invitation, now)).toList());
         model.addAttribute("pendingCount", pending.size());
         model.addAttribute("allCount", all.size());
         model.addAttribute("filter", filter);
@@ -214,7 +214,7 @@ public class AdminInvitationController {
         model.addAttribute("links", InvitationDirectory.links(filter, query));
         // Any invitation may be selected, also one the filter or the search leaves out (just revoked, say).
         model.addAttribute("selectedInvitation", selectedId == null ? null
-                : accounts.invitation(selectedId).map(invitation -> Row.of(invitation, now)).orElse(null));
+                : accounts.invitation(selectedId).map(invitation -> InvitationRow.of(invitation, now)).orElse(null));
         model.addAttribute("section", "invitations");
         return "admin/invitations";
     }

@@ -1,8 +1,8 @@
 package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
-import com.misfinanzas.expensetracker.admin.RequestDirectory.Entry;
 import com.misfinanzas.expensetracker.admin.RequestDirectory.Filter;
+import com.misfinanzas.expensetracker.admin.RequestDirectory.RequestRow;
 import com.misfinanzas.expensetracker.domain.ContactChannel;
 import com.misfinanzas.expensetracker.domain.ContactRequest;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
@@ -146,7 +146,7 @@ public class AdminContactRequestController {
         // The counts follow the search, so each number is what its option lists.
         List<Row> open = requests.listOpen().stream().filter(row -> RequestDirectory.matches(row, query)).toList();
         List<Row> all = requests.list(true).stream().filter(row -> RequestDirectory.matches(row, query)).toList();
-        model.addAttribute("rows", (filter == Filter.ALL ? all : open).stream().map(Entry::of).toList());
+        model.addAttribute("rows", (filter == Filter.ALL ? all : open).stream().map(RequestRow::of).toList());
         model.addAttribute("openCount", open.size());
         model.addAttribute("allCount", all.size());
         model.addAttribute("filter", filter);
@@ -155,7 +155,7 @@ public class AdminContactRequestController {
         // Only an existing request is selected (any, also one the filter or search leaves out): an unknown id shows
         // the plain list.
         model.addAttribute("selectedRequest", selectedId == null ? null
-                : requests.find(selectedId).map(Entry::of).orElse(null));
+                : requests.find(selectedId).map(RequestRow::of).orElse(null));
         model.addAttribute("section", "requests");
         return "admin/requests";
     }

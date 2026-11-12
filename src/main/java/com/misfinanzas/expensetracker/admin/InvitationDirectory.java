@@ -22,12 +22,12 @@ public final class InvitationDirectory {
 
         /** {@code ?filter=all} is {@link #ALL}; anything else, missing included, is the default. */
         public static Filter parse(String value) {
-            return value != null && "all".equals(value.strip().toLowerCase(Locale.ROOT)) ? ALL : PENDING;
+            return AdminParams.isAll(value) ? ALL : PENDING;
         }
 
         /** The value of {@code ?filter=}; null for the default, which never travels. */
         public String param() {
-            return this == ALL ? "all" : null;
+            return this == ALL ? AdminParams.FILTER_ALL : null;
         }
     }
 
@@ -48,17 +48,17 @@ public final class InvitationDirectory {
             return invitation.expiresAt().isAfter(now) ? PENDING : EXPIRED;
         }
 
-        /** The CSS modifier of the tag: {@code admin-tag-<tag>}. */
+        /** The CSS modifier of the tag: {@code admin-tag-<tag>}; the text is {@code admin.invitations.status.<NAME>}. */
         public String tag() {
             return name().toLowerCase(Locale.ROOT);
         }
     }
 
     /** One invitation as the screen shows it. */
-    public record Row(InvitationView invitation, Status status) {
+    public record InvitationRow(InvitationView invitation, Status status) {
 
-        static Row of(InvitationView invitation, Instant now) {
-            return new Row(invitation, Status.of(invitation, now));
+        static InvitationRow of(InvitationView invitation, Instant now) {
+            return new InvitationRow(invitation, Status.of(invitation, now));
         }
 
         /** Only a pending invitation can be regenerated or revoked. */
@@ -72,8 +72,8 @@ public final class InvitationDirectory {
         if (term.isEmpty()) {
             return true;
         }
-        return invitation.label() != null
-                && invitation.label().toLowerCase(Locale.ROOT).contains(term.toLowerCase(Locale.ROOT));
+        String wanted = term.toLowerCase(Locale.ROOT);
+        return invitation.label() != null && invitation.label().toLowerCase(Locale.ROOT).contains(wanted);
     }
 
     static ListLinks links(Filter filter, String query) {

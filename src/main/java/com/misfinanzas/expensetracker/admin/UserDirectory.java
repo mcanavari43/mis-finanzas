@@ -45,8 +45,13 @@ public final class UserDirectory {
             return Arrays.stream(values()).filter(filter -> filter.name().equals(wanted)).findFirst().orElse(ALL);
         }
 
-        /** The value used in {@code ?filter=} and in the message keys. */
+        /** The value of {@code ?filter=}; null for the default, which never travels. */
         public String param() {
+            return this == ALL ? null : key();
+        }
+
+        /** The suffix of the option's message key ({@code admin.users.filter.<key>}). */
+        public String key() {
             return name().toLowerCase(Locale.ROOT);
         }
 
@@ -172,7 +177,7 @@ public final class UserDirectory {
         }
 
         private static String url(Filter filter, String query, Long selected) {
-            return AdminParams.url(USERS, filter == Filter.ALL ? null : filter.param(), query, selected);
+            return AdminParams.url(USERS, filter.param(), query, selected);
         }
     }
 }

@@ -22,12 +22,12 @@ public final class RequestDirectory {
 
         /** {@code ?filter=all} is {@link #ALL}; anything else, missing included, is the default. */
         public static Filter parse(String value) {
-            return value != null && "all".equals(value.strip().toLowerCase(Locale.ROOT)) ? ALL : OPEN;
+            return AdminParams.isAll(value) ? ALL : OPEN;
         }
 
         /** The value of {@code ?filter=}; null for the default, which never travels. */
         public String param() {
-            return this == ALL ? "all" : null;
+            return this == ALL ? AdminParams.FILTER_ALL : null;
         }
     }
 
@@ -42,17 +42,17 @@ public final class RequestDirectory {
             return row.handled() ? HANDLED : OPEN;
         }
 
-        /** The suffix of the message key ({@code admin.requests.<key>}) and of the CSS tag ({@code admin-tag-<key>}). */
-        public String key() {
+        /** The CSS modifier of the tag: {@code admin-tag-<tag>}; the text is {@code admin.requests.status.<NAME>}. */
+        public String tag() {
             return name().toLowerCase(Locale.ROOT);
         }
     }
 
     /** One request as the table shows it. */
-    public record Entry(Row row, Status status) {
+    public record RequestRow(Row row, Status status) {
 
-        static Entry of(Row row) {
-            return new Entry(row, Status.of(row));
+        static RequestRow of(Row row) {
+            return new RequestRow(row, Status.of(row));
         }
     }
 

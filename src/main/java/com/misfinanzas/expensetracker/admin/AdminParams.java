@@ -4,6 +4,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
  * The request parameters the admin list screens share: {@code filter} (null or omitted for the screen's default),
@@ -13,6 +14,9 @@ import java.nio.charset.StandardCharsets;
 final class AdminParams {
 
     static final int MAX_QUERY_LENGTH = 254;
+
+    /** The {@code ?filter=} value of the option that lists everything, on the screens whose default is narrower. */
+    static final String FILTER_ALL = "all";
 
     private AdminParams() {
     }
@@ -28,6 +32,11 @@ final class AdminParams {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /** Whether {@code ?filter=} names {@link #FILTER_ALL} (trimmed, any case); anything else is the default. */
+    static boolean isAll(String filter) {
+        return filter != null && FILTER_ALL.equals(filter.strip().toLowerCase(Locale.ROOT));
     }
 
     /** The search term: trimmed, cut to {@value #MAX_QUERY_LENGTH} characters, empty when there is none. */

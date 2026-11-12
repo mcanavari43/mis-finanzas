@@ -187,8 +187,7 @@ public class AdminUserController {
 
     /** Back to the list, keeping the filter, the search and the account the admin was looking at. */
     private static String redirectTo(String filter, String q, Long selectedId, RedirectAttributes redirect) {
-        Filter parsed = Filter.parse(filter);
-        return AdminParams.redirect("/admin/users", parsed == Filter.ALL ? null : parsed.param(),
-                UserDirectory.normalize(q), selectedId, redirect);
+        return AdminParams.redirect("/admin/users", Filter.parse(filter).param(), UserDirectory.normalize(q),
+                selectedId, redirect);
     }
 }

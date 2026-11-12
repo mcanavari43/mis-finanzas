@@ -40,7 +40,7 @@ class RequestDirectoryTest {
         assertThat(Status.of(row("Ana", "a@x.org", false, InvitationState.PENDING))).isEqualTo(Status.OPEN);
         assertThat(Status.of(row("Ana", "a@x.org", true, InvitationState.EXPIRED))).isEqualTo(Status.HANDLED);
         assertThat(Status.of(row("Ana", "a@x.org", true, InvitationState.ACCEPTED))).isEqualTo(Status.ACCEPTED);
-        assertThat(Status.ACCEPTED.key()).isEqualTo("accepted");
+        assertThat(Status.ACCEPTED.tag()).isEqualTo("accepted");
     }
 
     @Test

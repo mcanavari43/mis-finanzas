@@ -16,6 +16,14 @@ class AdminParamsTest {
     }
 
     @Test
+    void onlyAllInAnyCaseIsTheAllOption() {
+        assertThat(AdminParams.isAll(" ALL ")).isTrue();
+        for (String other : new String[] {null, "", "open", "//evil.example", "alll"}) {
+            assertThat(AdminParams.isAll(other)).as(other).isFalse();
+        }
+    }
+
+    @Test
     void theSearchIsTrimmedAndCut() {
         assertThat(AdminParams.normalizeQuery("  ana  ")).isEqualTo("ana");
         assertThat(AdminParams.normalizeQuery(null)).isEmpty();
