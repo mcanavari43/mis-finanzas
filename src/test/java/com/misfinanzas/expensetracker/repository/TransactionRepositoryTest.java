@@ -209,6 +209,17 @@ class TransactionRepositoryTest {
     }
 
     @Test
+    void existsByUserIdSeesOnlyTheUsersOwnTransactions() {
+        assertThat(transactionRepository.existsByUserId(userId)).isFalse();
+        save(otherUserId, TransactionType.EXPENSE, "10.00", "EUR", LocalDate.of(2026, 6, 10), "Theirs", null);
+        assertThat(transactionRepository.existsByUserId(userId)).isFalse();
+
+        save(userId, TransactionType.INCOME, "1.00", "EUR", LocalDate.of(2026, 6, 1), "Mine", null);
+
+        assertThat(transactionRepository.existsByUserId(userId)).isTrue();
+    }
+
+    @Test
     void findAndDeleteByIdOnlyReachTheOwnersRow() {
         Transaction mine = save(userId, TransactionType.INCOME, "1.00", "EUR", LocalDate.of(2026, 6, 1), "Mine", null);
 

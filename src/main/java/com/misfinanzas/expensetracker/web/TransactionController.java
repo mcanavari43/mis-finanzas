@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -88,7 +89,7 @@ public class TransactionController {
 
     @PostMapping
     public String create(@CurrentUserId long userId, @Valid @ModelAttribute("form") TransactionForm form,
-                         BindingResult bindingResult, Model model) {
+                         BindingResult bindingResult, Model model, RedirectAttributes redirect) {
         FormValidation.requireCategoryForExpense(form, bindingResult);
         FormValidation.requireValidInstallments(form, bindingResult);
         if (bindingResult.hasErrors()) {
@@ -97,17 +98,27 @@ public class TransactionController {
             addCategories(model, userId);
             return "confirm";
         }
+        // Read before saving: this is the user's first transaction when none existed. API ingest never gets here.
+        boolean firstEver = !transactionService.hasTransactions(userId);
         if (form.isInstallments()) {
             transactionService.saveInstallments(userId, form.getType(), toCommand(form),
                     form.getInstallmentCount(), form.getInstallmentStart());
             log.info("{} saved in {} installments", form.getType(), form.getInstallmentCount());
             YearMonth first = form.getInstallmentStart() != null ? form.getInstallmentStart()
                     : YearMonth.from(form.getDate());
+            flashIfFirst(firstEver, redirect);
             return "redirect:" + LedgerRange.ofMonth(first).toUri();
         }
         transactionService.save(userId, form.getType(), toCommand(form));
         log.info("Transaction saved: type={}", form.getType());
+        flashIfFirst(firstEver, redirect);
         return "redirect:" + LedgerRange.ofMonth(YearMonth.from(form.getDate())).toUri();
+    }
+
+    private static void flashIfFirst(boolean first, RedirectAttributes redirect) {
+        if (first) {
+            AnalyticsEvent.FIRST_TRANSACTION_CREATED.flash(redirect);
+        }
     }
 
     @GetMapping("/{id}/edit")
