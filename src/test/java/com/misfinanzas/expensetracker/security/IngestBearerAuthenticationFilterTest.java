@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.security;
 import com.misfinanzas.expensetracker.service.IngestIdentity;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
@@ -11,6 +12,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.Locale;
@@ -191,6 +193,29 @@ class IngestBearerAuthenticationFilterTest {
         assertThat(run(bare).getStatus()).isEqualTo(401);
         assertThat(run(inContext).getStatus()).isEqualTo(401);
         verify(chain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    void aTooLargeBodyThatSurfacesFromTheChainIs413() throws Exception {
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        doThrow(new IngestPayloadTooLargeException()).when(chain).doFilter(any(), any());
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        assertThat(response.getContentAsString()).contains("\"error\":\"payload_too_large\"");
+    }
+
+    @Test
+    void aTooLargeBodyWrappedAsACauseIs413() throws Exception {
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        doThrow(new ServletException("read failed", new IOException(new IngestPayloadTooLargeException())))
+                .when(chain).doFilter(any(), any());
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        assertThat(response.getContentAsString()).contains("\"error\":\"payload_too_large\"");
     }
 
     @Test

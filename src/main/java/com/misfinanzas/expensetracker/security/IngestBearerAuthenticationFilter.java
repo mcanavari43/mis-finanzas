@@ -83,6 +83,13 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
                 SecurityContextHolder.clearContext(); // the thread goes back to the pool without an identity
             }
         } catch (Exception e) {
+            if (IngestPayloadTooLargeException.isIn(e)) { // the body outgrew the cap while it was being read
+                if (!response.isCommitted()) {
+                    response.resetBuffer();
+                    IngestJsonErrors.write(response, 413, IngestJsonErrors.PAYLOAD_TOO_LARGE, "Request body is too large");
+                }
+                return;
+            }
             // The exception is logged, the request is not: neither the header nor the body can leak.
             log.error("Ingest request failed", e);
             if (!response.isCommitted()) {

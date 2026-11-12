@@ -45,7 +45,7 @@ public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
             return null;
         }
         try {
-            if (hasCause(exception, IngestPayloadTooLargeException.class)) {
+            if (IngestPayloadTooLargeException.isIn(exception)) {
                 write(response, 413, IngestJsonErrors.PAYLOAD_TOO_LARGE, "Request body is too large");
             } else if (exception instanceof NoResourceFoundException || exception instanceof NoHandlerFoundException) {
                 write(response, 404, "not_found", "No such endpoint");
@@ -70,18 +70,6 @@ public class IngestErrorResolver implements HandlerExceptionResolver, Ordered {
             log.warn("Could not write the ingest error response: {}", e.getClass().getSimpleName());
         }
         return new ModelAndView(); // handled: the response is complete
-    }
-
-    private static boolean hasCause(Throwable error, Class<? extends Throwable> type) {
-        for (Throwable current = error; current != null; current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
-            }
-            if (current.getCause() == current) {
-                break;
-            }
-        }
-        return false;
     }
 
     private static void write(HttpServletResponse response, int status, String code, String message)
