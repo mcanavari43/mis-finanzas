@@ -28,6 +28,9 @@
                 th:attr="data-website-id=${analytics.websiteId},data-domains=${analytics.domains}"
                 data-exclude-search="true" data-exclude-hash="true" data-do-not-track="true"
                 data-before-send="mfAnalyticsBeforeSend"></script>
+        <!-- One-time funnel event flashed by the previous request (see AnalyticsEvent); app.js sends it. -->
+        <meta name="analytics-event" th:if="${analytics != null and analytics.enabled and analyticsEvent != null}"
+              th:content="${analyticsEvent}"/>
     </th:block>
 </head>
 <body>
