@@ -8,49 +8,83 @@
 <body>
 <th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
 <main id="main" class="page admin-page">
-<!-- "is-detail": on a phone the open request replaces the list (and the section switcher); a wide screen shows both. -->
+<!-- "is-detail": on a phone the open request replaces the table (and the section switcher); a wide screen shows both. -->
 <div class="admin-shell" th:classappend="${selectedRequest != null} ? 'is-detail'">
     <th:block th:replace="~{admin/fragments :: nav(${section})}"></th:block>
     <div class="admin-content">
         <th:block th:replace="~{admin/fragments :: messages}"></th:block>
 
-        <div class="admin-split" th:classappend="${selectedRequest != null} ? 'has-selection'">
-            <!-- The list: every row is a plain link to ?selected=<id>, so choosing a request needs no script. -->
+        <div class="admin-split admin-split-wide" th:classappend="${selectedRequest != null} ? 'has-selection'">
+            <!-- The table: every request links to ?selected=<id> (keeping the filter and the search), so no script. -->
             <section class="admin-pane-list" aria-labelledby="requestsHeading">
                 <h2 id="requestsHeading" class="visually-hidden" th:text="#{admin.tab.requests}">Requests</h2>
                 <nav class="admin-segmented admin-filter" th:aria-label="#{admin.requests.filter}">
-                    <a class="admin-segmented-option" th:href="@{/admin/requests}"
-                       th:attr="aria-current=${!showAllRequests} ? 'true' : null" th:text="#{admin.requests.filter.open}">Open</a>
-                    <a class="admin-segmented-option" th:href="@{/admin/requests(filter='all')}"
-                       th:attr="aria-current=${showAllRequests} ? 'true' : null" th:text="#{admin.requests.filter.all}">All</a>
+                    <a class="admin-segmented-option" th:href="@{${links.filter(null)}}"
+                       th:attr="aria-current=${filter.name() == 'OPEN'} ? 'true' : null">
+                        <span th:text="#{admin.requests.filter.open}">Open</span>
+                        <span class="admin-count-plain" th:text="${openCount}">2</span>
+                    </a>
+                    <a class="admin-segmented-option" th:href="@{${links.filter('all')}}"
+                       th:attr="aria-current=${filter.name() == 'ALL'} ? 'true' : null">
+                        <span th:text="#{admin.requests.filter.all}">All</span>
+                        <span class="admin-count-plain" th:text="${allCount}">8</span>
+                    </a>
                 </nav>
 
-                <p class="muted" th:if="${rows.isEmpty()}"
-                   th:text="${showAllRequests} ? #{admin.requests.none} : #{admin.requests.noneOpen}">No requests yet.</p>
-                <ul class="admin-rows" th:unless="${rows.isEmpty()}">
-                    <li th:each="row : ${rows}" th:with="r=${row.request()}, open=${!row.handled()}">
-                        <a class="admin-row" th:classappend="${open} ? 'is-open'"
-                           th:href="${showAllRequests} ? @{/admin/requests(filter='all', selected=${r.id})} : @{/admin/requests(selected=${r.id})}"
-                           th:attr="aria-current=${selectedRequest != null and selectedRequest.request().id == r.id} ? 'true' : null">
-                            <span class="admin-avatar" aria-hidden="true" th:text="${row.initials()}">MR</span>
-                            <span class="admin-row-main">
-                                <span class="admin-row-name" th:text="${r.name}">María Rossi</span>
-                                <span class="admin-row-preview" th:text="${r.wish}">Uso Excel y quiero algo simple.</span>
-                            </span>
-                            <span class="admin-row-meta">
+                <!-- Never an email field to a password manager: type=search, no autofill and the managers' opt-outs. -->
+                <form class="admin-toolbar" th:action="@{/admin/requests}" method="get" role="search">
+                    <label class="field-label" for="requestSearch" th:text="#{admin.requests.search.label}">Find a request</label>
+                    <div class="admin-search-row">
+                        <input id="requestSearch" class="input" type="search" name="q" maxlength="254" autocomplete="off"
+                               spellcheck="false" autocapitalize="off" data-1p-ignore data-lpignore="true" data-bwignore
+                               th:value="${q}" th:placeholder="#{admin.requests.search.placeholder}"/>
+                        <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${links.filter()}"/>
+                        <button class="button button-secondary" type="submit" th:text="#{admin.users.search.submit}">Search</button>
+                        <a class="admin-link" th:if="${links.hasQuery()}" th:href="@{${links.withoutQuery()}}"
+                           th:text="#{admin.users.search.clear}">Clear</a>
+                    </div>
+                </form>
+
+                <p class="muted admin-empty" th:if="${rows.isEmpty()}"
+                   th:text="${links.hasQuery()} ? #{admin.requests.noMatch}
+                           : (${filter.name() == 'ALL'} ? #{admin.requests.none} : #{admin.requests.noneOpen})">No requests yet.</p>
+                <div class="card admin-table-card" th:unless="${rows.isEmpty()}">
+                    <table class="admin-table">
+                        <caption class="visually-hidden" th:text="#{admin.requests.table}">Requests</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col" th:text="#{admin.requests.column.person}">Person</th>
+                            <th scope="col" class="admin-table-wide" th:text="#{admin.requests.column.channel}">Channel</th>
+                            <th scope="col" th:text="#{admin.requests.column.received}">Received</th>
+                            <th scope="col" th:text="#{admin.requests.column.status}">Status</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="entry : ${rows}" th:with="row=${entry.row()}, r=${row.request()}"
+                            th:attr="aria-current=${selectedRequest != null and selectedRequest.row().request().id == r.id} ? 'true' : null">
+                            <td>
+                                <a class="admin-who" th:href="@{${links.select(r.id)}}">
+                                    <span class="admin-avatar" aria-hidden="true" th:text="${row.initials()}">MR</span>
+                                    <span class="admin-who-text">
+                                        <span class="admin-who-email" th:text="${r.name}">María Rossi</span>
+                                        <span class="muted admin-small admin-who-preview" th:text="${r.wish}">Uso Excel y quiero algo simple.</span>
+                                    </span>
+                                </a>
+                            </td>
+                            <td class="admin-table-wide">
+                                <span th:if="${r.contactChannel != null}"
+                                      th:text="#{'admin.requests.channel.' + ${r.contactChannel.name()}}">WhatsApp</span>
+                            </td>
+                            <td class="admin-table-num admin-table-sub">
                                 <time th:datetime="${dateTime.iso(r.createdAt)}" th:title="${dateTime.absolute(r.createdAt)}"
                                       th:text="${dateTime.format(r.createdAt)}">hace 2 h</time>
-                                <span class="admin-row-channel" th:if="${r.contactChannel != null}"
-                                      th:text="#{'admin.requests.channel.' + ${r.contactChannel.name()}}">WhatsApp</span>
-                                <!-- Not answered yet. The dot is not the only signal: bold name and hidden text. -->
-                                <th:block th:if="${open}">
-                                    <span class="admin-dot" aria-hidden="true"></span>
-                                    <span class="visually-hidden" th:text="#{admin.requests.open}">Not answered</span>
-                                </th:block>
-                            </span>
-                        </a>
-                    </li>
-                </ul>
+                            </td>
+                            <td><span class="admin-tag" th:classappend="${'admin-tag-' + entry.status().key()}"
+                                      th:text="#{'admin.requests.' + ${entry.status().key()}}">Not answered</span></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
             </section>
 
             <section class="admin-pane-detail"
@@ -58,12 +92,12 @@
                 <p class="muted admin-empty" th:if="${selectedRequest == null}" th:text="#{admin.requests.select}">Pick a request.</p>
 
                 <article class="card admin-detail" th:if="${selectedRequest != null}"
-                         th:with="r=${selectedRequest.request()}, state=${selectedRequest.invitation().name()}">
-                    <a class="admin-back" th:href="${showAllRequests} ? @{/admin/requests(filter='all')} : @{/admin/requests}">
+                         th:with="selected=${selectedRequest.row()}, r=${selected.request()}, state=${selected.invitation().name()}">
+                    <a class="admin-back" th:href="@{${links.list()}}">
                         <span aria-hidden="true">&larr;</span> <span th:text="#{admin.tab.requests}">Requests</span>
                     </a>
                     <header class="admin-detail-head">
-                        <span class="admin-avatar admin-avatar-lg" aria-hidden="true" th:text="${selectedRequest.initials()}">MR</span>
+                        <span class="admin-avatar admin-avatar-lg" aria-hidden="true" th:text="${selected.initials()}">MR</span>
                         <div>
                             <h2 id="requestDetailHeading" class="admin-detail-title" th:text="${r.name}">María Rossi</h2>
                             <p class="muted admin-meta">
@@ -73,9 +107,8 @@
                                       th:title="${dateTime.absolute(r.createdAt)}" th:text="${dateTime.format(r.createdAt)}">hace 2 h</time>
                             </p>
                             <p class="admin-status">
-                                <span class="pill" th:if="${state == 'ACCEPTED'}" th:text="#{admin.requests.accepted}">Accepted</span>
-                                <span class="pill" th:unless="${state == 'ACCEPTED'}"
-                                      th:text="${r.handled} ? #{admin.requests.handled} : #{admin.requests.open}">Open</span>
+                                <span class="admin-tag" th:classappend="${'admin-tag-' + selectedRequest.status().key()}"
+                                      th:text="#{'admin.requests.' + ${selectedRequest.status().key()}}">Not answered</span>
                             </p>
                         </div>
                     </header>
@@ -97,18 +130,20 @@
                             <dd th:text="${r.otherAppsFeedback}">Too many ads.</dd>
                         </th:block>
                         <dt th:text="#{admin.requests.wish}">What the app should do</dt>
-                        <dd><blockquote class="admin-quote" th:text="${r.wish}">Scan receipts.</blockquote></dd>
+                        <dd th:text="${r.wish}">Scan receipts.</dd>
+                        <!-- Where the invitation sent in reply stands; worked out on the server, so no timer script. -->
+                        <th:block th:unless="${state == 'NONE'}">
+                            <dt th:text="#{admin.requests.invitation}">Invitation</dt>
+                            <dd th:switch="${state}">
+                                <span th:case="'PENDING'" th:text="${selected.remaining().inMinutes()}
+                                        ? #{admin.requests.invite.pendingMinutes(${selected.remaining().amount()})}
+                                        : #{admin.requests.invite.pendingHours(${selected.remaining().amount()})}">Invitation sent</span>
+                                <span th:case="'EXPIRED'" th:text="#{admin.requests.invite.expired}">Invitation expired</span>
+                                <span th:case="'REVOKED'" th:text="#{admin.requests.invite.revoked}">Invitation revoked</span>
+                                <span th:case="'ACCEPTED'" th:text="#{admin.requests.invite.acceptedText}">Invitation accepted</span>
+                            </dd>
+                        </th:block>
                     </dl>
-
-                    <!-- Where the invitation sent in reply stands; worked out on the server, so no timer script. -->
-                    <p class="admin-invitation" th:unless="${state == 'NONE'}" th:switch="${state}">
-                        <span th:case="'PENDING'" th:text="${selectedRequest.remaining().inMinutes()}
-                                ? #{admin.requests.invite.pendingMinutes(${selectedRequest.remaining().amount()})}
-                                : #{admin.requests.invite.pendingHours(${selectedRequest.remaining().amount()})}">Invitation sent</span>
-                        <span th:case="'EXPIRED'" th:text="#{admin.requests.invite.expired}">Invitation expired</span>
-                        <span th:case="'REVOKED'" th:text="#{admin.requests.invite.revoked}">Invitation revoked</span>
-                        <span th:case="'ACCEPTED'" th:text="#{admin.requests.invite.acceptedText}">Invitation accepted</span>
-                    </p>
 
                     <!-- The link exists only in the response to the POST that created it, like on the Invitations tab. -->
                     <th:block th:if="${issuedFor != null and issuedFor == r.id}">
@@ -118,9 +153,10 @@
                     <div class="admin-detail-actions">
                         <!-- The one primary action: invite through the channel the person chose (resend when the
                              invitation is no longer valid). Pending and accepted invitations show their state above. -->
-                        <form th:action="@{/admin/requests/invite}" method="post" th:if="${selectedRequest.invitation().canInvite()}">
+                        <form th:action="@{/admin/requests/invite}" method="post" th:if="${selected.invitation().canInvite()}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
+                            <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${links.filter()}"/>
+                            <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
                             <button class="button button-primary admin-primary" type="submit"
                                     th:text="${state != 'NONE'} ? #{admin.requests.invite.resend}
                                             : (${r.contactChannel == null} ? #{admin.requests.invite}
@@ -129,7 +165,8 @@
                         </form>
                         <form th:action="@{/admin/requests/handled}" method="post" th:unless="${state == 'ACCEPTED'}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
+                            <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${links.filter()}"/>
+                            <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
                             <button class="button button-ghost button-small" type="submit"
                                     th:text="${r.handled} ? #{admin.requests.markOpen} : #{admin.requests.markHandled}">
                                 Mark as answered</button>
@@ -137,7 +174,8 @@
                         <form class="admin-danger-zone" th:action="@{/admin/requests/delete}" method="post"
                               th:attr="data-confirm=#{admin.requests.deleteConfirm}">
                             <input type="hidden" name="id" th:value="${r.id}"/>
-                            <input type="hidden" name="filter" value="all" th:if="${showAllRequests}"/>
+                            <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${links.filter()}"/>
+                            <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
                             <button class="button button-danger-ghost button-small" type="submit"
                                     th:text="#{admin.requests.delete}">Delete</button>
                         </form>
