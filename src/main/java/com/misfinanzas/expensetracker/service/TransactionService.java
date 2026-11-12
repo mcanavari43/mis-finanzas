@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
@@ -66,6 +67,18 @@ public class TransactionService {
         Transaction transaction = new Transaction(userId, type, command.amount(), command.currency(),
                 command.date(), command.concept(), category);
         return transactionRepository.save(transaction);
+    }
+
+    /**
+     * An expense posted by the ingest endpoint: flagged for review, stamped with the idempotency key and the
+     * normalized merchant it is deduplicated on, and created at {@code createdAt} (the injected clock's instant,
+     * which the duplicate window compares against). The category is resolved like any other expense's.
+     */
+    public Transaction saveIngested(long userId, TransactionCommand command, String ingestKey, String merchantKey,
+                                    Instant createdAt) {
+        Category category = resolveCategory(userId, TransactionType.EXPENSE, command);
+        return transactionRepository.save(Transaction.ingested(userId, command.amount(), command.currency(),
+                command.date(), command.concept(), category, ingestKey, merchantKey, createdAt));
     }
 
     /**

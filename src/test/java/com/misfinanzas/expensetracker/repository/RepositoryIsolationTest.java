@@ -17,6 +17,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,6 +46,8 @@ class RepositoryIsolationTest {
     private static final Set<String> NOT_READS = Set.of("save", "delete");
 
     private static final LocalDate BUDGET_MONTH = LocalDate.of(2026, 6, 1);
+    private static final LocalDate INGESTED_DATE = LocalDate.of(2026, 6, 11);
+    private static final BigDecimal INGESTED_AMOUNT = new BigDecimal("55.00");
 
     @Autowired
     private TransactionRepository transactions;
@@ -77,6 +80,8 @@ class RepositoryIsolationTest {
                 LocalDate.of(2026, 6, 20)));
         transactions.save(new Transaction(userB, TransactionType.EXPENSE, new BigDecimal("100.00"), "EUR",
                 LocalDate.of(2026, 6, 20), "Their TV", category, installments, 1));
+        transactions.save(Transaction.ingested(userB, INGESTED_AMOUNT, "EUR", INGESTED_DATE, "Theirs", category,
+                "theirs-key", "theirs", Instant.parse("2026-06-11T10:00:00Z")));
         idsOfB = Map.of("transactionId", expense.getId(), "categoryId", category.getId(), "budgetId", budget.getId(),
                 "seriesId", installments.getId());
     }
@@ -120,6 +125,11 @@ class RepositoryIsolationTest {
                 case "type" -> TransactionType.EXPENSE;
                 case "currency" -> "EUR";
                 case "normalizedKey" -> "supermercado";
+                case "ingestKey" -> "theirs-key";
+                case "merchant" -> "theirs";
+                case "amount" -> INGESTED_AMOUNT;
+                case "date" -> INGESTED_DATE;
+                case "createdAfter" -> Instant.EPOCH;
                 default -> throw new AssertionError("Map the argument '" + name + "' of " + repository.getSimpleName()
                         + "." + method.getName() + " in RepositoryIsolationTest");
             };
