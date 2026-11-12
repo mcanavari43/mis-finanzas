@@ -10,18 +10,24 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class IngestApiIT {
 
     private static final String LOOPBACK = "127.0.0.1";
+    private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\"\\s+value=\"([^\"]+)\"");
     private static final String UNAUTHORIZED =
             "{\"error\":\"unauthorized\",\"message\":\"Missing or invalid token\"}";
 
@@ -50,6 +57,9 @@ class IngestApiIT {
 
     @Autowired
     private IngestThrottle throttle;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -79,12 +89,13 @@ class IngestApiIT {
         benToken = tokens.create(ben, "Ben phone", Locale.forLanguageTag("es"), ZoneId.of("Europe/Rome")).rawToken();
     }
 
-    private record Reply(int status, String body, String contentType, String retryAfter) {
+    private record Reply(int status, String body, String contentType, String retryAfter, HttpHeaders headers) {
     }
 
     private Reply send(String method, String path, String token, String contentType, HttpRequest.BodyPublisher body)
             throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("X-Forwarded-Proto", "https") // behind nginx the app sees https, which is when HSTS is written
                 .method(method, body);
         if (token != null) {
             request.header("Authorization", "Bearer " + token);
@@ -95,7 +106,40 @@ class IngestApiIT {
         HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         return new Reply(response.statusCode(), response.body(),
                 response.headers().firstValue("Content-Type").orElse(""),
-                response.headers().firstValue("Retry-After").orElse(null));
+                response.headers().firstValue("Retry-After").orElse(null), response.headers());
+    }
+
+    private static void assertNoCookieAndSecurityHeaders(Reply reply) {
+        assertThat(reply.headers().allValues("Set-Cookie")).as("Set-Cookie").isEmpty();
+        assertThat(reply.headers().allValues("X-Frame-Options")).containsExactly("DENY");
+        assertThat(reply.headers().allValues("X-Content-Type-Options")).containsExactly("nosniff");
+        assertThat(reply.headers().allValues("Content-Security-Policy")).containsExactly(SecurityIT.EXPECTED_CSP);
+        assertThat(reply.headers().allValues("Referrer-Policy")).containsExactly("same-origin");
+        assertThat(reply.headers().allValues("Strict-Transport-Security")).containsExactly("max-age=31536000");
+    }
+
+    /** Signs in through the real login form with "keep me signed in" and returns the Cookie header the browser holds. */
+    private String loginCookies(String email, String password) throws Exception {
+        String base = "http://127.0.0.1:" + port;
+        HttpResponse<String> page = http.send(HttpRequest.newBuilder(URI.create(base + "/login")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        String preSession = page.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith("JSESSIONID="))
+                .map(c -> c.substring(0, c.indexOf(';'))).findFirst().orElseThrow();
+        Matcher csrf = CSRF_FIELD.matcher(page.body());
+        assertThat(csrf.find()).isTrue();
+        String form = "email=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+                + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8)
+                + "&_csrf=" + URLEncoder.encode(csrf.group(1), StandardCharsets.UTF_8) + "&remember-me=on";
+        HttpResponse<String> login = http.send(HttpRequest.newBuilder(URI.create(base + "/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded").header("Cookie", preSession)
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(login.statusCode()).isEqualTo(302);
+        List<String> set = login.headers().allValues("Set-Cookie");
+        String session = set.stream().filter(c -> c.startsWith("JSESSIONID=")).map(c -> c.substring(0, c.indexOf(';')))
+                .findFirst().orElse(preSession); // the session id changes on sign-in
+        String rememberMe = set.stream().filter(c -> c.startsWith("remember-me=")).map(c -> c.substring(0, c.indexOf(';')))
+                .findFirst().orElseThrow();
+        return session + "; " + rememberMe;
     }
 
     private Reply post(String token, String json) throws IOException, InterruptedException {
@@ -264,6 +308,47 @@ class IngestApiIT {
         assertThat(declared.status()).isEqualTo(413);
         assertThat(chunked.status()).isEqualTo(413);
         assertThat(chunked.body()).contains("\"error\":\"payload_too_large\"");
+        assertThat(rows()).isEmpty();
+    }
+
+    @Test
+    void a201A401AndA429CarryNoCookieAndTheSecurityHeaders() throws Exception {
+        String body = "{\"amount\":\"5\",\"merchant\":\"Kiosk\"}";
+        Reply created = post(anaToken, body);
+        Reply unauthorized = post(null, body);
+        for (int i = 0; i < 60; i++) {
+            throttle.allowToken(anaTokenId);
+        }
+        Reply limited = post(anaToken, body);
+        throttle.clearToken(anaTokenId);
+
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(unauthorized.status()).isEqualTo(401);
+        assertThat(limited.status()).isEqualTo(429);
+        for (Reply reply : List.of(created, unauthorized, limited)) {
+            assertNoCookieAndSecurityHeaders(reply);
+        }
+    }
+
+    @Test
+    void aSessionAndARememberMeCookieWithoutTheBearerTokenAreNotACredential() throws Exception {
+        String password = "correct-horse-battery";
+        jdbc.update("UPDATE users SET password_hash = ? WHERE id = ?", passwordEncoder.encode(password), ana);
+        String cookies = loginCookies("ana@example.com", password);
+        HttpRequest dashboard = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/dashboard"))
+                .header("Cookie", cookies).GET().build();
+        assertThat(http.send(dashboard, HttpResponse.BodyHandlers.ofString()).statusCode())
+                .as("the cookies really are a signed-in browser").isEqualTo(200);
+        jdbc.update("DELETE FROM transactions");
+
+        HttpRequest attack = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ingest/expenses"))
+                .header("Cookie", cookies).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"amount\":\"5\",\"merchant\":\"Kiosk\"}")).build();
+        HttpResponse<String> reply = http.send(attack, HttpResponse.BodyHandlers.ofString());
+
+        assertThat(reply.statusCode()).isEqualTo(401);
+        assertThat(reply.body()).isEqualTo(UNAUTHORIZED);
+        assertThat(reply.headers().firstValue("Content-Type").orElse("")).startsWith("application/json");
         assertThat(rows()).isEmpty();
     }
 }
