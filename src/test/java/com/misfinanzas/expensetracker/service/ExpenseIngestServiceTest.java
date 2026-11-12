@@ -16,6 +16,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -295,6 +296,21 @@ class ExpenseIngestServiceTest {
         when(users.findForUpdateById(USER)).thenThrow(new IllegalStateException("boom"));
         assertThatThrownBy(() -> service().ingest(who(ES, ROME), expense())).isInstanceOf(IllegalStateException.class);
         verify(users, times(1)).findForUpdateById(USER);
+    }
+
+    @Test
+    void eachAttemptRunsInItsOwnNewTransactionEvenInsideACallersTransaction() {
+        when(users.findForUpdateById(USER)).thenThrow(new PessimisticLockingFailureException("deadlock"))
+                .thenReturn(Optional.of(user));
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        ArgumentCaptor<TransactionDefinition> definitions = ArgumentCaptor.forClass(TransactionDefinition.class);
+
+        new ExpenseIngestService(transactions, transactionRepository, tokens, users, categories, preferences,
+                manager, clock).ingest(who(ES, ROME), expense());
+
+        verify(manager, times(2)).getTransaction(definitions.capture());
+        assertThat(definitions.getAllValues()).extracting(TransactionDefinition::getPropagationBehavior)
+                .containsOnly(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Test

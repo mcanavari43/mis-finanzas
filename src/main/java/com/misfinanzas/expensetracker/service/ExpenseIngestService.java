@@ -8,6 +8,7 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -55,6 +56,8 @@ public class ExpenseIngestService {
         this.categories = categories;
         this.preferences = preferences;
         this.transaction = new TransactionTemplate(transactionManager);
+        // A retry must not join a caller's transaction: after a failure that one is rollback-only.
+        this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.clock = clock;
     }
 
