@@ -33,6 +33,11 @@ public final class IngestThrottle {
         return failureLimiter.tryAcquire(failureKey(clientAddress), FAILURE_LIMIT, FAILURE_WINDOW);
     }
 
+    /** True when the address already used up its failures; counts nothing, so a blocked address does not extend its block. */
+    public boolean isFailureBlocked(String clientAddress) {
+        return failureLimiter.isBlocked(failureKey(clientAddress), FAILURE_LIMIT, FAILURE_WINDOW);
+    }
+
     public void clearToken(long tokenId) {
         tokenLimiter.clear(tokenKey(tokenId));
     }

@@ -20,8 +20,10 @@ import java.util.regex.Pattern;
 /**
  * Authenticates {@code /api/ingest/**} by the {@code Authorization: Bearer <token>} header, and only by it (spec
  * R6, R11, R17-R19). Every way to fail is the same 401, and a failure is counted against the client address (20 in
- * 15 minutes, then 429); a valid token never touches that counter, so other clients on a shared address cannot
- * lock it out. An authenticated token is limited to 60 requests an hour. The body is capped at 16 KiB.
+ * 15 minutes, then 429). An address over that budget is refused with 429 before any token is looked up, whatever
+ * it presents, so guessing cannot cost database reads; a valid token never adds to the counter. An authenticated
+ * token is limited to 60 requests an hour, and is stamped as used only once it passes that limit. The body is
+ * capped at 16 KiB.
  *
  * <p>The token and the header are never logged. Anything unexpected is a JSON 500, never an HTML error page.
  */
@@ -47,6 +49,10 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
             throws ServletException, IOException {
         try {
             String address = ClientAddress.of(request.getRemoteAddr());
+            if (throttle.isFailureBlocked(address)) { // before any token lookup: a guessing client costs no query
+                tooManyFailures(response);
+                return;
+            }
             Optional<IngestIdentity> identity = authenticate(request);
             if (identity.isEmpty()) {
                 refuseFailure(response, address);
@@ -86,10 +92,14 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
 
     private void refuseFailure(HttpServletResponse response, String address) throws IOException {
         if (!throttle.allowFailure(address)) {
-            response.setHeader("Retry-After", String.valueOf(IngestThrottle.FAILURE_WINDOW.toSeconds()));
-            IngestJsonErrors.write(response, 429, IngestJsonErrors.RATE_LIMITED, "Too many failed attempts");
+            tooManyFailures(response);
             return;
         }
         IngestJsonErrors.unauthorized(response);
+    }
+
+    private static void tooManyFailures(HttpServletResponse response) throws IOException {
+        response.setHeader("Retry-After", String.valueOf(IngestThrottle.FAILURE_WINDOW.toSeconds()));
+        IngestJsonErrors.write(response, 429, IngestJsonErrors.RATE_LIMITED, "Too many failed attempts");
     }
 }

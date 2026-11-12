@@ -53,6 +53,20 @@ class IngestThrottleTest {
     }
 
     @Test
+    void isFailureBlockedReadsTheBudgetWithoutSpendingIt() {
+        for (int i = 0; i < 19; i++) {
+            throttle.allowFailure("10.0.0.1");
+        }
+        assertThat(throttle.isFailureBlocked("10.0.0.1")).isFalse();
+        assertThat(throttle.isFailureBlocked("10.0.0.1")).as("asking twice changes nothing").isFalse();
+
+        throttle.allowFailure("10.0.0.1");
+
+        assertThat(throttle.isFailureBlocked("10.0.0.1")).isTrue();
+        assertThat(throttle.isFailureBlocked("10.0.0.2")).isFalse();
+    }
+
+    @Test
     void anAddressGetsTwentyFailuresInFifteenMinutes() {
         for (int i = 0; i < 20; i++) {
             assertThat(throttle.allowFailure("10.0.0.1")).as("failure " + (i + 1)).isTrue();

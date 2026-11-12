@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -93,18 +94,34 @@ class IngestBearerAuthenticationFilterTest {
     }
 
     @Test
-    void theTwentyFirstFailureFromAnAddressIs429ButAValidTokenFromItStillPasses() throws Exception {
-        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+    void theTwentyFirstFailureFromAnAddressIs429() throws Exception {
         for (int i = 0; i < 20; i++) {
             assertThat(run(request(null, "10.0.0.1")).getStatus()).isEqualTo(401);
         }
 
         MockHttpServletResponse blocked = run(request(null, "10.0.0.1"));
-        MockHttpServletResponse valid = run(request("Bearer " + TOKEN, "10.0.0.1"));
 
         assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isEqualTo("900");
         assertThat(blocked.getContentAsString()).contains("\"error\":\"rate_limited\"");
-        assertThat(valid.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void anAddressOverItsFailureBudgetIsRefusedBeforeAnyTokenLookup() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        for (int i = 0; i < 20; i++) {
+            run(request(null, "10.0.0.1"));
+        }
+
+        MockHttpServletResponse withValidToken = run(request("Bearer " + TOKEN, "10.0.0.1"));
+        MockHttpServletResponse withGuess = run(request("Bearer " + UNKNOWN, "10.0.0.1"));
+        MockHttpServletResponse otherAddress = run(request("Bearer " + TOKEN, "10.0.0.2"));
+
+        assertThat(withValidToken.getStatus()).isEqualTo(429);
+        assertThat(withGuess.getStatus()).isEqualTo(429);
+        assertThat(otherAddress.getStatus()).isEqualTo(200);
+        verify(tokens, never()).authenticate(UNKNOWN);
+        verify(tokens, times(1)).authenticate(TOKEN); // only the request from the other address
     }
 
     @Test
