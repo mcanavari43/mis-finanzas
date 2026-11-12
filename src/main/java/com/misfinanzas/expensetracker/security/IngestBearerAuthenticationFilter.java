@@ -1,0 +1,95 @@
+package com.misfinanzas.expensetracker.security;
+
+import com.misfinanzas.expensetracker.service.IngestIdentity;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Authenticates {@code /api/ingest/**} by the {@code Authorization: Bearer <token>} header, and only by it (spec
+ * R6, R11, R17-R19). Every way to fail is the same 401, and a failure is counted against the client address (20 in
+ * 15 minutes, then 429); a valid token never touches that counter, so other clients on a shared address cannot
+ * lock it out. An authenticated token is limited to 60 requests an hour. The body is capped at 16 KiB.
+ *
+ * <p>The token and the header are never logged. Anything unexpected is a JSON 500, never an HTML error page.
+ */
+public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter {
+
+    static final long MAX_BODY_BYTES = 16 * 1024;
+
+    private static final Logger log = LoggerFactory.getLogger(IngestBearerAuthenticationFilter.class);
+
+    /** A token is 43 base64url characters; anything else (or longer) is refused before it is hashed. */
+    private static final Pattern BEARER = Pattern.compile("Bearer ([A-Za-z0-9_-]{43})");
+
+    private final IngestTokenService tokens;
+    private final IngestThrottle throttle;
+
+    public IngestBearerAuthenticationFilter(IngestTokenService tokens, IngestThrottle throttle) {
+        this.tokens = tokens;
+        this.throttle = throttle;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        try {
+            String address = ClientAddress.of(request.getRemoteAddr());
+            Optional<IngestIdentity> identity = authenticate(request);
+            if (identity.isEmpty()) {
+                refuseFailure(response, address);
+                return;
+            }
+            if (!throttle.allowToken(identity.get().tokenId())) {
+                response.setHeader("Retry-After", String.valueOf(IngestThrottle.TOKEN_WINDOW.toSeconds()));
+                IngestJsonErrors.write(response, 429, IngestJsonErrors.RATE_LIMITED, "Too many requests for this token");
+                return;
+            }
+            if (request.getContentLengthLong() > MAX_BODY_BYTES) {
+                IngestJsonErrors.write(response, 413, IngestJsonErrors.PAYLOAD_TOO_LARGE, "Request body is too large");
+                return;
+            }
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(new IngestAuthentication(identity.get())); // never saved: one request only
+            SecurityContextHolder.setContext(context);
+            chain.doFilter(new IngestBodyLimitRequest(request, MAX_BODY_BYTES), response);
+        } catch (Exception e) {
+            // The exception is logged, the request is not: neither the header nor the body can leak.
+            log.error("Ingest request failed", e);
+            if (!response.isCommitted()) {
+                response.resetBuffer();
+                IngestJsonErrors.write(response, 500, IngestJsonErrors.INTERNAL_ERROR, "Unexpected error");
+            }
+        }
+    }
+
+    private Optional<IngestIdentity> authenticate(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header == null) {
+            return Optional.empty();
+        }
+        Matcher matcher = BEARER.matcher(header);
+        return matcher.matches() ? tokens.authenticate(matcher.group(1)) : Optional.empty();
+    }
+
+    private void refuseFailure(HttpServletResponse response, String address) throws IOException {
+        if (!throttle.allowFailure(address)) {
+            response.setHeader("Retry-After", String.valueOf(IngestThrottle.FAILURE_WINDOW.toSeconds()));
+            IngestJsonErrors.write(response, 429, IngestJsonErrors.RATE_LIMITED, "Too many failed attempts");
+            return;
+        }
+        IngestJsonErrors.unauthorized(response);
+    }
+}

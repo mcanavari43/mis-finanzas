@@ -1,0 +1,164 @@
+package com.misfinanzas.expensetracker.security;
+
+import com.misfinanzas.expensetracker.service.IngestIdentity;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.time.Clock;
+import java.time.ZoneId;
+import java.util.Locale;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class IngestBearerAuthenticationFilterTest {
+
+    private static final String TOKEN = "A".repeat(43);
+    private static final String UNKNOWN = "B".repeat(43);
+    private static final IngestIdentity IDENTITY = new IngestIdentity(5, 9, Locale.forLanguageTag("es"),
+            ZoneId.of("Europe/Rome"));
+
+    private final IngestTokenService tokens = mock(IngestTokenService.class);
+    private final IngestThrottle throttle = new IngestThrottle(Clock.systemUTC());
+    private final IngestBearerAuthenticationFilter filter = new IngestBearerAuthenticationFilter(tokens, throttle);
+    private final FilterChain chain = mock(FilterChain.class);
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static MockHttpServletRequest request(String authorization, String address) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/ingest/expenses");
+        request.setRemoteAddr(address);
+        if (authorization != null) {
+            request.addHeader("Authorization", authorization);
+        }
+        return request;
+    }
+
+    private MockHttpServletResponse run(MockHttpServletRequest request) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        return response;
+    }
+
+    @Test
+    void everyKindOfFailureIsTheSameByteIdentical401() throws Exception {
+        when(tokens.authenticate(UNKNOWN)).thenReturn(Optional.empty()); // unknown, revoked or disabled owner
+        String[] headers = {null, "Bearer", "Basic abc", "Bearer short", "Bearer " + TOKEN + "x", "Bearer " + UNKNOWN};
+
+        for (String header : headers) {
+            MockHttpServletResponse response = run(request(header, "10.0.0.1"));
+
+            assertThat(response.getStatus()).as(String.valueOf(header)).isEqualTo(401);
+            assertThat(response.getContentType()).startsWith("application/json");
+            assertThat(response.getContentAsString())
+                    .isEqualTo("{\"error\":\"unauthorized\",\"message\":\"Missing or invalid token\"}");
+        }
+        verify(chain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    void anOversizedHeaderIsRefusedBeforeAnyHashing() throws Exception {
+        MockHttpServletResponse response = run(request("Bearer " + "A".repeat(10_000), "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        verify(tokens, never()).authenticate(anyString());
+    }
+
+    @Test
+    void aTokenInTheQueryTheBodyOrACookieIsIgnored() throws Exception {
+        MockHttpServletRequest request = request(null, "10.0.0.1");
+        request.setParameter("token", TOKEN);
+        request.setCookies(new Cookie("token", TOKEN));
+        request.setContent(("{\"token\":\"" + TOKEN + "\"}").getBytes());
+
+        assertThat(run(request).getStatus()).isEqualTo(401);
+        verify(tokens, never()).authenticate(anyString());
+    }
+
+    @Test
+    void theTwentyFirstFailureFromAnAddressIs429ButAValidTokenFromItStillPasses() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        for (int i = 0; i < 20; i++) {
+            assertThat(run(request(null, "10.0.0.1")).getStatus()).isEqualTo(401);
+        }
+
+        MockHttpServletResponse blocked = run(request(null, "10.0.0.1"));
+        MockHttpServletResponse valid = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getContentAsString()).contains("\"error\":\"rate_limited\"");
+        assertThat(valid.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void aSuccessfulAuthenticationSetsTheIdentityAndContinues() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        doAnswer(invocation -> {
+            var authentication = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(authentication).isInstanceOf(IngestAuthentication.class);
+            assertThat(((IngestAuthentication) authentication).identity()).isEqualTo(IDENTITY);
+            assertThat(authentication.isAuthenticated()).isTrue();
+            return null;
+        }).when(chain).doFilter(any(), any());
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        verify(chain).doFilter(any(HttpServletRequest.class), any());
+    }
+
+    @Test
+    void theSixtyFirstRequestOfATokenIs429WithRetryAfter() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        for (int i = 0; i < 60; i++) {
+            assertThat(run(request("Bearer " + TOKEN, "10.0.0.1")).getStatus()).isEqualTo(200);
+        }
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(429);
+        assertThat(response.getHeader("Retry-After")).isEqualTo("3600");
+    }
+
+    @Test
+    void aBodyOverSixteenKilobytesIs413WithoutReachingTheController() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        MockHttpServletRequest request = request("Bearer " + TOKEN, "10.0.0.1");
+        request.setContent(new byte[16 * 1024 + 1]);
+
+        MockHttpServletResponse response = run(request);
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        assertThat(response.getContentAsString()).contains("\"error\":\"payload_too_large\"");
+        verify(chain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    void anUnexpectedFailureIsAJson500ThatNeverEchoesTheToken() throws Exception {
+        when(tokens.authenticate(TOKEN)).thenThrow(new IllegalStateException("db down for " + TOKEN));
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(response.getContentAsString())
+                .isEqualTo("{\"error\":\"internal_error\",\"message\":\"Unexpected error\"}")
+                .doesNotContain(TOKEN);
+    }
+}
