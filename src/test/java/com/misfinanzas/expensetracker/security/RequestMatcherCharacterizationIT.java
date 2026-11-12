@@ -63,6 +63,9 @@ class RequestMatcherCharacterizationIT {
     @Autowired
     private RateLimiter rateLimiter;
 
+    @Autowired
+    private IngestThrottle ingestThrottle;
+
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @BeforeEach
@@ -71,6 +74,7 @@ class RequestMatcherCharacterizationIT {
             rateLimiter.clear(LoginThrottleFilter.emailKey(email, LOOPBACK));
         }
         rateLimiter.clear(LoginThrottleFilter.ipKey(LOOPBACK));
+        ingestThrottle.clearFailures(LOOPBACK);
         jdbc.update("DELETE FROM persistent_logins");
         jdbc.update("DELETE FROM category_budgets");
         jdbc.update("DELETE FROM transactions");
@@ -246,6 +250,33 @@ class RequestMatcherCharacterizationIT {
         Reply reply = "GET".equals(method) ? get(path, jar) : send(method, path, jar, form);
 
         assertThat(describe(reply)).as("blocked " + method + " " + path).isEqualTo(expected);
+    }
+
+    // ---- ingest API ------------------------------------------------------------
+
+    /**
+     * {@code /api/ingest/**} has its own stateless chain: a request without a valid bearer token is a 401 (never the
+     * login redirect), whoever else it claims to be. The matcher is case-sensitive and exact on the prefix, so other
+     * spellings fall to the app chain.
+     */
+    @ParameterizedTest(name = "{0} {1} {2} -> {3}")
+    @CsvSource(delimiter = '|', value = {
+            "anonymous | GET  | /api/ingest/expenses | 401",
+            "anonymous | GET  | /api/ingest          | 401",
+            "anonymous | GET  | /api/ingest/nope     | 401",
+            "user      | GET  | /api/ingest/expenses | 401",
+            "admin     | GET  | /api/ingest/expenses | 401",
+            "anonymous | POST | /api/ingest/expenses | 401",
+            "user      | POST | /api/ingest/expenses | 401",
+            "anonymous | GET  | /API/INGEST/expenses | 302 /login",
+            "anonymous | GET  | /api/ingestx         | 302 /login",
+            "anonymous | GET  | /api                 | 302 /login",
+    })
+    void theIngestChainAnswersWithoutATokenWithA401(String who, String method, String path, String expected)
+            throws Exception {
+        Reply reply = "GET".equals(method) ? get(path, sessionOf(who)) : post(path, sessionOf(who), Map.of("a", "b"));
+
+        assertThat(describe(reply)).as(who + " " + method + " " + path).isEqualTo(expected);
     }
 
     // ---- tiny HTTP helpers -------------------------------------------------
