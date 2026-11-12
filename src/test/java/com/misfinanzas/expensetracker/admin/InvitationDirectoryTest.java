@@ -51,4 +51,39 @@ class InvitationDirectoryTest {
         assertThat(Filter.parse(null).param()).isNull();
         assertThat(InvitationDirectory.links(Filter.ALL, "x").select(3)).isEqualTo("/admin/invitations?filter=all&q=x&selected=3");
     }
+
+    @Test
+    void anOldPendingInvitationBeyondTheLatest200IsInBothFiltersAndTheCountsMatchTheRows() {
+        // 200 newer invitations, all revoked, and one pending invitation older than all of them.
+        java.util.List<InvitationView> recent = java.util.stream.IntStream.rangeClosed(1, 200)
+                .mapToObj(i -> new InvitationView(1_000 + i, "new " + i, BEFORE.plusSeconds(i), LATER, null, BEFORE))
+                .toList();
+        InvitationView old = new InvitationView(5, "old", BEFORE.minusSeconds(86_400), LATER, null, null);
+
+        InvitationDirectory.Listing listing = InvitationDirectory.listing(recent, java.util.List.of(old), "", NOW);
+
+        assertThat(listing.all()).hasSize(201);
+        assertThat(listing.all().get(0).invitation().id()).as("newest first").isEqualTo(1_200);
+        assertThat(listing.all().get(200).invitation()).isEqualTo(old);
+        assertThat(listing.pending()).extracting(row -> row.invitation().id()).containsExactly(5L);
+        assertThat(listing.rows(Filter.ALL)).isSameAs(listing.all());
+        assertThat(listing.rows(Filter.PENDING)).isSameAs(listing.pending());
+    }
+
+    @Test
+    void anInvitationInBothListsIsListedOnceAndItsStatusUsesTheOneInstant() {
+        InvitationView expiring = new InvitationView(9, "Tía", BEFORE, NOW.plusSeconds(1), null, null);
+
+        InvitationDirectory.Listing atNow = InvitationDirectory.listing(java.util.List.of(expiring),
+                java.util.List.of(expiring), "", NOW);
+        InvitationDirectory.Listing later = InvitationDirectory.listing(java.util.List.of(expiring),
+                java.util.List.of(expiring), "tía", LATER);
+
+        assertThat(atNow.all()).hasSize(1);
+        assertThat(atNow.pending()).hasSize(1);
+        assertThat(later.all()).singleElement().extracting(InvitationRow::status).isEqualTo(Status.EXPIRED);
+        assertThat(later.pending()).as("expired by then: not counted as pending").isEmpty();
+        assertThat(InvitationDirectory.listing(java.util.List.of(expiring), java.util.List.of(), "leo", NOW).all())
+                .isEmpty();
+    }
 }

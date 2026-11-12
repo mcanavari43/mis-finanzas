@@ -1,9 +1,9 @@
 package com.misfinanzas.expensetracker.admin;
 
-import com.misfinanzas.expensetracker.admin.AdminAccountService.InvitationView;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
 import com.misfinanzas.expensetracker.admin.InvitationDirectory.Filter;
 import com.misfinanzas.expensetracker.admin.InvitationDirectory.InvitationRow;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.Listing;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.domain.ContactAddress;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
@@ -25,7 +25,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -203,15 +202,13 @@ public class AdminInvitationController {
 
     private String page(Filter filter, String query, Long selectedId, Model model) {
         Instant now = clock.instant();
-        // The counts follow the search, so each number is what its option lists.
-        List<InvitationView> pending = accounts.pendingInvitations().stream()
-                .filter(invitation -> InvitationDirectory.matches(invitation, query)).toList();
-        List<InvitationView> all = accounts.recentInvitations().stream()
-                .filter(invitation -> InvitationDirectory.matches(invitation, query)).toList();
-        model.addAttribute("rows", (filter == Filter.ALL ? all : pending).stream()
-                .map(invitation -> InvitationRow.of(invitation, now)).toList());
-        model.addAttribute("pendingCount", pending.size());
-        model.addAttribute("allCount", all.size());
+        // One list for both options and one instant for every status: the counts follow the search and each
+        // number is exactly what its option lists.
+        Listing listing = InvitationDirectory.listing(accounts.recentInvitations(), accounts.pendingInvitations(),
+                query, now);
+        model.addAttribute("rows", listing.rows(filter));
+        model.addAttribute("pendingCount", listing.pending().size());
+        model.addAttribute("allCount", listing.all().size());
         model.addAttribute("filter", filter);
         model.addAttribute("q", query);
         model.addAttribute("links", InvitationDirectory.links(filter, query));

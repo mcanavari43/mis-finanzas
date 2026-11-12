@@ -3,7 +3,11 @@ package com.misfinanzas.expensetracker.admin;
 import com.misfinanzas.expensetracker.admin.AdminAccountService.InvitationView;
 
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The pieces of the admin Invitations screen that need no database: the two filters, the search and the status of
@@ -65,6 +69,29 @@ public final class InvitationDirectory {
         public boolean pending() {
             return status == Status.PENDING;
         }
+    }
+
+    /** The rows of both filters for one search, so each count is exactly what its option lists. */
+    public record Listing(List<InvitationRow> all, List<InvitationRow> pending) {
+
+        public List<InvitationRow> rows(Filter filter) {
+            return filter == Filter.ALL ? all : pending;
+        }
+    }
+
+    /**
+     * Builds both filters from one list: the latest invitations plus every pending one (an old pending invitation
+     * past the latest ones is still listed in both), each once, newest first, with one {@code now} for every status.
+     * Vigentes are the rows whose status is pending at that instant.
+     */
+    static Listing listing(List<InvitationView> recent, List<InvitationView> pending, String query, Instant now) {
+        Map<Long, InvitationView> byId = new LinkedHashMap<>();
+        recent.forEach(invitation -> byId.putIfAbsent(invitation.id(), invitation));
+        pending.forEach(invitation -> byId.putIfAbsent(invitation.id(), invitation));
+        List<InvitationRow> all = byId.values().stream().filter(invitation -> matches(invitation, query))
+                .sorted(Comparator.comparing(InvitationView::createdAt).thenComparing(InvitationView::id).reversed())
+                .map(invitation -> InvitationRow.of(invitation, now)).toList();
+        return new Listing(all, all.stream().filter(InvitationRow::pending).toList());
     }
 
     /** Whether an invitation matches the search: a case-insensitive fragment of its note. Empty matches all. */
