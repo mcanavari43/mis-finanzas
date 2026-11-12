@@ -52,8 +52,6 @@ public class AdminInvitationController {
     /** The languages an invitation email is written in; anything else is Spanish. */
     private static final Set<String> EMAIL_LANGUAGES = Set.of("es", "it");
 
-    private static final String INVITATIONS = "redirect:" + InvitationDirectory.PATH;
-
     private final AdminAccountService accounts;
     private final Clock clock;
     private final InvitationEmailService invitationEmails;
@@ -149,21 +147,26 @@ public class AdminInvitationController {
      * the register link of this very pending invitation (no second token is created). The card is rendered again
      * in the answer, with the result: sent, or could not be sent (without saying why). Like every share, a send is
      * recorded in the activity log, by invitation id and channel only. Each admin may send {@value #EMAIL_LIMIT} an
- * hour; beyond that the card comes back with a message. The link and the address are read from the
-     * request, not bound to handler arguments: Spring logs argument values at TRACE.
+     * hour; beyond that the card comes back with a message. The link and the address are read from the
+     * request, not bound to handler arguments: Spring logs argument values at TRACE. Like every action here, the
+     * answer keeps the posted {@code filter} and {@code q}.
      */
     @PostMapping("/{id}/email")
-    public String email(@CurrentUserId long adminId, @PathVariable("id") long id, HttpServletRequest request,
+    public String email(@CurrentUserId long adminId, @PathVariable("id") long id,
+                        @RequestParam(name = "filter", required = false) String filter,
+                        @RequestParam(name = "q", required = false) String q, HttpServletRequest request,
                         HttpServletResponse response, Model model, RedirectAttributes redirect) {
         if (!invitationEmails.enabled()) {
             redirect.addFlashAttribute("error", "admin.invitations.email.unavailable");
-            return INVITATIONS;
+            return redirectTo(filter, q, null, redirect);
         }
         Optional<IssuedLink> issued = accounts.pendingInvitationLink(id, request.getParameter("link"));
         if (issued.isEmpty()) {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");
-            return INVITATIONS;
+            return redirectTo(filter, q, null, redirect);
         }
+        Filter parsed = Filter.parse(filter);
+        String query = AdminParams.normalizeQuery(q);
         String language = request.getParameter("lang");
         language = language == null ? "" : language.strip().toLowerCase(Locale.ROOT);
         Locale written = Locale.forLanguageTag(EMAIL_LANGUAGES.contains(language) ? language : "es");
@@ -174,13 +177,13 @@ public class AdminInvitationController {
         if (address.isEmpty()) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             model.addAttribute("error", "admin.invitations.email.invalid");
-            return page(Filter.PENDING, "", id, model);
+            return page(parsed, query, id, model);
         }
         model.addAttribute("issuedEmailTo", address.get());
         if (!sendLimiter.tryAcquire("invitation-email:" + adminId, EMAIL_LIMIT, EMAIL_WINDOW)) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             model.addAttribute("error", "admin.invitations.email.throttled");
-            return page(Filter.PENDING, "", id, model);
+            return page(parsed, query, id, model);
         }
         if (invitationEmails.send(address.get(), issued.get().url(), issued.get().expiresAt(), written)) {
             accounts.recordInvitationShared(adminId, id, ShareChannel.EMAIL);
@@ -189,7 +192,7 @@ public class AdminInvitationController {
             response.setStatus(HttpStatus.BAD_GATEWAY.value());
             model.addAttribute("error", "admin.invitations.email.failed");
         }
-        return page(Filter.PENDING, "", id, model);
+        return page(parsed, query, id, model);
     }
 
     private String withIssued(IssuedLink issued, Filter filter, String query, Model model) {
