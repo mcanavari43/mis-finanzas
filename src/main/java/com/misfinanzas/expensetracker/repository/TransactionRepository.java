@@ -65,6 +65,9 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
 
     long countByUserId(Long userId);
 
+    /** Whether the user has any transaction at all; backs the first-transaction analytics event. */
+    boolean existsByUserId(Long userId);
+
     /**
      * Deletes the user's installments of a series from position {@code fromNumber} on ("this and the following
      * ones"); returns the number deleted, 0 for another user's series.

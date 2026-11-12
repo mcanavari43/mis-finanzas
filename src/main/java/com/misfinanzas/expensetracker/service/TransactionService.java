@@ -62,6 +62,11 @@ public class TransactionService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    /** Whether the user already has any transaction (the first one fires an analytics event). */
+    public boolean hasTransactions(long userId) {
+        return transactionRepository.existsByUserId(userId);
+    }
+
     public Transaction save(long userId, TransactionType type, TransactionCommand command) {
         Category category = resolveCategory(userId, type, command);
         Transaction transaction = new Transaction(userId, type, command.amount(), command.currency(),

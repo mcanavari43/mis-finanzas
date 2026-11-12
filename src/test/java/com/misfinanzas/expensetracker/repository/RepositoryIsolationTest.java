@@ -154,6 +154,7 @@ class RepositoryIsolationTest {
             case Collection<?> collection -> collection.isEmpty();
             case BigDecimal number -> number.signum() == 0;
             case Number number -> number.longValue() == 0;
+            case Boolean exists -> !exists;
             default -> false;
         };
     }

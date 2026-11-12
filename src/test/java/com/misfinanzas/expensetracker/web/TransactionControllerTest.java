@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -494,5 +495,53 @@ class TransactionControllerTest {
         verify(transactionService).delete(2L, 5L, DeleteScope.ONLY_THIS);
         verify(transactionService, never()).find(eq(1L), any());
         verify(transactionService, never()).delete(eq(1L), any(), any());
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder create(String... extra) {
+        var request = post("/transactions").with(csrf()).with(user(TestUsers.principal(1)))
+                .param("type", "INCOME").param("amount", "10.00").param("currency", "EUR")
+                .param("date", "2026-06-10").param("concept", "Salary");
+        for (int i = 0; i < extra.length; i += 2) {
+            request.param(extra[i], extra[i + 1]);
+        }
+        return request;
+    }
+
+    @Test
+    void create_flashesTheFirstTransactionEventOnlyWhenTheUserHadNone() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(false);
+        mockMvc.perform(create()).andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("analyticsEvent", "first-transaction-created"));
+
+        when(transactionService.hasTransactions(1L)).thenReturn(true);
+        mockMvc.perform(create()).andExpect(status().is3xxRedirection()).andExpect(flash().attributeCount(0));
+    }
+
+    @Test
+    void create_withInstallmentsFlashesTheFirstTransactionEventOnceForTheFirstOne() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(false);
+
+        mockMvc.perform(create("installments", "true", "installmentCount", "3"))
+                .andExpect(flash().attribute("analyticsEvent", "first-transaction-created"));
+        verify(transactionService).saveInstallments(eq(1L), any(), any(), eq(3), any());
+    }
+
+    @Test
+    void create_withInstallmentsFlashesNothingWhenTheUserAlreadyHadOne() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(true);
+
+        mockMvc.perform(create("installments", "true", "installmentCount", "3"))
+                .andExpect(flash().attributeCount(0));
+    }
+
+    @Test
+    void create_withValidationErrorsFlashesNothing() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(false);
+
+        mockMvc.perform(create().with(r -> {
+                    r.setParameter("amount", "");
+                    return r;
+                })).andExpect(view().name("confirm"))
+                .andExpect(flash().attributeCount(0));
     }
 }

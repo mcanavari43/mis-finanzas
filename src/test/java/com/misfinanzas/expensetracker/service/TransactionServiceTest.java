@@ -53,6 +53,16 @@ class TransactionServiceTest {
     }
 
     @Test
+    void hasTransactions_asksTheRepositoryForThatUserOnly() {
+        when(transactionRepository.existsByUserId(USER)).thenReturn(true);
+        when(transactionRepository.existsByUserId(OTHER)).thenReturn(false);
+        TransactionService service = service();
+
+        assertThat(service.hasTransactions(USER)).isTrue();
+        assertThat(service.hasTransactions(OTHER)).isFalse();
+    }
+
+    @Test
     void save_expense_resolvesCategoryThroughNormalizerBeforePersisting() {
         Category groceries = new Category(USER, "Supermercado", "supermercado");
         when(categoryNormalizer.resolve(USER, "Supermercado")).thenReturn(groceries);

@@ -68,6 +68,17 @@ class AnalyticsTagRenderTest {
                         .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
             }
         }
+
+        @Test
+        void aFlashedEventRendersOneMetaAndNoEventRendersNone() throws Exception {
+            String with = mockMvc.perform(get("/").flashAttr("analyticsEvent", "access-request-sent"))
+                    .andReturn().getResponse().getContentAsString();
+            String without = page("/");
+
+            assertThat(with.split(Pattern.quote("<meta name=\"analytics-event\" content=\"access-request-sent\""), -1))
+                    .hasSize(2);
+            assertThat(without).doesNotContain("analytics-event");
+        }
     }
 
     @Nested
@@ -85,6 +96,14 @@ class AnalyticsTagRenderTest {
 
             assertThat(html).doesNotContain("data-website-id").doesNotContain("script.js")
                     .contains("/js/app.js");
+        }
+
+        @Test
+        void aFlashedEventRendersNoMetaWhenAnalyticsIsOff() throws Exception {
+            String html = mockMvc.perform(get("/").flashAttr("analyticsEvent", "access-request-sent"))
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(html).doesNotContain("analytics-event");
         }
     }
 }

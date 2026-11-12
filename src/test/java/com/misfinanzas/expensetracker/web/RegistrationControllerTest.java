@@ -37,6 +37,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -129,6 +130,26 @@ class RegistrationControllerTest {
                 .andExpect(redirectedUrl("/login?registered"));
 
         verify(registration).register(TOKEN, "ana@example.com", PASSWORD, Locale.forLanguageTag("es"));
+    }
+
+    @Test
+    void aSuccessfulRegistrationFlashesTheRegistrationCompletedEvent() throws Exception {
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(flash().attribute("analyticsEvent", "registration-completed"));
+    }
+
+    @Test
+    void aRejectedRegistrationFlashesNoEvent() throws Exception {
+        doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
+                .when(registration).register(anyString(), anyString(), anyString(), any(Locale.class));
+
+        mockMvc.perform(post("/register").param("token", "used-token").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(flash().attributeCount(0));
+        mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD + "x"))
+                .andExpect(flash().attributeCount(0));
     }
 
     @Test

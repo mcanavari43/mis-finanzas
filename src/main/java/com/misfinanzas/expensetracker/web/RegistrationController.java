@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.Duration;
 import java.util.Locale;
@@ -67,7 +68,7 @@ public class RegistrationController {
     @PostMapping
     public String register(@ModelAttribute("form") RegistrationForm form, BindingResult bindingResult,
                            HttpServletRequest request, HttpServletResponse response, Locale locale,
-                           Model model) {
+                           Model model, RedirectAttributes redirect) {
         if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
         }
@@ -82,6 +83,7 @@ public class RegistrationController {
         }
         try {
             registration.register(form.getToken(), form.getEmail(), password, locale);
+            AnalyticsEvent.REGISTRATION_COMPLETED.flash(redirect);
             return "redirect:/login?registered";
         } catch (RegistrationRejectedException e) {
             if ("token".equals(e.getField())) {

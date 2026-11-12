@@ -550,6 +550,37 @@
         }
     }
 
+    /**
+     * Reports the funnel event the server flashed for this page (a name only, no data). The tracker script is
+     * deferred after this file, so it is waited for a few seconds and given up on silently (blocked, disabled,
+     * Do Not Track): analytics must never affect the page.
+     */
+    var MAX_TRACKER_WAIT_TRIES = 20;
+
+    function fireAnalyticsEvent() {
+        try {
+            var meta = document.querySelector('meta[name="analytics-event"]');
+            var name = meta ? meta.getAttribute('content') : null;
+            if (!name || !/^[a-z0-9-]{1,40}$/.test(name)) {
+                return;
+            }
+            var tries = 0;
+            (function send() {
+                try {
+                    if (window.umami && typeof window.umami.track === 'function') {
+                        window.umami.track(name);
+                    } else if (++tries < MAX_TRACKER_WAIT_TRIES) {
+                        setTimeout(send, 250);
+                    }
+                } catch (e) {
+                    // Analytics must never break the page.
+                }
+            })();
+        } catch (e) {
+            // Analytics must never break the page.
+        }
+    }
+
     window.mfAnalyticsBeforeSend = function (type, payload) {
         if (payload) {
             payload.url = withoutQueryAndHash(payload.url);
@@ -558,6 +589,7 @@
         return payload;
     };
 
+    document.addEventListener('DOMContentLoaded', fireAnalyticsEvent);
     document.addEventListener('DOMContentLoaded', syncTimeZoneCookie);
     document.addEventListener('DOMContentLoaded', initCategoryChart);
     document.addEventListener('DOMContentLoaded', initProgressBars);
