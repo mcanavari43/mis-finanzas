@@ -20,9 +20,12 @@ import java.util.regex.Pattern;
 /**
  * Authenticates {@code /api/ingest/**} by the {@code Authorization: Bearer <token>} header, and only by it (spec
  * R6, R11, R17-R19). Every way to fail is the same 401, and a failure is counted against the client address (20 in
- * 15 minutes, then 429). An address over that budget is refused with 429 before any token is looked up, whatever
- * it presents, so guessing cannot cost database reads; a valid token never adds to the counter. An authenticated
- * token is limited to 60 requests an hour, and is stamped as used only once it passes that limit. The body is
+ * 15 minutes, then 429). An address over that budget is still served when it presents a valid token, because
+ * mobile carriers share one address between many people (CGNAT) and other people's failures must not lock a
+ * legitimate user out; its invalid attempts get 429 and are not recorded, so the block does not extend itself. The
+ * database read this leaves open to a guessing client is accepted: nginx {@code limit_req} caps the request rate
+ * per address in front of the application. A valid token never adds to the counter. An authenticated token is
+ * limited to 60 requests an hour, and is stamped as used only once it passes that limit. The body is
  * capped at 16 KiB.
  *
  * <p>The token and the header are never logged. Anything unexpected is a JSON 500, never an HTML error page.
@@ -55,13 +58,14 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
             throws ServletException, IOException {
         try {
             String address = ClientAddress.of(request.getRemoteAddr());
-            if (throttle.isFailureBlocked(address)) { // before any token lookup: a guessing client costs no query
-                tooManyFailures(response);
-                return;
-            }
+            boolean blocked = throttle.isFailureBlocked(address);
             Optional<IngestIdentity> identity = authenticate(request);
             if (identity.isEmpty()) {
-                refuseFailure(response, address);
+                if (blocked) { // refused without recording, so the block does not extend itself
+                    tooManyFailures(response);
+                } else {
+                    refuseFailure(response, address);
+                }
                 return;
             }
             if (!throttle.allowToken(identity.get().tokenId())) {

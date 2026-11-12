@@ -110,21 +110,38 @@ class IngestBearerAuthenticationFilterTest {
     }
 
     @Test
-    void anAddressOverItsFailureBudgetIsRefusedBeforeAnyTokenLookup() throws Exception {
+    void theTwentyFirstFailureFromAnAddressIs429ButAValidTokenFromItStillPasses() throws Exception {
         when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
         for (int i = 0; i < 20; i++) {
-            run(request(null, "10.0.0.1"));
+            assertThat(run(request(null, "10.0.0.1")).getStatus()).isEqualTo(401);
         }
 
-        MockHttpServletResponse withValidToken = run(request("Bearer " + TOKEN, "10.0.0.1"));
-        MockHttpServletResponse withGuess = run(request("Bearer " + UNKNOWN, "10.0.0.1"));
-        MockHttpServletResponse otherAddress = run(request("Bearer " + TOKEN, "10.0.0.2"));
+        MockHttpServletResponse blocked = run(request("Bearer " + UNKNOWN, "10.0.0.1"));
+        MockHttpServletResponse valid = run(request("Bearer " + TOKEN, "10.0.0.1"));
 
-        assertThat(withValidToken.getStatus()).isEqualTo(429);
-        assertThat(withGuess.getStatus()).isEqualTo(429);
-        assertThat(otherAddress.getStatus()).isEqualTo(200);
-        verify(tokens, never()).identify(UNKNOWN);
-        verify(tokens, times(1)).identify(TOKEN); // only the request from the other address
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(blocked.getHeader("Retry-After")).isEqualTo("900");
+        assertThat(blocked.getContentAsString()).contains("\"error\":\"rate_limited\"");
+        assertThat(valid.getStatus()).isEqualTo(200);
+        verify(tokens).markUsed(IDENTITY);
+    }
+
+    @Test
+    void aBlockedAddressDoesNotRecordFurtherFailuresSoItsBlockDoesNotExtend() throws Exception {
+        IngestThrottle spied = org.mockito.Mockito.spy(throttle);
+        IngestBearerAuthenticationFilter spiedFilter = new IngestBearerAuthenticationFilter(tokens, spied);
+        for (int i = 0; i < 20; i++) {
+            spiedFilter.doFilter(request(null, "10.0.0.1"), new MockHttpServletResponse(), chain);
+        }
+        org.mockito.Mockito.clearInvocations(spied);
+
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            spiedFilter.doFilter(request("Bearer " + UNKNOWN, "10.0.0.1"), response, chain);
+            assertThat(response.getStatus()).isEqualTo(429);
+        }
+
+        verify(spied, never()).allowFailure(anyString());
     }
 
     @Test
