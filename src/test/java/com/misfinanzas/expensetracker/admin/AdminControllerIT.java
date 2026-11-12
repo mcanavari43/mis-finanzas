@@ -1225,7 +1225,7 @@ class AdminControllerIT {
 
         String body = requestsPage();
 
-        // Pendientes is the default: the answered request is not listed; the others are, newest first.
+        // Sin responder is the default: the answered request is not listed; the others are, newest first.
         assertThat(body).contains("Wish of Ana", "Wish of Cora", "datetime=\"2026-10-12T09:00:00Z\"")
                 .doesNotContain("Wish of Ben");
         assertThat(body.indexOf("Wish of Cora")).isLessThan(body.indexOf("Wish of Ana"));
@@ -1301,7 +1301,7 @@ class AdminControllerIT {
         String body = requestsPage("selected", String.valueOf(ben));
 
         assertThat(body).contains("class=\"card admin-detail\"", "Respondida", "Marcar como sin responder")
-                .contains("No hay solicitudes pendientes.");
+                .contains("No hay solicitudes sin responder.");
     }
 
     @Test
@@ -1355,7 +1355,7 @@ class AdminControllerIT {
     @Test
     void withNoOpenRequestsTheNavigationShowsNoRequestCount() throws Exception {
         String body = requestsPage();
-        assertThat(body).contains("No hay solicitudes pendientes.").doesNotContain("pill admin-count");
+        assertThat(body).contains("No hay solicitudes sin responder.").doesNotContain("pill admin-count");
         assertThat(requestsPage("filter", "all")).contains("Todavía no hay solicitudes.");
     }
 
@@ -1479,7 +1479,7 @@ class AdminControllerIT {
         contactRequest("Cora", now.minusSeconds(60));
 
         String open = requestsPage();
-        assertThat(open).containsPattern(requestFilter("", "Pendientes", 2))
+        assertThat(open).containsPattern(requestFilter("", "Sin responder", 2))
                 .containsPattern(requestFilter("\\?filter=all", "Todas", 3))
                 .containsPattern("<a class=\"admin-segmented-option\" href=\"/admin/requests\"\\s+aria-current=\"true\"")
                 .contains(">Ana<", ">Cora<").doesNotContain(">Ben<");
@@ -1489,14 +1489,14 @@ class AdminControllerIT {
         // The name, case-insensitively, or a fragment of the contact; the counts are those of the search.
         String byName = requestsPage("q", "CORA");
         assertThat(byName).contains(">Cora<").doesNotContain(">Ana<")
-                .containsPattern(requestFilter("\\?q=CORA", "Pendientes", 1))
+                .containsPattern(requestFilter("\\?q=CORA", "Sin responder", 1))
                 .containsPattern(requestFilter("\\?filter=all&amp;q=CORA", "Todas", 1));
         assertThat(requestsPage("filter", "all", "q", "ben@example")).contains(">Ben<").doesNotContain(">Ana<", ">Cora<");
         assertThat(requestsPage("q", "ben@example")).contains("Ninguna solicitud coincide con la búsqueda.")
-                .containsPattern(requestFilter("\\?q=ben%40example", "Pendientes", 0))
+                .containsPattern(requestFilter("\\?q=ben%40example", "Sin responder", 0))
                 .containsPattern(requestFilter("\\?filter=all&amp;q=ben%40example", "Todas", 1));
         assertThat(requestsPage("q", "nobody")).contains("Ninguna solicitud coincide con la búsqueda.")
-                .doesNotContain("No hay solicitudes pendientes.");
+                .doesNotContain("No hay solicitudes sin responder.");
     }
 
     @Test

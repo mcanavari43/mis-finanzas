@@ -256,7 +256,7 @@ test.describe('staging: signed in as the E2E admin', () => {
       await expect(visitor).toHaveURL(/\/contacto\?sent$/);
       await expect(visitor.getByRole('status')).toHaveText('¡Gracias! Te escribo pronto, de persona a persona.');
 
-      // 2. The admin finds it under Solicitudes (Pendientes), unanswered, opens it and marks it as answered.
+      // 2. The admin finds it under Solicitudes (Sin responder), unanswered, opens it and marks it as answered.
       await page.goto('/admin/requests');
       await expect(page.getByRole('heading', { name: 'Administración', level: 1 })).toBeVisible();
       await expect(row).toContainText('Sin responder');
@@ -268,7 +268,7 @@ test.describe('staging: signed in as the E2E admin', () => {
       await detail.getByRole('button', { name: 'Marcar como respondida' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Solicitud marcada como respondida.' })).toBeVisible();
       await expect(detail).toContainText('Respondida');
-      // Answered requests leave Pendientes and stay under Todas.
+      // Answered requests leave Sin responder and stay under Todas.
       await expect(row).toHaveCount(0);
       await page.goto('/admin/requests?filter=all');
       await expect(row).toHaveCount(1);
