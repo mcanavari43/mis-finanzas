@@ -73,7 +73,7 @@
                                 <time th:datetime="${dateTime.iso(u.createdAt())}" th:title="${dateTime.absolute(u.createdAt())}"
                                       th:text="${dateTime.format(u.createdAt())}">hoy</time>
                             </td>
-                            <td class="admin-table-num">
+                            <td class="admin-table-num admin-table-sub">
                                 <span class="admin-table-label" aria-hidden="true" th:text="#{admin.users.column.lastLogin}">Last login</span>
                                 <time th:if="${u.lastLoginAt() != null}" th:datetime="${dateTime.iso(u.lastLoginAt())}"
                                       th:title="${dateTime.absolute(u.lastLoginAt())}" th:text="${dateTime.format(u.lastLoginAt())}">09:40</time>

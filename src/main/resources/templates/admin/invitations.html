@@ -55,7 +55,7 @@
                    th:text="${links.hasQuery()} ? #{admin.invitations.noMatch}
                            : (${filter.name() == 'ALL'} ? #{admin.invitations.noneAll} : #{admin.invitations.none})">None.</p>
                 <div class="card admin-table-card" th:unless="${rows.isEmpty()}">
-                    <table class="admin-table">
+                    <table class="admin-table admin-table-plain">
                         <caption class="visually-hidden" th:text="#{admin.invitations.table}">Invitations</caption>
                         <thead>
                         <tr>
