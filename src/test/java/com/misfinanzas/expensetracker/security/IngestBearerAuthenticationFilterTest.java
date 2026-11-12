@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -139,6 +140,28 @@ class IngestBearerAuthenticationFilterTest {
 
         assertThat(response.getStatus()).isEqualTo(200);
         verify(chain).doFilter(any(HttpServletRequest.class), any());
+    }
+
+    @Test
+    void theSecurityContextIsEmptyOnceTheFilterReturns() throws Exception {
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        SecurityContextHolder.clearContext();
+
+        run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void theSecurityContextIsEmptyEvenWhenTheChainFails() throws Exception {
+        when(tokens.identify(TOKEN)).thenReturn(Optional.of(IDENTITY));
+        doThrow(new IllegalStateException("boom")).when(chain).doFilter(any(), any());
+        SecurityContextHolder.clearContext();
+
+        MockHttpServletResponse response = run(request("Bearer " + TOKEN, "10.0.0.1"));
+
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
     @Test

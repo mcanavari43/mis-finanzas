@@ -71,7 +71,11 @@ public final class IngestBearerAuthenticationFilter extends OncePerRequestFilter
             SecurityContext context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(new IngestAuthentication(identity.get())); // never saved: one request only
             SecurityContextHolder.setContext(context);
-            chain.doFilter(new IngestBodyLimitRequest(request, MAX_BODY_BYTES), response);
+            try {
+                chain.doFilter(new IngestBodyLimitRequest(request, MAX_BODY_BYTES), response);
+            } finally {
+                SecurityContextHolder.clearContext(); // the thread goes back to the pool without an identity
+            }
         } catch (Exception e) {
             // The exception is logged, the request is not: neither the header nor the body can leak.
             log.error("Ingest request failed", e);
