@@ -111,14 +111,27 @@ public class IngestTokenService {
      * oversized secret and for a disabled owner.
      */
     public Optional<IngestIdentity> authenticate(String rawToken) {
+        Optional<IngestIdentity> identity = identify(rawToken);
+        identity.ifPresent(this::markUsed);
+        return identity;
+    }
+
+    /**
+     * Like {@link #authenticate} but read-only: it does not stamp the token. A caller that rate-limits the token
+     * calls {@link #markUsed} only for the requests that pass the limit.
+     */
+    public Optional<IngestIdentity> identify(String rawToken) {
         if (rawToken == null || rawToken.isEmpty() || rawToken.length() > MAX_RAW_LENGTH) {
             return Optional.empty();
         }
-        return lookup.findActiveByHash(TokenCodec.hash(rawToken)).map(token -> {
-            lookup.touch(token.getId(), clock.instant());
-            return new IngestIdentity(token.getUserId(), token.getId(), Locale.forLanguageTag(token.getLang()),
-                    zoneOf(token));
-        });
+        return lookup.findActiveByHash(TokenCodec.hash(rawToken)).map(token ->
+                new IngestIdentity(token.getUserId(), token.getId(), Locale.forLanguageTag(token.getLang()),
+                        zoneOf(token)));
+    }
+
+    /** Stamps the token of an identity as used now. */
+    public void markUsed(IngestIdentity identity) {
+        lookup.touch(identity.tokenId(), clock.instant());
     }
 
     /** The zone captured on the token; the default when it no longer parses (the tz database can change). */
