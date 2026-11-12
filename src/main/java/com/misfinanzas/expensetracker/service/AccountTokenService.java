@@ -95,6 +95,11 @@ public class AccountTokenService {
         return tokens.findByIdIn(ids).stream().filter(t -> t.getPurpose() == TokenPurpose.INVITATION).toList();
     }
 
+    /** The latest 200 invitations in any state (pending, used, revoked or expired), newest first. */
+    public List<AccountToken> recentInvitations() {
+        return tokens.findTop200ByPurposeOrderByCreatedAtDescIdDesc(TokenPurpose.INVITATION);
+    }
+
     /** Invitations that could still be redeemed, newest first. */
     public List<AccountToken> pendingInvitations() {
         return tokens.findPending(TokenPurpose.INVITATION, clock.instant());

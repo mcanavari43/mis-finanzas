@@ -977,7 +977,7 @@ class AdminControllerIT {
 
         MvcResult revoked = mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
                         .param("id", String.valueOf(id)))
-                .andExpect(redirectedUrl("/admin/invitations"))
+                .andExpect(redirectedUrl("/admin/invitations?selected=" + id))
                 .andExpect(flash().attribute("notice", "admin.invitations.revokedNotice"))
                 .andReturn();
 
@@ -1564,6 +1564,220 @@ class AdminControllerIT {
         assertThat(invited).contains("id=\"issuedLink\"");
 
         for (String body : new String[] {requestsPage(), requestsPage("selected", String.valueOf(ana)), invited}) {
+            assertNoInlineStyleOrScript(body);
+        }
+    }
+
+    // ---- invitations table: history, search, selection and the create panel ---------------------
+
+    /** An invitation row written directly, with times relative to the application clock. */
+    private long invitation(String label, java.time.Duration age, java.time.Duration expiresIn, boolean used,
+                            boolean revoked) {
+        Instant now = clock.instant();
+        Instant created = now.minus(age);
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at, label, used_at,"
+                        + " revoked_at) VALUES ('INVITATION', ?, ?, ?, ?, ?, ?, ?)",
+                "hash-" + label, boss, java.sql.Timestamp.from(created), java.sql.Timestamp.from(now.plus(expiresIn)),
+                label, used ? java.sql.Timestamp.from(now.minusSeconds(60)) : null,
+                revoked ? java.sql.Timestamp.from(now.minusSeconds(60)) : null);
+        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
+    }
+
+    private String invitationsPage(String... params) throws Exception {
+        var get = get("/admin/invitations").with(user(adminPrincipal));
+        for (int i = 0; i < params.length; i += 2) {
+            get = get.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(get).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static String invitationFilter(String query, String label, long count) {
+        return "href=\"/admin/invitations" + query + "\"[^>]*>\\s*<span>" + label
+                + "</span>\\s*<span class=\"admin-count-plain\">" + count + "</span>";
+    }
+
+    private static String tag(String modifier, String text) {
+        return "<span class=\"admin-tag admin-tag-" + modifier + "\">" + text + "</span>";
+    }
+
+    @Test
+    void theInvitationFiltersListThePendingOnesOrTheWholeHistoryWithItsStatuses() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+        invitation("Accepted Alba", day.multipliedBy(3), day, true, false);
+        invitation("Revoked Rita", day.multipliedBy(2), day, false, true);
+        invitation("Expired Eva", day.multipliedBy(4), java.time.Duration.ofHours(-1), false, false);
+
+        String pending = invitationsPage();
+        assertThat(pending).containsPattern(invitationFilter("", "Vigentes", 1))
+                .containsPattern(invitationFilter("\\?filter=all", "Todas", 4))
+                .contains("Pending Pia", tag("pending", "Vigente"))
+                .doesNotContain("Accepted Alba", "Revoked Rita", "Expired Eva");
+
+        String all = invitationsPage("filter", "all");
+        assertThat(all).contains(tag("pending", "Vigente"), tag("accepted", "Aceptada"), tag("revoked", "Revocada"),
+                tag("expired", "Vencida"));
+        // Newest first, each row with its own status.
+        assertThat(all).containsPattern("(?s)Pending Pia.*" + Pattern.quote(tag("pending", "Vigente"))
+                + ".*Revoked Rita.*" + Pattern.quote(tag("revoked", "Revocada"))
+                + ".*Accepted Alba.*" + Pattern.quote(tag("accepted", "Aceptada"))
+                + ".*Expired Eva.*" + Pattern.quote(tag("expired", "Vencida")));
+        assertThat(invitationsPage("filter", "bogus")).doesNotContain("Expired Eva");
+    }
+
+    @Test
+    void theInvitationSearchMatchesTheNoteAndIsNotAnEmailField() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Tía Mía", java.time.Duration.ofHours(1), day, false, false);
+        invitation("Tío Leo", java.time.Duration.ofHours(2), day, false, true);
+
+        String body = invitationsPage("q", "TÍA");
+        assertPlainSearch(body, "invitationSearch", "/admin/invitations");
+        assertThat(body).contains("Tía Mía").doesNotContain("Tío Leo")
+                .containsPattern(invitationFilter("\\?q=T%C3%8DA", "Vigentes", 1))
+                .containsPattern(invitationFilter("\\?filter=all&amp;q=T%C3%8DA", "Todas", 1));
+        assertThat(invitationsPage("filter", "all", "q", "leo")).contains("Tío Leo").doesNotContain("Tía Mía");
+        assertThat(invitationsPage("q", "nobody")).contains("Ninguna invitación coincide con la búsqueda.");
+        assertThat(invitationsPage("filter", "all", "q", "í"))
+                .contains("href=\"/admin/invitations?filter=all&amp;q=%C3%AD&amp;selected=");
+    }
+
+    @Test
+    void aSelectedInvitationOpensARegionNamedAfterItsNoteWithItsActions() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+
+        String body = invitationsPage("selected", String.valueOf(pia));
+
+        assertThat(body).containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"invitationDetailHeading\">")
+                .containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Pending Pia</h2>")
+                .containsPattern(currentRow("/admin/invitations", pia))
+                .contains("class=\"admin-shell is-detail\"", "has-selection")
+                .doesNotContain("id=\"createInvitationHeading\"").doesNotContain("for=\"label\"");
+        assertThat(count(body, "button-primary")).isEqualTo(1);
+        assertThat(body).containsPattern("<form action=\"/admin/invitations/regenerate\" method=\"post\"\\s+"
+                        + "data-confirm=\"[^\"]+\">")
+                .containsPattern("<form class=\"admin-danger-zone admin-danger-row\" action=\"/admin/invitations/revoke\""
+                        + " method=\"post\"\\s+data-confirm=\"¿Revocar esta invitación\\?\">");
+    }
+
+    @Test
+    void anInvitationTheFilterLeavesOutStillOpensAndOnlyAPendingOneHasActions() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+        long rita = invitation("Revoked Rita", day, day, false, true);
+        long eva = invitation("Expired Eva", day.multipliedBy(4), java.time.Duration.ofHours(-1), false, false);
+        jdbc.update("UPDATE account_token SET label = NULL WHERE id = ?", eva);
+
+        String revoked = invitationsPage("selected", String.valueOf(rita));
+        assertThat(revoked).containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Revoked Rita</h2>")
+                .contains(tag("revoked", "Revocada"))
+                .doesNotContain("action=\"/admin/invitations/regenerate\"")
+                .doesNotContain("action=\"/admin/invitations/revoke\"").doesNotContain("<tr aria-current");
+        String list = revoked.substring(0, revoked.indexOf("id=\"invitationDetailHeading\""));
+        assertThat(list).as("the filtered list itself still leaves it out").doesNotContain("Revoked Rita")
+                .contains("Pending Pia");
+
+        // Without a note the region is named after the invitation's number.
+        assertThat(invitationsPage("filter", "all", "selected", String.valueOf(eva)))
+                .containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Invitación #" + eva + "</h2>")
+                .contains(tag("expired", "Vencida")).doesNotContain("action=\"/admin/invitations/revoke\"");
+    }
+
+    @Test
+    void anInvalidSelectionShowsTheCreateFormInThePanel() throws Exception {
+        long reset = tokens.issuePasswordReset(boss, ana).id();
+
+        for (String selected : new String[] {"abc", "-1", "0", "987654", "", String.valueOf(reset)}) {
+            String body = invitationsPage("selected", selected);
+            assertThat(body).as("selected=%s", selected).doesNotContain("id=\"invitationDetailHeading\"")
+                    .doesNotContain("<tr aria-current").doesNotContain("class=\"admin-shell is-detail\"")
+                    .containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"createInvitationHeading\">")
+                    .contains("<label class=\"field-label\" for=\"label\">Nota privada (opcional)</label>", "Crear invitación");
+        }
+        // The create form is the panel itself, which a phone shows above the table (CSS, no script).
+        assertThat(invitationsPage()).contains("admin-split admin-split-wide admin-split-create\"");
+    }
+
+    @Test
+    void aNewInvitationLinkIsShownOnlyInThePostResponseInsideItsOwnPanel() throws Exception {
+        invitation("Older Olga", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+
+        MvcResult created = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .param("label", "for Ana").param("filter", "all").param("q", "for"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andReturn();
+        String body = created.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'for Ana'", Long.class);
+
+        assertThat(created.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(created.getResponse().getRedirectedUrl()).isNull();
+        int detail = body.indexOf("<h2 id=\"invitationDetailHeading\"");
+        assertThat(detail).as("the new invitation's detail is open").isPositive();
+        assertThat(body.substring(detail)).startsWith("<h2 id=\"invitationDetailHeading\" class=\"admin-detail-title\">for Ana");
+        assertThat(body.indexOf(raw)).as("the link sits in the right panel, not above the table").isGreaterThan(detail);
+        assertThat(body).containsPattern(currentRow("/admin/invitations", id))
+                .containsPattern("<label class=\"field-label\" for=\"issuedLink\">Enlace</label>")
+                .contains("data-share-url=\"/admin/invitations/" + id + "/shared\"")
+                .doesNotContain("Older Olga");
+        assertThat(Pattern.compile("(href|action)=\"[^\"]*\"").matcher(body).results().map(java.util.regex.MatchResult::group))
+                .as("only the WhatsApp share link carries it, by design")
+                .noneMatch(attribute -> attribute.contains(raw) && !attribute.startsWith("href=\"https://wa.me/"));
+        assertThat(invitationsPage("selected", String.valueOf(id))).doesNotContain(raw).doesNotContain("id=\"issuedLink\"");
+    }
+
+    @Test
+    void aRegeneratedLinkOpensTheNewInvitationsPanel() throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", "for Ana"));
+        long old = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(old)))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Location")).andReturn();
+        String body = regenerated.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long fresh = jdbc.queryForObject("SELECT id FROM account_token WHERE revoked_at IS NULL", Long.class);
+
+        assertThat(fresh).isNotEqualTo(old);
+        assertThat(body).containsPattern(currentRow("/admin/invitations", fresh))
+                .contains("data-share-url=\"/admin/invitations/" + fresh + "/shared\"");
+        assertThat(body.indexOf(raw)).isGreaterThan(body.indexOf("<h2 id=\"invitationDetailHeading\""));
+        assertThat(regenerated.getFlashMap().isEmpty()).isTrue();
+    }
+
+    @Test
+    void theInvitationActionsComeBackToTheSameFilterAndSearch() throws Exception {
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+
+        String body = invitationsPage("filter", "all", "q", "pia", "selected", String.valueOf(pia));
+        String detail = body.substring(body.indexOf("id=\"invitationDetailHeading\""));
+        assertThat(count(detail, "name=\"q\" value=\"pia\"")).as("regenerate and revoke").isEqualTo(2);
+        assertThat(count(detail, "name=\"filter\" value=\"all\"")).isEqualTo(2);
+
+        mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(pia)).param("filter", "all").param("q", "pia"))
+                .andExpect(redirectedUrl("/admin/invitations?filter=all&q=pia&selected=" + pia));
+        mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(pia)).param("q", "pia"))
+                .andExpect(redirectedUrl("/admin/invitations?q=pia"))
+                .andExpect(flash().attribute("error", "admin.invitations.notPending"));
+    }
+
+    @Test
+    void theInvitationsScreenHasNoInlineStyleOrScript() throws Exception {
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+        String created = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "x")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(created).contains("id=\"issuedLink\"");
+        String tooLong = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "x".repeat(101))).andExpect(status().isBadRequest()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(tooLong).contains("La nota es demasiado larga").contains("id=\"createInvitationHeading\"");
+
+        for (String body : new String[] {invitationsPage(), invitationsPage("filter", "all"),
+                invitationsPage("selected", String.valueOf(pia)), created, tooLong}) {
             assertNoInlineStyleOrScript(body);
         }
     }

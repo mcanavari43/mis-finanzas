@@ -139,6 +139,10 @@ class AdminInvitationEmailIntegrationTest {
         assertThat(tokenCount()).isEqualTo(1);
         assertThat(answer).contains("Invitación enviada por mail.").contains(link);
         assertThat(linkIn(answer)).isEqualTo(link);
+        // The card comes back inside that invitation's detail panel, like right after creating it.
+        assertThat(answer.indexOf("id=\"issuedLink\"")).as("the card sits in the invitation's panel")
+                .isGreaterThan(answer.indexOf("<h2 id=\"invitationDetailHeading\"")).isPositive();
+        assertThat(answer).contains("<h2 id=\"invitationDetailHeading\" class=\"admin-detail-title\">for Ana</h2>");
     }
 
     @Test
