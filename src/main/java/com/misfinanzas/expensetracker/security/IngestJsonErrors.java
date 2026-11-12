@@ -1,5 +1,6 @@
 package com.misfinanzas.expensetracker.security;
 
+import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.AuthenticationException;
@@ -8,8 +9,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The error body of the ingest endpoint, {@code {"error":"<code>","message":"<text>"}} (spec R18). Codes and
- * messages are fixed ASCII text, so nothing needs escaping and nothing from the request can end up in the body.
+ * The error body of the ingest endpoint, {@code {"error":"<code>","message":"<text>"}} (spec R18). Both values are
+ * JSON-escaped, because the resolver passes exception messages through; nothing from the request is put in them.
  */
 public final class IngestJsonErrors {
 
@@ -26,7 +27,12 @@ public final class IngestJsonErrors {
         response.setStatus(status);
         response.setContentType("application/json");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"error\":\"" + code + "\",\"message\":\"" + message + "\"}");
+        response.getWriter().write("{\"error\":\"" + quote(code) + "\",\"message\":\"" + quote(message) + "\"}");
+    }
+
+    /** JSON string escaping (quote, backslash, control characters); some messages come from exceptions. */
+    private static String quote(String text) {
+        return new String(JsonStringEncoder.getInstance().quoteAsString(text));
     }
 
     /** The entry point of the ingest chain: a request nobody authenticated is a 401, never a redirect to /login. */
