@@ -13,7 +13,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The tracker calls {@code window.mfAnalyticsBeforeSend} (named by {@code data-before-send}) with every payload, and
  * sends what it returns. Like the time zone cookie, this browser code is plain script in {@code app.js} (no inline
  * code, strict CSP) and the repository has no JavaScript runner, so this pins the contract: the function is global,
- * strips the query string and the hash from the page url, empties a same-origin referrer (it can carry a one-time
+ * keeps only the utm_* keys of the page url query (a pure allowlist: any other parameter is dropped, and so is the
+ * hash; the tracker itself excludes the whole query string on every page but the allowlisted landing pages), empties a same-origin referrer (it can carry a one-time
  * token, for example the {@code /register?token=} page that redirects to the sign-in page) and cuts an external
  * referrer down to its origin and path. It uses no cookie and no storage.
  */
@@ -33,9 +34,22 @@ class AnalyticsBeforeSendScriptTest {
     }
 
     @Test
-    void theUrlLosesItsQueryStringAndHash() {
-        assertThat(script).contains("payload.url = withoutQueryAndHash(payload.url)")
-                .contains("value.search(/[?#]/)");
+    void theUrlKeepsOnlyTheStandardCampaignKeysAndLosesTheHash() {
+        assertThat(script).contains("payload.url = urlWithCampaignQuery(payload.url)")
+                .contains("value.search(/[?#]/)")
+                .contains("['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']")
+                .contains("CAMPAIGN_KEYS.indexOf(key) >= 0")
+                .doesNotContain("withoutQueryAndHash");
+    }
+
+    @Test
+    void theCampaignFilterIsAllowlistBasedAndNeverFormsAnUrlWithoutAnAnchoredHashCut() {
+        String filter = script.substring(script.indexOf("function urlWithCampaignQuery"),
+                script.indexOf("function cleanReferrer"));
+        // Cuts at the first ? or # (the hash is never kept), keeps pairs by key, and adds no "?" when none remain.
+        assertThat(filter).contains("value.charAt(cut) !== '?'").contains("query.indexOf('#')")
+                .contains("kept.length ? base + '?' + kept.join('&') : base")
+                .doesNotContain("token").doesNotContain("email");
     }
 
     @Test
@@ -47,7 +61,7 @@ class AnalyticsBeforeSendScriptTest {
 
     @Test
     void itNeverBlocksTheSendAndTouchesNoStorage() {
-        String hook = script.substring(script.indexOf("function withoutQueryAndHash"),
+        String hook = script.substring(script.indexOf("function urlWithCampaignQuery"),
                 script.indexOf("window.mfAnalyticsBeforeSend"));
         assertThat(hook).doesNotContain("document.cookie").doesNotContain("localStorage")
                 .doesNotContain("sessionStorage");

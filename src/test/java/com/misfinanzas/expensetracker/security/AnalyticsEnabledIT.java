@@ -40,7 +40,8 @@ class AnalyticsEnabledIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/privacidad", "/register?token=abc", "/reset?token=abc"})
+    @ValueSource(strings = {"/login", "/privacidad", "/register?token=abc", "/reset?token=abc", "/register", "/reset",
+            "/forgot-password"})
     void publicPagesCarryTheTrackerAndNeverTheQueryString(String path) throws Exception {
         String html = body(path, false);
 
@@ -49,6 +50,18 @@ class AnalyticsEnabledIT {
                 .contains("data-exclude-search=\"true\"")
                 .contains("data-before-send=\"mfAnalyticsBeforeSend\"")
                 .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/?utm_source=whatsapp&utm_campaign=video1", "/contacto", "/contacto?utm_source=x"})
+    void theCampaignLandingPagesDropTheSearchExclusionButKeepTheOtherGuards(String path) throws Exception {
+        String html = body(path, false);
+        String tag = html.substring(html.lastIndexOf("<script", html.indexOf(TRACKER)),
+                html.indexOf("</script>", html.indexOf(TRACKER)));
+
+        assertThat(tag).doesNotContain("data-exclude-search").contains("data-exclude-hash=\"true\"")
+                .contains("data-do-not-track=\"true\"").contains("data-before-send=\"mfAnalyticsBeforeSend\"");
+        assertThat(html).doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
     }
 
     @ParameterizedTest

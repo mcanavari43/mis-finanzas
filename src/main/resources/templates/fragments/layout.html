@@ -23,10 +23,12 @@
         <link rel="stylesheet" th:href="@{/css/app.css}" href="/css/app.css"/>
         <script th:src="@{/js/app.js}" src="/js/app.js" defer></script>
         <!-- Self-hosted Umami, only when analytics is configured and never on the administration pages. The query
-             string, the hash and the referrer query are removed before sending (mfAnalyticsBeforeSend, app.js). -->
+             string is excluded by the tracker itself (fails closed without JavaScript) except on the allowlisted
+             public landing pages (AppChromeAdvice), where mfAnalyticsBeforeSend (app.js) keeps only the utm_* keys.
+             The hash and the referrer query are always removed before sending. -->
         <script th:if="${analytics != null and analytics.enabled}" defer th:src="${analytics.scriptUrl}"
-                th:attr="data-website-id=${analytics.websiteId},data-domains=${analytics.domains}"
-                data-exclude-search="true" data-exclude-hash="true" data-do-not-track="true"
+                th:attr="data-website-id=${analytics.websiteId},data-domains=${analytics.domains},data-exclude-search=${analytics.keepCampaignQuery ? null : 'true'}"
+                data-exclude-hash="true" data-do-not-track="true"
                 data-before-send="mfAnalyticsBeforeSend"></script>
         <!-- One-time funnel event flashed by the previous request (see AnalyticsEvent); app.js sends it. -->
         <meta name="analytics-event" th:if="${analytics != null and analytics.enabled and analyticsEvent != null}"
