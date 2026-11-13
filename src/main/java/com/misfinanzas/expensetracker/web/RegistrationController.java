@@ -21,7 +21,7 @@ import java.time.Duration;
 import java.util.Locale;
 
 /**
- * Invitation-only sign-up. {@code GET /register?token=...} only checks the
+ * Sign-up. With an invitation:  {@code GET /register?token=...} only checks the
  * link (read-only) and renders the form with the token in a hidden field;
  * {@code POST /register} redeems it, so the token travels in a query string
  * once (the invitation link) and in a request body afterwards, never in a URL
@@ -30,6 +30,11 @@ import java.util.Locale;
  * <p>Failed attempts on either verb are throttled per remote address ({@value #ATTEMPT_LIMIT} per
  * 15 minutes). Invalid, used, revoked, expired and unknown links are
  * indistinguishable. Neither the token nor a password is ever logged or echoed.
+ *
+ * <p>Without an invitation (public sign-up, only while {@code app.registration.open} is on): the same form with no
+ * token. Every POST counts against {@value #SIGNUP_ATTEMPT_LIMIT} per 15 minutes per address, each created account
+ * against {@code app.registration.max-per-ip-per-day} per 24 hours per address, and the service refuses once the
+ * site-wide daily cap is reached. While the switch is off, a request without a token is an unusable link.
  */
 @Controller
 @RequestMapping("/register")
@@ -37,6 +42,8 @@ public class RegistrationController {
 
     static final int ATTEMPT_LIMIT = 20;
     static final Duration WINDOW = Duration.ofMinutes(15);
+    static final int SIGNUP_ATTEMPT_LIMIT = 10;
+    static final Duration DAY = Duration.ofDays(1);
 
     private final RegistrationService registration;
     private final AccountTokenService tokens;
@@ -55,6 +62,10 @@ public class RegistrationController {
         String token = request.getParameter("token");
         if (blocked(request)) {
             return page(Page.THROTTLED, response, model);
+        }
+        if (isOpenSignUp(token)) {
+            model.addAttribute("form", new RegistrationForm());
+            return page(Page.FORM, response, model);
         }
         if (!tokens.isRedeemable(token, TokenPurpose.INVITATION)) {
             return failed(request, Page.INVALID, response, model);
@@ -77,6 +88,9 @@ public class RegistrationController {
         // Whatever happens next, no password may travel back to the page or into a binding error.
         form.setPassword(null);
         form.setConfirmPassword(null);
+        if (isOpenSignUp(form.getToken())) {
+            return registerOpen(form, password, mismatch, bindingResult, request, response, locale, model, redirect);
+        }
         if (mismatch) {
             bindingResult.rejectValue("confirmPassword", "register.password.mismatch");
             return page(Page.FORM, response, model);
@@ -93,6 +107,54 @@ public class RegistrationController {
             bindingResult.rejectValue(e.getField(), e.getMessageKey());
             return failed(request, Page.FORM, response, model);
         }
+    }
+
+    /** A request without an invitation token while public sign-up is on. */
+    private boolean isOpenSignUp(String token) {
+        return (token == null || token.isBlank()) && registration.isOpen();
+    }
+
+    private String registerOpen(RegistrationForm form, String password, boolean mismatch,
+                                BindingResult bindingResult, HttpServletRequest request,
+                                HttpServletResponse response, Locale locale, Model model,
+                                RedirectAttributes redirect) {
+        form.setToken(null);
+        String address = request.getRemoteAddr();
+        // Every attempt counts, successful or not: a bot cycling addresses is bounded by the per-address caps, and
+        // one address cannot probe which emails are registered faster than this.
+        if (!limiter.tryAcquire(signUpAttemptKey(address), SIGNUP_ATTEMPT_LIMIT, WINDOW)
+                || limiter.isBlocked(signUpAccountsKey(address), registration.openPolicy().maxPerIpPerDay(), DAY)) {
+            return page(Page.THROTTLED, response, model);
+        }
+        if (mismatch) {
+            bindingResult.rejectValue("confirmPassword", "register.password.mismatch");
+            return page(Page.FORM, response, model);
+        }
+        try {
+            registration.registerOpen(form.getEmail(), password, locale);
+        } catch (RegistrationRejectedException e) {
+            if ("capacity".equals(e.getField())) {
+                return page(Page.FULL, response, model);
+            }
+            if ("token".equals(e.getField())) {
+                // The switch was turned off between the check and the call.
+                model.asMap().remove("form");
+                return page(Page.INVALID, response, model);
+            }
+            bindingResult.rejectValue(e.getField(), e.getMessageKey());
+            return page(Page.FORM, response, model);
+        }
+        limiter.record(signUpAccountsKey(address), DAY);
+        AnalyticsEvent.REGISTRATION_COMPLETED.flash(redirect);
+        return "redirect:/login?registered";
+    }
+
+    static String signUpAttemptKey(String address) {
+        return "signup:" + address;
+    }
+
+    static String signUpAccountsKey(String address) {
+        return "signup-accounts:" + address;
     }
 
     private static String key(HttpServletRequest request) {
@@ -125,7 +187,9 @@ public class RegistrationController {
     private enum Page {
         FORM(HttpStatus.OK),
         INVALID(HttpStatus.NOT_FOUND),
-        THROTTLED(HttpStatus.TOO_MANY_REQUESTS);
+        THROTTLED(HttpStatus.TOO_MANY_REQUESTS),
+        /** The site-wide daily cap of public sign-ups is reached. */
+        FULL(HttpStatus.SERVICE_UNAVAILABLE);
 
         private final HttpStatus status;
 

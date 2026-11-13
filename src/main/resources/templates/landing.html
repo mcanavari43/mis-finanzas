@@ -36,15 +36,19 @@
         <div class="landing-hero-copy">
             <h1 id="landing-title" class="landing-title">
                 <span th:text="#{app.title}">Mis Finanzas</span>
-                <span class="badge-beta" th:text="#{landing.beta}" th:title="#{landing.betaNotice}">Beta</span>
+                <span class="badge-beta" th:text="#{landing.beta}"
+                      th:title="${registrationOpen} ? #{landing.betaNoticeOpen} : #{landing.betaNotice}">Beta</span>
             </h1>
             <p class="landing-tagline" th:text="#{landing.tagline}">Track expenses and income.</p>
             <div class="landing-actions">
                 <!-- The request form lives on its own page, so this page keeps no form and opens no session. -->
-                <a class="button button-primary" th:href="@{/contacto}" th:text="#{landing.wantToUse}">I want to use it</a>
+                <!-- Public sign-up on (app.registration.open): create an account instead of requesting access. -->
+                <th:block th:if="${registrationOpen}"><a class="button button-primary" th:href="@{/register}" th:text="#{landing.signUp}">Create a free account</a></th:block>
+                <th:block th:unless="${registrationOpen}"><a class="button button-primary" th:href="@{/contacto}" th:text="#{landing.wantToUse}">I want to use it</a></th:block>
                 <a class="button button-outline" href="#tour" th:text="#{landing.tourLink}">See how it works</a>
             </div>
-            <p class="landing-beta-note" th:text="#{landing.betaNotice}">
+            <p class="landing-beta-note"
+               th:text="${registrationOpen} ? #{landing.betaNoticeOpen} : #{landing.betaNotice}">
                 Free invite-only beta. It may change or close.</p>
         </div>
         <figure class="landing-hero-shot">
@@ -116,7 +120,8 @@
 </main>
 
 <footer class="landing-footer">
-    <p th:text="#{landing.betaNotice}">Free invite-only beta. It may change or close.</p>
+    <p th:text="${registrationOpen} ? #{landing.betaNoticeOpen} : #{landing.betaNotice}">
+        Free invite-only beta. It may change or close.</p>
     <p>
         <span th:text="#{landing.footer.privacy}">No ads, no tracking.</span>
         <a th:href="@{/privacidad}" th:text="#{privacy.link}">Privacy</a>

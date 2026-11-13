@@ -33,12 +33,14 @@ import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
+import com.misfinanzas.expensetracker.service.OpenRegistrationPolicy;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordResetRequestService;
 import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.service.RegistrationService;
+import com.misfinanzas.expensetracker.service.SignUpVerification;
 import com.misfinanzas.expensetracker.service.TransactionService;
 import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ViewerZoneResolver;
@@ -189,15 +191,34 @@ public class ServiceConfig {
         return PasswordPolicy.bundled();
     }
 
-    /** Invitation-only sign-up. */
+    /** {@code app.registration.*}: public sign-up switch (off by default) and its abuse caps. */
+    @Bean
+    public OpenRegistrationPolicy openRegistrationPolicy(
+            @Value("${app.registration.open:false}") boolean open,
+            @Value("${app.registration.max-per-ip-per-day:3}") int maxPerIpPerDay,
+            @Value("${app.registration.max-per-day:50}") int maxPerDay) {
+        return new OpenRegistrationPolicy(open, maxPerIpPerDay, maxPerDay);
+    }
+
+    /**
+     * Starts email verification for a public sign-up. A no-op until email verification (#183) is merged.
+     * TODO(#183): replace with {@code return emailVerificationService::startVerification;}
+     */
+    @Bean
+    public SignUpVerification signUpVerification() {
+        return SignUpVerification.none();
+    }
+
+    /** Sign-up by invitation, and without one while {@code app.registration.open} is on. */
     @Bean
     public RegistrationService registrationService(AccountTokenService tokens, UserRepository users,
                                                    PasswordEncoder encoder, PasswordPolicy policy,
                                                    PlatformTransactionManager transactionManager, Clock clock,
                                                    CategoryNormalizer categoryNormalizer,
-                                                   AccountAuditRecorder audit) {
+                                                   AccountAuditRecorder audit, OpenRegistrationPolicy openPolicy,
+                                                   SignUpVerification verification) {
         return new RegistrationService(tokens, users, encoder, policy, transactionManager, clock, categoryNormalizer,
-                audit);
+                audit, openPolicy, verification);
     }
 
     /**

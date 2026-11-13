@@ -182,6 +182,15 @@ app:
   # The time zone dates are shown in until the browser reports its own (the "tz" cookie, set by app.js):
   # a first visit, a browser without JavaScript, or a cookie that is not a zone. An IANA id.
   default-zone: ${APP_DEFAULT_ZONE:Europe/Rome}
+  # Public sign-up without an invitation (issue #164). Off by default: only admin invitations create accounts.
+  # Turn it on (APP_REGISTRATION_OPEN=true) once email verification (#183) is deployed. While on, /register
+  # without a token shows the sign-up form, the landing page invites visitors to create an account, and two caps
+  # bound abuse: accounts per client address per 24 hours, and new accounts in total per 24 hours (past it the
+  # form answers "try again tomorrow"). Sign-up attempts are also limited to 10 per 15 minutes per address.
+  registration:
+    open: ${APP_REGISTRATION_OPEN:false}
+    max-per-ip-per-day: ${APP_REGISTRATION_MAX_PER_IP_PER_DAY:3}
+    max-per-day: ${APP_REGISTRATION_MAX_PER_DAY:50}
   tokens:
     # How long an admin-issued invitation link stays valid (a Spring duration, e.g. 24h). Default 48h.
     # The maximum is 48h: startup fails with a clear message if it is configured higher.

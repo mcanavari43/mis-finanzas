@@ -24,6 +24,11 @@
         <a class="button" th:href="@{/login}" th:text="#{register.toLogin}">Go to sign in</a>
     </section>
 
+    <section class="card" th:if="${page == 'FULL'}">
+        <p class="notice notice-error" role="alert" th:text="#{register.full}">Sign-ups are paused for today.</p>
+        <a class="button" th:href="@{/login}" th:text="#{register.toLogin}">Go to sign in</a>
+    </section>
+
     <section class="card" th:if="${page == 'THROTTLED'}">
         <p class="notice notice-error" role="alert" th:text="#{register.throttled}">Too many attempts.</p>
     </section>
@@ -31,7 +36,7 @@
     <form class="card form" th:if="${page == 'FORM'}" th:action="@{/register}" method="post" th:object="${form}"
           novalidate>
         <p class="muted" th:text="#{register.intro}">Choose the email and password you will sign in with.</p>
-        <input type="hidden" name="token" th:value="*{token}"/>
+        <input type="hidden" name="token" th:value="*{token}" th:if="${!#strings.isEmpty(form.token)}"/>
         <div class="field" th:classappend="${#fields.hasErrors('email')} ? 'has-error'">
             <label class="field-label" for="email" th:text="#{register.email}">Email</label>
             <input id="email" class="input" type="email" name="email" th:value="*{email}" autocomplete="username"

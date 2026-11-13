@@ -6,6 +6,7 @@ import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.PasswordPolicy;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.AfterEach;
@@ -15,12 +16,17 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +36,10 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * Registration against the real schema, with no surrounding test transaction, so the
@@ -417,7 +427,7 @@ class RegistrationServiceTest {
                     .isEqualTo("token");
         }
 
-        org.mockito.Mockito.verify(encoder, org.mockito.Mockito.never()).encode(org.mockito.ArgumentMatchers.any());
+        verify(encoder, never()).encode(any());
     }
 
     @Test
@@ -425,5 +435,68 @@ class RegistrationServiceTest {
         registration.register(issue(), "ana@example.com", PASSWORD);
 
         org.mockito.Mockito.verify(encoder, org.mockito.Mockito.times(1)).encode(PASSWORD);
+    }
+
+    @Autowired
+    private ApplicationContext context;
+
+    /** A service with public sign-up on (the context's own bean keeps the default, closed). */
+    private RegistrationService openService(int maxPerDay, SignUpVerification verification) {
+        return new RegistrationService(context.getBean(AccountTokenService.class), users, encoder,
+                context.getBean(PasswordPolicy.class),
+                context.getBean(PlatformTransactionManager.class),
+                context.getBean(Clock.class), context.getBean(CategoryNormalizer.class),
+                context.getBean(AccountAuditRecorder.class), new OpenRegistrationPolicy(true, 3, maxPerDay),
+                verification);
+    }
+
+    @Test
+    void openSignUpIsRefusedWhileTheSwitchIsOff() {
+        assertThat(registration.isOpen()).isFalse();
+        assertThatThrownBy(() -> registration.registerOpen("ana@example.com", PASSWORD, Locale.ITALIAN))
+                .isInstanceOf(RegistrationRejectedException.class)
+                .extracting("field").isEqualTo("token");
+        assertThat(users.findByEmail("ana@example.com")).isEmpty();
+    }
+
+    @Test
+    void openSignUpCreatesTheAccountAndStartsVerificationInsideTheTransaction() {
+        List<String> started = new ArrayList<>();
+        RegistrationService open = openService(50, (user, locale) -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            assertThat(user.getId()).isNotNull();
+            started.add(user.getEmail() + "|" + locale.getLanguage());
+        });
+
+        long id = open.registerOpen(" Ana@Example.com ", PASSWORD, Locale.ITALIAN);
+
+        assertThat(users.findById(id)).isPresent();
+        assertThat(started).containsExactly("ana@example.com|it");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE user_id = ?", Integer.class, id))
+                .isPositive();
+    }
+
+    @Test
+    void aFailingVerificationStartRollsTheSignUpBack() {
+        RegistrationService open = openService(50, (user, locale) -> {
+            throw new IllegalStateException("boom");
+        });
+
+        assertThatThrownBy(() -> open.registerOpen("ana@example.com", PASSWORD, Locale.ITALIAN))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(users.findByEmail("ana@example.com")).isEmpty();
+    }
+
+    @Test
+    void openSignUpChecksTheFormBeforeTheDailyCapAndTheCapBeforeHashing() {
+        RegistrationService open = openService(1, SignUpVerification.none());
+        users.saveAndFlush(new User("recent@example.com", "$2a$10$hash", UserRole.USER, Instant.now()));
+        clearInvocations(encoder);
+
+        assertThatThrownBy(() -> open.registerOpen("not-an-email", PASSWORD, Locale.ITALIAN))
+                .extracting("field").isEqualTo("email");
+        assertThatThrownBy(() -> open.registerOpen("ana@example.com", PASSWORD, Locale.ITALIAN))
+                .extracting("field").isEqualTo("capacity");
+        verify(encoder, never()).encode(any());
     }
 }

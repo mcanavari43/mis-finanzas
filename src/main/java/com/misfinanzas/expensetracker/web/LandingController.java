@@ -20,8 +20,11 @@ public class LandingController {
     static final String PREVIEW_IMAGE = "/landing/dashboard-light.webp";
 
     private final String publicBaseUrl;
+    private final boolean registrationOpen;
 
-    public LandingController(@Value("${app.public-base-url:}") String publicBaseUrl) {
+    public LandingController(@Value("${app.public-base-url:}") String publicBaseUrl,
+                             @Value("${app.registration.open:false}") boolean registrationOpen) {
+        this.registrationOpen = registrationOpen;
         String base = publicBaseUrl == null ? "" : publicBaseUrl.trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
@@ -37,6 +40,8 @@ public class LandingController {
         }
         // Link previews need absolute URLs; without a configured public address the tags are left out.
         model.addAttribute("canonicalUrl", publicBaseUrl.isEmpty() ? null : publicBaseUrl + "/");
+        // Public sign-up on: the call to action creates an account instead of requesting access.
+        model.addAttribute("registrationOpen", registrationOpen);
         model.addAttribute("previewImageUrl", publicBaseUrl.isEmpty() ? null : publicBaseUrl + PREVIEW_IMAGE);
         return "landing";
     }

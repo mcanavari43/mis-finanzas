@@ -13,6 +13,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -41,9 +43,23 @@ public class RegistrationService {
     private final CategoryNormalizer categories;
     private final AccountAuditRecorder audit;
 
+    private final OpenRegistrationPolicy openPolicy;
+    private final SignUpVerification verification;
+
+    /** Invitation-only: {@link #registerOpen} always refuses. */
     public RegistrationService(AccountTokenService tokens, UserRepository users, PasswordEncoder encoder,
                                PasswordPolicy policy, PlatformTransactionManager transactionManager, Clock clock,
                                CategoryNormalizer categories, AccountAuditRecorder audit) {
+        this(tokens, users, encoder, policy, transactionManager, clock, categories, audit,
+                OpenRegistrationPolicy.closed(), SignUpVerification.none());
+    }
+
+    public RegistrationService(AccountTokenService tokens, UserRepository users, PasswordEncoder encoder,
+                               PasswordPolicy policy, PlatformTransactionManager transactionManager, Clock clock,
+                               CategoryNormalizer categories, AccountAuditRecorder audit,
+                               OpenRegistrationPolicy openPolicy, SignUpVerification verification) {
+        this.openPolicy = openPolicy;
+        this.verification = verification;
         this.tokens = tokens;
         this.users = users;
         this.encoder = encoder;
@@ -98,6 +114,61 @@ public class RegistrationService {
             // uk_users_email: the transaction has rolled back, so the invitation was not consumed.
             throw new RegistrationRejectedException("email", "register.email.taken");
         }
+    }
+
+    /** True when sign-up without an invitation is switched on ({@code app.registration.open}). */
+    public boolean isOpen() {
+        return openPolicy.open();
+    }
+
+    public OpenRegistrationPolicy openPolicy() {
+        return openPolicy;
+    }
+
+    /**
+     * Registers a USER account without an invitation (public sign-up), with the default categories of
+     * {@code locale}. The same email and password rules as an invitation apply. In the same transaction,
+     * {@link SignUpVerification#startVerification} starts email verification (#183).
+     *
+     * @return the new account's id
+     * @throws RegistrationRejectedException field {@code token} when sign-up is closed, {@code capacity} when the
+     *                                       site-wide daily cap is reached, or {@code email}/{@code password} as for
+     *                                       an invitation
+     */
+    public long registerOpen(String email, String password, Locale locale) {
+        if (!openPolicy.open()) {
+            throw new RegistrationRejectedException("token", "register.token.invalid");
+        }
+        String normalized = normalize(email);
+        if (!validEmail(normalized)) {
+            throw new RegistrationRejectedException("email", "register.email.invalid");
+        }
+        List<PasswordPolicy.Violation> violations = policy.check(password, normalized);
+        if (!violations.isEmpty()) {
+            throw new RegistrationRejectedException("password", passwordKey(violations.get(0)));
+        }
+        // Soft cap: two concurrent sign-ups may both pass at the edge, which is fine for abuse control.
+        Instant now = clock.instant();
+        if (users.countCreatedBetween(UserRole.USER, now.minus(Duration.ofDays(1)), now.plusSeconds(1))
+                >= openPolicy.maxPerDay()) {
+            throw new RegistrationRejectedException("capacity", "register.full");
+        }
+        String hash = encoder.encode(password);
+        long userId;
+        try {
+            userId = transaction.execute(status -> {
+                // TODO(#183): once email verification is merged, create the account with User.unverified(...):
+                // this constructor makes a VERIFIED account, which only invitations and the admin bootstrap may.
+                User user = users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
+                categories.seedDefaults(user.getId(), locale);
+                // Email verification (#183), in this transaction: a rolled-back sign-up starts nothing.
+                verification.startVerification(user, locale);
+                return user.getId();
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw new RegistrationRejectedException("email", "register.email.taken");
+        }
+        return userId;
     }
 
     private static String normalize(String email) {
