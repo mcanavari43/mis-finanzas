@@ -75,6 +75,11 @@ public final class ViewerDates {
         return DateTimeFormatter.ofPattern(pattern, locale).format(at);
     }
 
+    /** Only the clock time ("HH:mm") in the viewer's zone, for a list already grouped by day; empty for null. */
+    public String clock(Instant instant) {
+        return instant == null ? "" : CLOCK_TIME.format(instant.atZone(zone));
+    }
+
     /** The ISO-8601 instant for the {@code datetime} attribute of {@code <time>}; empty for null. */
     public String iso(Instant instant) {
         return instant == null ? "" : instant.toString();

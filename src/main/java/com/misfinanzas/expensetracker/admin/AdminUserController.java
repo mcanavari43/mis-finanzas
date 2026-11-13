@@ -67,9 +67,7 @@ public class AdminUserController {
         // The days follow the viewer's zone, the same one the entries' times are printed in.
         ViewerDates dates = (ViewerDates) model.getAttribute("dateTime");
         ZoneId zone = dates == null ? ZoneOffset.UTC : dates.zone();
-        var activity = accounts.recentActivity(query);
-        model.addAttribute("activity", activity);
-        model.addAttribute("days", ActivityTimeline.group(activity, zone, clock));
+        model.addAttribute("days", ActivityTimeline.group(accounts.recentActivity(query), zone, clock));
         model.addAttribute("q", query);
         model.addAttribute("section", "activity");
         return "admin/activity";
