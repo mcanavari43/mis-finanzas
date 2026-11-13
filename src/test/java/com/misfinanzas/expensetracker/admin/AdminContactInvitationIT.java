@@ -380,7 +380,7 @@ class AdminContactInvitationIT {
         // The person registers through the real sign-up flow.
         mockMvc.perform(post("/register").with(csrf()).param("token", token).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         String page = requestsPage();
         assertThat(page).contains("Ben").doesNotContain(">Ana<")
@@ -402,7 +402,7 @@ class AdminContactInvitationIT {
 
         mockMvc.perform(post("/register").with(csrf()).param("token", token).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
     }
 
     @Test

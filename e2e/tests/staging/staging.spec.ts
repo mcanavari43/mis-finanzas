@@ -221,15 +221,15 @@ test.describe('staging: signed in as the E2E admin', () => {
     await fillSecret(guest.getByLabel('Contraseña', { exact: true }), invitee.password);
     await fillSecret(guest.getByLabel('Repetí la contraseña'), invitee.password);
     await guest.getByRole('button', { name: 'Crear cuenta' }).click();
-    await expect(guest).toHaveURL(/\/login\?registered/);
-    await expect(guest.getByRole('status').filter({ hasText: 'Cuenta creada' })).toBeVisible();
+    // Registering signs the new person in straight away.
+    await expect(guest).toHaveURL(/\/dashboard/);
 
-    // 3. The new person signs in (no admin entry for them) and signs out.
-    await signIn(guest, invitee, '/dashboard');
+    // 3. No admin entry for them; they sign out and back in with the new password.
     await expect(guest.getByRole('link', { name: 'Administración' })).toHaveCount(0);
     await guest.getByRole('button', { name: 'Salir' }).click();
     await expect(guest).toHaveURL(/\/login\?logout/);
     await expect(guest.getByRole('status').filter({ hasText: 'Cerraste la sesión' })).toBeVisible();
+    await signIn(guest, invitee, '/dashboard');
 
     // 4. The admin disables the account (there is no delete), so staging stays tidy.
     // The table row links to the account's detail panel, a region named after the email.

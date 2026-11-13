@@ -12,6 +12,7 @@ import com.misfinanzas.expensetracker.security.IngestThrottle;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.RegistrationSignIn;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
@@ -126,6 +127,13 @@ public class SecurityConfig {
     @Bean
     public SessionRegistry sessionRegistry() {
         return new SessionRegistryImpl();
+    }
+
+    /** Signs a just-registered account in, as a form login would (see {@link RegistrationSignIn}). */
+    @Bean
+    public RegistrationSignIn registrationSignIn(UserDetailsService userDetailsService, SessionRegistry sessionRegistry,
+                                                 UserRepository users, Clock clock) {
+        return new RegistrationSignIn(userDetailsService, sessionRegistry, users, clock);
     }
 
     /** Lets the registry see sessions end (logout, timeout) so it does not leak. */
