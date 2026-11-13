@@ -61,7 +61,17 @@ public class AdminAccountService {
                            Instant lastLoginAt) {
     }
 
-    public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt) {
+    /**
+     * An invitation as the admin sees it: its private note and when it was created, expires, was used (the person
+     * registered) or was revoked. Never the link or its hash.
+     */
+    public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt, Instant usedAt,
+                                 Instant revokedAt) {
+
+        static InvitationView of(AccountToken token) {
+            return new InvitationView(token.getId(), token.getLabel(), token.getCreatedAt(), token.getExpiresAt(),
+                    token.getUsedAt(), token.getRevokedAt());
+        }
     }
 
     /**
@@ -183,10 +193,17 @@ public class AdminAccountService {
     }
 
     public List<InvitationView> pendingInvitations() {
-        return tokens.pendingInvitations().stream()
-                .map(token -> new InvitationView(token.getId(), token.getLabel(), token.getCreatedAt(),
-                        token.getExpiresAt()))
-                .toList();
+        return tokens.pendingInvitations().stream().map(InvitationView::of).toList();
+    }
+
+    /** The latest 200 invitations in any state, newest first: the history behind the pending ones. */
+    public List<InvitationView> recentInvitations() {
+        return tokens.recentInvitations().stream().map(InvitationView::of).toList();
+    }
+
+    /** One invitation in any state; empty when there is none (or the id is another kind of link). */
+    public Optional<InvitationView> invitation(long invitationId) {
+        return tokens.findInvitation(invitationId).map(InvitationView::of);
     }
 
     /** False when the invitation is unknown, already used or already revoked. */
