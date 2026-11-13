@@ -99,6 +99,8 @@ class IdorIT {
                     "/transactions/{id}", "/transactions/{tx}", TX_FORM),
             probe("delete B's transaction", HttpMethod.POST,
                     "/transactions/{id}/delete", "/transactions/{tx}/delete"),
+            probe("mark B's transaction as reviewed", HttpMethod.POST,
+                    "/transactions/{id}/reviewed", "/transactions/{tx}/reviewed"),
             probe("rename B's category", HttpMethod.POST,
                     "/categories/{id}/rename", "/categories/{cat}/rename", "name", "Renamed by A"),
             probe("merge B's category into another of B's", HttpMethod.POST,

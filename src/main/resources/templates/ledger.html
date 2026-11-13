@@ -27,12 +27,12 @@
 
     <!-- Month navigation, same markup and styles as the dashboard. -->
     <div class="period-bar" th:unless="${range.custom()}">
-        <a class="icon-button" th:href="@{/transactions(period=${previousPeriod})}"
+        <a class="icon-button" th:href="${reviewOnly} ? @{/transactions(period=${previousPeriod},review='true')} : @{/transactions(period=${previousPeriod})}"
            th:aria-label="#{dashboard.previousMonth}" th:title="#{dashboard.previousMonth}">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
         </a>
         <span class="period-label period-picker" th:text="${#temporals.format(range.from(), 'MMMM yyyy')}">June 2026</span>
-        <a class="icon-button" th:href="@{/transactions(period=${nextPeriod})}"
+        <a class="icon-button" th:href="${reviewOnly} ? @{/transactions(period=${nextPeriod},review='true')} : @{/transactions(period=${nextPeriod})}"
            th:aria-label="#{dashboard.nextMonth}" th:title="#{dashboard.nextMonth}">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg>
         </a>
@@ -41,9 +41,25 @@
         <span class="period-label range-label"
               th:text="#{ledger.range.label(${#temporals.format(range.from(), 'd MMM yyyy')}, ${#temporals.format(range.to(), 'd MMM yyyy')})}">
             1 Jun 2026 - 30 Jun 2026</span>
-        <a class="button button-ghost button-small" th:href="@{/transactions}" th:text="#{ledger.range.clear}">
+        <a class="button button-ghost button-small" th:href="${reviewOnly} ? @{/transactions(review='true')} : @{/transactions}"
+           th:text="#{ledger.range.clear}">
             Current month</a>
     </div>
+
+    <!-- "To review" filter (ingested expenses awaiting a look), scoped to the range shown. Shown only when there is
+         something to review or the filter is already on, so a user without automatic expenses never sees it. -->
+    <nav class="review-filter" th:if="${reviewOnly or reviewCount > 0}" th:aria-label="#{ledger.review.filter}">
+        <a class="button button-primary button-small" th:unless="${reviewOnly}"
+           th:href="${range.custom()}
+                ? @{/transactions(from=${range.from()},to=${range.to()},review='true')}
+                : @{/transactions(period=${range.month()},review='true')}"
+           th:text="#{ledger.review.show(${reviewCount})}">To review (2)</a>
+        <a class="button button-ghost button-small" th:if="${reviewOnly}"
+           th:href="${range.custom()}
+                ? @{/transactions(from=${range.from()},to=${range.to()})}
+                : @{/transactions(period=${range.month()})}"
+           th:text="#{ledger.review.showAll}">Show all</a>
+    </nav>
 
     <details class="range-picker" th:open="${range.custom()}">
         <summary th:text="#{ledger.range.custom}">Custom range</summary>
@@ -82,7 +98,7 @@
     </section>
 
     <section class="card empty-state" th:if="${transactions.isEmpty()}">
-        <p th:text="#{ledger.empty}">No transactions in this period.</p>
+        <p th:text="${reviewOnly} ? #{ledger.review.empty} : #{ledger.empty}">No transactions in this period.</p>
         <div class="actions">
             <a class="button button-primary" th:href="@{/upload}" th:text="#{nav.upload}">Upload receipt</a>
             <a class="button button-secondary" th:href="@{/transactions/new(type='EXPENSE')}"
@@ -112,6 +128,11 @@
                               th:with="label=#{ledger.installment.label(${tx.installmentNumber}, ${tx.series.installmentCount})}"
                               th:title="${label}" th:aria-label="${label}"
                               th:text="#{ledger.installment.position(${tx.installmentNumber}, ${tx.series.installmentCount})}">3/12</span>
+                        <!-- Ingested and not looked at yet: text plus icon, never colour alone. -->
+                        <span class="review-badge pill" th:if="${tx.needsReview}">
+                            <svg viewBox="0 0 24 24" aria-hidden="true" width="14" height="14"><path fill="currentColor" d="M12 2 1 21h22L12 2zm1 15h-2v-2h2v2zm0-4h-2V9h2v4z"/></svg>
+                            <span th:text="#{ledger.review.badge}">To review</span>
+                        </span>
                         <span class="type-label"
                               th:text="${tx.type.name() == 'INCOME'} ? #{confirm.type.income} : #{confirm.type.expense}">Expense</span>
                     </p>
@@ -124,9 +145,21 @@
                 <div class="ledger-actions">
                     <a class="button button-ghost button-small"
                        th:href="${range.custom()}
-                            ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})}
-                            : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})}"
+                            ? (${reviewOnly} ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()},review='true')}
+                                : @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})})
+                            : (${reviewOnly} ? @{/transactions/{id}/edit(id=${tx.id},period=${range.month()},review='true')}
+                                : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})})"
                        th:text="#{ledger.edit}">Edit</a>
+                    <form th:if="${tx.needsReview}" th:action="@{/transactions/{id}/reviewed(id=${tx.id})}" method="post">
+                        <th:block th:if="${range.custom()}">
+                            <input type="hidden" name="from" th:value="${range.from()}"/>
+                            <input type="hidden" name="to" th:value="${range.to()}"/>
+                        </th:block>
+                        <input type="hidden" name="period" th:unless="${range.custom()}" th:value="${range.month()}"/>
+                        <input type="hidden" name="review" value="true" th:if="${reviewOnly}"/>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{ledger.review.mark}">Mark as reviewed</button>
+                    </form>
                     <!-- An installment is deleted from its edit page, where the scope is chosen. -->
                     <form th:unless="${tx.installment}" th:action="@{/transactions/{id}/delete(id=${tx.id})}"
                           method="post" th:attr="data-confirm=#{ledger.deleteConfirm}">

@@ -126,7 +126,26 @@ public class TransactionService {
         transaction.setDate(command.date());
         transaction.setConcept(command.concept());
         transaction.setCategory(resolveCategory(userId, transaction.getType(), command));
+        // Editing is a review: the user has looked at the row and corrected what was wrong (spec R21).
+        transaction.markReviewed();
         return transactionRepository.save(transaction);
+    }
+
+    /** Clears the review flag of the user's transaction; idempotent, and a 404 for an id that is not theirs. */
+    public void markReviewed(long userId, Long id) {
+        Transaction transaction = find(userId, id);
+        transaction.markReviewed();
+        transactionRepository.save(transaction);
+    }
+
+    /** The user's ingested expenses still to review within a date range, newest first. */
+    public List<Transaction> transactionsNeedingReview(long userId, LocalDate from, LocalDate to) {
+        return transactionRepository.findNeedingReview(userId, from, to);
+    }
+
+    /** How many of the user's rows within a date range still need a review. */
+    public long reviewCount(long userId, LocalDate from, LocalDate to) {
+        return transactionRepository.countNeedingReview(userId, from, to);
     }
 
     /** The user's transaction; an unknown id and another user's id are indistinguishable (both 404). */

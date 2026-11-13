@@ -90,11 +90,19 @@ public record LedgerRange(LocalDate from, LocalDate to, boolean custom, String n
 
     /** Ledger URL showing this same range, built only from parsed values. */
     public String toUri() {
+        return toUri(false);
+    }
+
+    /** Same, keeping the ledger's "to review" filter on when {@code review} is set. */
+    public String toUri(boolean review) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath(LEDGER_PATH);
         if (custom) {
             builder.queryParam("from", from).queryParam("to", to);
         } else {
             builder.queryParam("period", month());
+        }
+        if (review) {
+            builder.queryParam("review", "true");
         }
         return builder.build().toUriString();
     }
