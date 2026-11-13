@@ -3,6 +3,7 @@ package com.misfinanzas.expensetracker.web;
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
+import com.misfinanzas.expensetracker.service.OpenRegistrationPolicy;
 import com.misfinanzas.expensetracker.service.RegistrationRejectedException;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import org.junit.jupiter.api.BeforeEach;
@@ -328,5 +329,86 @@ class RegistrationControllerTest {
                 .param("password", PASSWORD).param("confirmPassword", PASSWORD));
 
         assertThat(output.getAll()).doesNotContain(TOKEN).doesNotContain(PASSWORD);
+    }
+
+    private void openSignUp() {
+        when(registration.isOpen()).thenReturn(true);
+        when(registration.openPolicy()).thenReturn(new OpenRegistrationPolicy(true, 3, 50));
+    }
+
+    @Test
+    void withSignUpOpenTheFormWithoutATokenIsShownWithNoHiddenTokenField() throws Exception {
+        openSignUp();
+
+        mockMvc.perform(get("/register"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"email\"")))
+                .andExpect(content().string(not(containsString("name=\"token\""))));
+        verify(tokens, never()).isRedeemable(any(), any());
+    }
+
+    @Test
+    void withSignUpOpenAPostWithoutATokenCreatesTheAccountAndCountsItForTheAddress() throws Exception {
+        openSignUp();
+
+        mockMvc.perform(post("/register").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/login?registered"));
+
+        verify(registration).registerOpen(eq("ana@example.com"), eq(PASSWORD), any(Locale.class));
+        verify(registration, never()).register(any(), any(), any(), any());
+        verify(limiter).record(eq(RegistrationController.signUpAccountsKey("127.0.0.1")), any(Duration.class));
+    }
+
+    @Test
+    void withSignUpOpenAnAddressOverItsAttemptsIsThrottledBeforeAnyWork() throws Exception {
+        openSignUp();
+        when(limiter.tryAcquire(eq(RegistrationController.signUpAttemptKey("127.0.0.1")), anyInt(), any()))
+                .thenReturn(false);
+
+        mockMvc.perform(post("/register").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isTooManyRequests());
+
+        verify(registration, never()).registerOpen(any(), any(), any());
+    }
+
+    @Test
+    void withSignUpOpenAnAddressOverItsDailyAccountsIsThrottled() throws Exception {
+        openSignUp();
+        when(limiter.isBlocked(eq(RegistrationController.signUpAccountsKey("127.0.0.1")), eq(3), any()))
+                .thenReturn(true);
+
+        mockMvc.perform(post("/register").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isTooManyRequests());
+
+        verify(registration, never()).registerOpen(any(), any(), any());
+    }
+
+    @Test
+    void withSignUpOpenTheDailyCapAnswersServiceUnavailableAndCountsNoAccount() throws Exception {
+        openSignUp();
+        doThrow(new RegistrationRejectedException("capacity", "register.full"))
+                .when(registration).registerOpen(any(), any(), any());
+
+        mockMvc.perform(post("/register").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(model().attribute("page", "FULL"));
+
+        verify(limiter, never()).record(eq(RegistrationController.signUpAccountsKey("127.0.0.1")), any());
+    }
+
+    @Test
+    void withSignUpClosedAPostWithoutATokenNeverReachesOpenSignUp() throws Exception {
+        doThrow(new RegistrationRejectedException("token", "register.token.invalid"))
+                .when(registration).register(any(), any(), any(), any());
+
+        mockMvc.perform(post("/register").param("email", "ana@example.com")
+                        .param("password", PASSWORD).param("confirmPassword", PASSWORD))
+                .andExpect(status().isNotFound());
+
+        verify(registration, never()).registerOpen(any(), any(), any());
     }
 }
