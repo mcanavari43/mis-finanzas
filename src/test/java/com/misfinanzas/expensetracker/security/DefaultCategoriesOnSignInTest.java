@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DefaultCategoriesOnSignInTest {
@@ -41,6 +42,13 @@ class DefaultCategoriesOnSignInTest {
         hook.accept(request, TestUsers.principal(7));
 
         verify(categories).seedDefaultsIfEmpty(7L, Locale.forLanguageTag("es"));
+    }
+
+    @Test
+    void anAdminAccountIsNeverSeeded() {
+        hook.accept(new MockHttpServletRequest(), TestUsers.admin(7));
+
+        verifyNoInteractions(categories);
     }
 
     @Test

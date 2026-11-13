@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserDetailsService;
+import com.misfinanzas.expensetracker.security.AdminOnlyAccess;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
@@ -48,6 +49,7 @@ import org.springframework.security.web.authentication.rememberme.JdbcTokenRepos
 import org.springframework.security.web.authentication.rememberme.PersistentTokenBasedRememberMeServices;
 import org.springframework.security.web.authentication.rememberme.PersistentTokenRepository;
 import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -64,6 +66,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.stream.Stream;
 
 /**
  * Authentication: form login by email, CSRF tokens, DB-backed remember-me and a session registry, plus a
@@ -96,6 +99,16 @@ public class SecurityConfig {
      * is permitAll, so never map a controller under these prefixes.
      */
     private static final String[] STATIC_PATHS = {"/css/**", "/js/**", "/icons/**", "/landing/**", "/manifest.webmanifest"};
+
+    /**
+     * The only paths a signed-in ADMIN may open (see {@link AdminOnlyAccess}); every other page, finance or not
+     * yet written, sends them to the administration home. Settings are open for the password form, never for the
+     * receipt-reading key or the default currency; /locale/** is the ES/IT switch.
+     */
+    static final AdminOnlyAccess ADMIN_ACCESS = new AdminOnlyAccess(Stream.of(
+            Stream.of(ADMIN_PATHS, "/settings", "/settings/password", "/logout", PrivacyController.PATH,
+                    ContactController.PATH, ForgotPasswordController.PATH),
+            Arrays.stream(PUBLIC_PATHS), Arrays.stream(STATIC_PATHS)).flatMap(paths -> paths).toList());
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -269,7 +282,7 @@ public class SecurityConfig {
                 .formLogin(form -> form
                         .loginPage("/login")
                         .usernameParameter("email")
-                        .successHandler(outcomes.success("/dashboard"))
+                        .successHandler(outcomes.success("/dashboard", ADMIN_ACCESS))
                         .failureHandler(outcomes.failure()))
                 .logout(logout -> logout.logoutUrl("/logout").logoutSuccessUrl("/login?logout"))
                 .rememberMe(remember -> remember.rememberMeServices(rememberMe).key(rememberMe.getKey()))
@@ -280,7 +293,9 @@ public class SecurityConfig {
                                 // A revoked (expired) session is sent to the login page, not shown a bare text reply.
                                 .expiredUrl("/login")
                                 .sessionRegistry(sessionRegistry)))
-                .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(new LoginThrottleFilter(rateLimiter), UsernamePasswordAuthenticationFilter.class)
+                // After remember-me has restored the account, before the authorization decision.
+                .addFilterAfter(ADMIN_ACCESS.filter(), AnonymousAuthenticationFilter.class);
         return http.build();
     }
 

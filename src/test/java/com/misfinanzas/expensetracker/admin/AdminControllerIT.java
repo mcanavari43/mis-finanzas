@@ -673,7 +673,7 @@ class AdminControllerIT {
 
     @Test
     void theAdminLinkIsInTheNavOnlyForAdmins() throws Exception {
-        mockMvc.perform(get("/dashboard").with(user(adminPrincipal)))
+        mockMvc.perform(get("/settings").with(user(adminPrincipal)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("href=\"/admin\"")));
         mockMvc.perform(get("/dashboard").with(user(TestUsers.principal(ana))))
@@ -683,7 +683,7 @@ class AdminControllerIT {
 
     @Test
     void theHeaderControlsKeepAnAccessibleNameWhenTheyCollapseToIcons() throws Exception {
-        String body = mockMvc.perform(get("/dashboard").with(user(adminPrincipal)))
+        String body = mockMvc.perform(get("/settings").with(user(adminPrincipal)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
@@ -1253,10 +1253,11 @@ class AdminControllerIT {
         Transaction secret = transactions.save(new Transaction(ana, TransactionType.EXPENSE, new BigDecimal("12.00"),
                 "EUR", LocalDate.of(2026, 10, 5), "Ana-private-concept", groceries));
 
+        // The finance app is off-limits to an admin account altogether: both requests are sent to /admin.
         mockMvc.perform(get("/transactions/{id}/edit", secret.getId()).with(user(adminPrincipal)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"));
         mockMvc.perform(post("/transactions/{id}/delete", secret.getId()).with(user(adminPrincipal)).with(csrf()))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM transactions", Integer.class)).isEqualTo(1);
     }

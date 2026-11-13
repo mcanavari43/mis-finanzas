@@ -6,7 +6,8 @@
 </head>
 <body>
 <th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
-<main id="main" class="page page-narrow">
+<main id="main" class="page page-narrow"
+      th:with="adminOnly=${#authorization.expression('hasRole(''ADMIN'')')}">
     <h1 class="page-title" th:text="#{settings.heading}">Settings</h1>
 
     <th:block th:if="${adminResetNotice != null}">
@@ -15,7 +16,9 @@
 
     <p class="notice" role="status" th:if="${notice != null}" th:text="#{${notice}}">Saved.</p>
 
-    <form class="card form" th:action="@{/settings/ai}" method="post" th:object="${form}" novalidate
+    <!-- The receipt-reading key and the default currency belong to the finance app: not offered to an ADMIN. -->
+    <form class="card form" th:unless="${adminOnly}" th:action="@{/settings/ai}" method="post" th:object="${form}"
+          novalidate
           autocomplete="off">
         <h2 class="card-title" th:text="#{settings.ai.heading}">Receipt reading</h2>
         <p class="muted" th:text="#{settings.ai.intro}">Pick a provider and paste your API key.</p>
@@ -90,12 +93,13 @@
         </div>
     </form>
 
-    <form class="card form" th:if="${maskedKey != null}" th:action="@{/settings/ai/delete}" method="post"
+    <form class="card form" th:if="${maskedKey != null and !adminOnly}" th:action="@{/settings/ai/delete}" method="post"
           th:attr="data-confirm=#{settings.ai.removeConfirm}">
         <button class="button button-danger-ghost" type="submit" th:text="#{settings.ai.remove}">Remove key</button>
     </form>
 
-    <form id="default-currency" class="card form" th:action="@{/settings/currency}" method="post"
+    <form id="default-currency" class="card form" th:unless="${adminOnly}" th:action="@{/settings/currency}"
+          method="post"
           th:object="${currencyForm}" novalidate>
         <h2 class="card-title" th:text="#{settings.currency.heading}">Default currency</h2>
         <p class="muted" th:text="#{settings.currency.intro}">New movements start with this currency.</p>
@@ -113,7 +117,7 @@
         </div>
     </form>
 
-    <section id="ingest-tokens" class="card form">
+    <section id="ingest-tokens" class="card form" th:unless="${adminOnly}">
         <h2 class="card-title" th:text="#{settings.ingest.heading}">Automatic expenses</h2>
         <p class="muted" th:text="#{settings.ingest.intro}">Create a token for your phone automation.</p>
 
