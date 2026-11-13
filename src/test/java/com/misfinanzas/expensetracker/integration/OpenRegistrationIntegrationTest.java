@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.domain.User;
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
+import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -215,5 +217,21 @@ class OpenRegistrationIntegrationTest {
         mockMvc.perform(get("/register").param("token", "no-such-token"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(not(containsString("name=\"password\""))));
+    }
+
+    @Test
+    void aSignedInAdminCanOpenAndSubmitTheSignUpFormInsteadOfBeingSentToTheAdminHome() throws Exception {
+        long id = users.saveAndFlush(new User("boss@example.com", "$2a$10$hash", UserRole.ADMIN,
+                Instant.now().minus(Duration.ofDays(30)))).getId();
+        AppUserPrincipal admin = new AppUserPrincipal(id, "boss@example.com", "{noop}unused", UserRole.ADMIN, true);
+
+        mockMvc.perform(get("/register").with(user(admin)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"email\"")));
+        mockMvc.perform(post("/register").with(user(admin)).with(csrf()).with(from(ADDRESSES[1]))
+                        .param("email", "friend@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/login?registered"));
+        assertThat(users.findByEmail("friend@example.com")).isPresent();
     }
 }
