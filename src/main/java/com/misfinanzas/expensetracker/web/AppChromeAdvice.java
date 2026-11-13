@@ -27,6 +27,13 @@ public class AppChromeAdvice {
     private static final Set<Class<?>> FORM_FREE_PAGES = Set.of(LandingController.class, PrivacyController.class,
             ContactSentController.class);
 
+    /**
+     * The only pages whose url query may reach the tracker (app.js then keeps just the utm_* keys): public landing
+     * pages that campaign links point to and that hold no secret. Never a token, sign-up, reset, sign-in or
+     * signed-in page. Every other page keeps {@code data-exclude-search}, which fails closed without JavaScript.
+     */
+    private static final Set<String> CAMPAIGN_LANDING_PAGES = Set.of("/", ContactController.PATH);
+
     private final ObjectProvider<TonePreferenceResolver> toneResolver;
     private final ObjectProvider<AnalyticsSettings> analyticsSettings;
 
@@ -64,24 +71,29 @@ public class AppChromeAdvice {
     @ModelAttribute("analytics")
     public AnalyticsTag analytics(HttpServletRequest request) {
         AnalyticsSettings settings = analyticsSettings.getIfAvailable(AnalyticsSettings::disabled);
-        if (!settings.enabled() || isAdminPath(originalPath(request), request.getContextPath(), request)) {
+        if (!settings.enabled()) {
             return AnalyticsTag.OFF;
         }
-        return settings.tag();
+        String path = normalizedPath(originalPath(request), request.getContextPath(), request);
+        if (path.equals("/admin") || path.startsWith("/admin/")) {
+            return AnalyticsTag.OFF;
+        }
+        return CAMPAIGN_LANDING_PAGES.contains(path) ? settings.campaignTag() : settings.tag();
     }
 
     /**
      * Fails closed: the path is decoded, stripped of path parameters ({@code ;x=1}), cleaned of {@code //}, {@code .}
      * and {@code ..} segments and lower-cased before looking for the administration, so an encoded or
-     * non-normalized spelling that still routes there ({@code /%61dmin/x}) cannot get the tracker.
+     * non-normalized spelling that still routes there ({@code /%61dmin/x}) cannot get the tracker. The same
+     * normalized path decides the campaign allowlist, so an encoded spelling of a token page ({@code /%72egister})
+     * never gets it either.
      */
-    private static boolean isAdminPath(String path, String contextPath, HttpServletRequest request) {
+    private static String normalizedPath(String path, String contextPath, HttpServletRequest request) {
         String local = contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)
                 ? path.substring(contextPath.length()) : path;
         String decoded = UrlPathHelper.defaultInstance.decodeRequestString(request, local);
-        String normalized = StringUtils.cleanPath(decoded.replaceAll(";[^/]*", "").replaceAll("/{2,}", "/"))
+        return StringUtils.cleanPath(decoded.replaceAll(";[^/]*", "").replaceAll("/{2,}", "/"))
                 .toLowerCase(Locale.ROOT);
-        return normalized.equals("/admin") || normalized.startsWith("/admin/");
     }
 
     /** The url the visitor asked for: the forwarded one, else the errored one, else this request's. */

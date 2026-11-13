@@ -18,11 +18,13 @@ public final class AnalyticsSettings {
     private final String origin;
     private final String websiteId;
     private final AnalyticsTag tag;
+    private final AnalyticsTag campaignTag;
 
     private AnalyticsSettings(String origin, String websiteId, AnalyticsTag tag) {
         this.origin = origin;
         this.websiteId = websiteId;
         this.tag = tag;
+        this.campaignTag = tag.enabled() ? tag.withCampaignQuery() : tag;
     }
 
     public static AnalyticsSettings disabled() {
@@ -61,7 +63,7 @@ public final class AnalyticsSettings {
         if (colon >= 0) {
             domain = domain.substring(0, colon);
         }
-        return new AnalyticsSettings(origin, id, new AnalyticsTag(true, origin + "/script.js", id, domain));
+        return new AnalyticsSettings(origin, id, new AnalyticsTag(true, origin + "/script.js", id, domain, false));
     }
 
     public boolean enabled() {
@@ -73,7 +75,13 @@ public final class AnalyticsSettings {
         return origin;
     }
 
+    /** The default tracker: it excludes the url query string. */
     public AnalyticsTag tag() {
         return tag;
+    }
+
+    /** The tracker for the allowlisted landing pages: it reports the query string (app.js keeps only utm_*). */
+    public AnalyticsTag campaignTag() {
+        return campaignTag;
     }
 }

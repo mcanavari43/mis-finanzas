@@ -39,7 +39,7 @@ class AppChromeAdviceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/administrator", "/adminx/y"})
+    @ValueSource(strings = {"/login", "/administrator", "/adminx/y"})
     void isOnOutsideTheAdministration(String uri) {
         assertThat(advice(ENABLED).analytics(request(uri))).isSameAs(ENABLED.tag());
     }
@@ -75,6 +75,43 @@ class AppChromeAdviceTest {
 
         assertThat(advice(ENABLED).analytics(admin)).isSameAs(AnalyticsTag.OFF);
         assertThat(advice(ENABLED).analytics(other)).isSameAs(ENABLED.tag());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/", "/contacto", "/;jsessionid=1", "//", "/./contacto", "/x/../contacto"})
+    void keepsTheCampaignQueryOnlyOnTheAllowlistedPublicLandingPages(String uri) {
+        AnalyticsTag tag = advice(ENABLED).analytics(request(uri));
+
+        assertThat(tag).as(uri).isSameAs(ENABLED.campaignTag());
+        assertThat(tag.keepCampaignQuery()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/register", "/reset", "/login", "/privacidad", "/%72egister", "/%72eset", "/regist%65r",
+            "/contacto/", "/contacto/x", "/dashboard", "/forgot-password", "/contact%6F/x"})
+    void everyOtherPageKeepsTheQueryExcluded(String uri) {
+        AnalyticsTag tag = advice(ENABLED).analytics(request(uri));
+
+        assertThat(tag.enabled()).as(uri).isTrue();
+        assertThat(tag.keepCampaignQuery()).as(uri).isFalse();
+    }
+
+    @Test
+    void theAllowlistIsJudgedOnTheOriginalUrlAndTheContextPath() {
+        MockHttpServletRequest forwarded = request("/__not-found__");
+        forwarded.setAttribute("jakarta.servlet.forward.request_uri", "/register");
+        MockHttpServletRequest withContext = request("/app/contacto");
+        withContext.setContextPath("/app");
+
+        assertThat(advice(ENABLED).analytics(forwarded).keepCampaignQuery()).isFalse();
+        assertThat(advice(ENABLED).analytics(withContext).keepCampaignQuery()).isTrue();
+    }
+
+    @Test
+    void theAdministrationStillWinsAndAnOffTrackerNeverKeepsAnything() {
+        assertThat(advice(ENABLED).analytics(request("/admin")).keepCampaignQuery()).isFalse();
+        assertThat(AnalyticsTag.OFF.keepCampaignQuery()).isFalse();
+        assertThat(ENABLED.tag().keepCampaignQuery()).isFalse();
     }
 
     @Test

@@ -32,7 +32,7 @@ class TokenPageReferrerIT {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/", "/login", "/privacidad"})
+    @ValueSource(strings = {"/", "/?utm_source=whatsapp", "/contacto", "/login", "/privacidad"})
     void otherPagesKeepTheGlobalPolicy(String path) throws Exception {
         var reply = mockMvc.perform(get(path)).andReturn().getResponse();
 

@@ -32,7 +32,7 @@ class AnalyticsTagRenderTest {
     }
 
     @Nested
-    @WebMvcTest({LandingController.class, PrivacyController.class})
+    @WebMvcTest({LandingController.class, PrivacyController.class, ContactSentController.class})
     @AutoConfigureMockMvc(addFilters = false)
     @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
     @Import(EnabledConfig.class)
@@ -55,10 +55,28 @@ class AnalyticsTagRenderTest {
             assertThat(tag).contains("defer")
                     .contains("data-website-id=\"123e4567-e89b-12d3-a456-426614174000\"")
                     .contains("data-domains=\"finanzas.example.org\"")
-                    .contains("data-exclude-search=\"true\"")
                     .contains("data-exclude-hash=\"true\"")
                     .contains("data-do-not-track=\"true\"")
                     .contains("data-before-send=\"mfAnalyticsBeforeSend\"");
+        }
+
+        @Test
+        void theAllowlistedLandingPageDropsTheSearchExclusionAndKeepsTheOtherGuards() throws Exception {
+            String html = page("/");
+            String tag = html.substring(html.lastIndexOf("<script", html.indexOf(ENABLED_TAG_MARKER)),
+                    html.indexOf("</script>", html.indexOf(ENABLED_TAG_MARKER)));
+
+            assertThat(tag).doesNotContain("data-exclude-search").contains("data-exclude-hash=\"true\"")
+                    .contains("data-do-not-track=\"true\"").contains("data-before-send=\"mfAnalyticsBeforeSend\"");
+        }
+
+        @Test
+        void aPageOutsideTheAllowlistKeepsTheSearchExclusion() throws Exception {
+            String html = page("/privacidad");
+            String tag = html.substring(html.lastIndexOf("<script", html.indexOf(ENABLED_TAG_MARKER)),
+                    html.indexOf("</script>", html.indexOf(ENABLED_TAG_MARKER)));
+
+            assertThat(tag).contains("data-exclude-search=\"true\"").contains("data-exclude-hash=\"true\"");
         }
 
         @Test
