@@ -84,6 +84,8 @@ class OwnerBootstrapMigrationStrategyTest {
                 .containsEntry("enabled", true);
         assertThat(encoder.matches(PASSWORD, (String) users.get(0).get("password_hash"))).isTrue();
         assertThat(db.jdbc().queryForObject("SELECT COUNT(*) FROM transactions", Integer.class)).isZero(); // migrated too
+        assertThat(db.jdbc().queryForObject("SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL",
+                Integer.class)).as("the operator's address is vouched for").isEqualTo(1);
     }
 
     private static List<String> categoryNames(Db db, String email) {
@@ -271,6 +273,8 @@ class OwnerBootstrapMigrationStrategyTest {
         strategy("owner@example.com", PASSWORD).migrate(db.flyway());
 
         assertThat(users(db)).hasSize(1).first().satisfies(user -> assertThat(user).containsEntry("role", "ADMIN"));
+        assertThat(db.jdbc().queryForObject("SELECT COUNT(*) FROM users WHERE email_verified_at IS NOT NULL",
+                Integer.class)).as("verified on the fully migrated schema too").isEqualTo(1);
     }
 
     @Test

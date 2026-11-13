@@ -180,6 +180,17 @@ class PasswordResetRequestServiceTest {
     }
 
     @Test
+    void anUnverifiedAddressGetsNothing() {
+        users.saveAndFlush(User.unverified("bea@example.com", "$2a$10$hash", UserRole.USER, Instant.now()));
+
+        service.request("bea@example.com", Locale.forLanguageTag("es"));
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_token", Integer.class)).isZero();
+        assertThat(auditRows()).isEmpty();
+    }
+
+    @Test
     void blankAndOversizedInputIsDroppedBeforeAnyWork() {
         service.request(null, Locale.forLanguageTag("es"));
         service.request("   ", Locale.forLanguageTag("es"));

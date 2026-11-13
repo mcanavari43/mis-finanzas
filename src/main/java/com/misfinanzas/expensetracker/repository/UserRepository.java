@@ -60,6 +60,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findForUpdateById(Long id);
 
+    /** Marks the address verified at {@code at}; 0 when the account is unknown or was already verified. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.emailVerifiedAt = :at where u.id = :id and u.emailVerifiedAt is null")
+    int markEmailVerified(@Param("id") long id, @Param("at") Instant at);
+
+    /** True when the account exists and has not verified its address yet (for the banner). */
+    @Query("select count(u) > 0 from User u where u.id = :id and u.emailVerifiedAt is null")
+    boolean isEmailUnverified(@Param("id") long id);
+
     /** Enables or disables an account; callers revoke the sessions of a disabled one. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

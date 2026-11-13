@@ -23,7 +23,7 @@ import java.util.concurrent.Executor;
  * <p>The caller must not be able to tell a known address from an unknown one, by the answer or by the time it
  * takes. So {@link #request} only validates the shape of the input and queues the work on the executor; the
  * lookup, the token, the audit entries and the SMTP exchange all happen there, and the caller never hears how it
- * went. An unknown or disabled account is dropped without a trace. Earlier pending links of the account are left
+ * went. An unknown, disabled or unverified account is dropped without a trace. Earlier pending links of the account are left
  * alone: revoking them would let anyone who knows an address cancel the link its owner has just been sent.
  *
  * <p>Neither the address nor the link is ever logged, and the audit entries are references to the account only.
@@ -83,7 +83,9 @@ public class PasswordResetRequestService {
 
     private void process(String address, Locale language) {
         try {
-            User user = users.findByEmail(address).filter(User::isEnabled).orElse(null);
+            // An unverified address (open sign-up, issue #183) gets nothing: whoever registered it may not own it.
+            User user = users.findByEmail(address).filter(User::isEnabled).filter(User::isEmailVerified)
+                    .orElse(null);
             if (user == null) {
                 return;
             }

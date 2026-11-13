@@ -5,9 +5,11 @@ import com.misfinanzas.expensetracker.security.PasswordPolicy;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.sql.ResultSet;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,6 +29,8 @@ public class UserBootstrap {
     private static final Logger log = LoggerFactory.getLogger(UserBootstrap.class);
     private static final String INSERT =
             "INSERT INTO users (email, password_hash, role, enabled, created_at) VALUES (?, ?, ?, TRUE, ?)";
+    /** The address the operator chose is vouched for (issue #183). */
+    private static final String VERIFY = "UPDATE users SET email_verified_at = created_at WHERE email = ?";
 
     private final String adminEmail;
     private final String adminPassword;
@@ -122,5 +126,19 @@ public class UserBootstrap {
 
     private void insert(JdbcTemplate jdbc, String email, String password, UserRole role) {
         jdbc.update(INSERT, email, encoder.encode(password), role.name(), OffsetDateTime.now(clock));
+        // The bootstrap may run on a schema staged before V19 (see OwnerBootstrapMigrationStrategy), whose
+        // backfill then verifies this account; on a fully migrated schema it is verified here.
+        if (hasEmailVerifiedColumn(jdbc)) {
+            jdbc.update(VERIFY, email);
+        }
+    }
+
+    private static boolean hasEmailVerifiedColumn(JdbcTemplate jdbc) {
+        Boolean present = jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+            try (ResultSet columns = connection.getMetaData().getColumns(null, null, "users", "email_verified_at")) {
+                return columns.next();
+            }
+        });
+        return Boolean.TRUE.equals(present);
     }
 }

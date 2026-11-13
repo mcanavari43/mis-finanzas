@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Issues, checks, redeems and revokes account tokens (invitations and password
- * resets). The raw token is returned once by {@link #issueInvitation} or
+ * Issues, checks, redeems and revokes account tokens (invitations, password
+ * resets and email verifications). The raw token is returned once by {@link #issueInvitation} or
  * {@link #issuePasswordReset} and never stored or logged; the
  * database only ever sees its SHA-256.
  *
@@ -43,16 +43,25 @@ public class AccountTokenService {
     private final Clock clock;
     private final Duration invitationTtl;
     private final Duration resetTtl;
+    private final Duration verificationTtl;
 
+    /** Verification links live as long as reset links. */
     public AccountTokenService(AccountTokenRepository tokens, TokenCodec codec, Clock clock, Duration invitationTtl,
                                Duration resetTtl) {
+        this(tokens, codec, clock, invitationTtl, resetTtl, resetTtl);
+    }
+
+    public AccountTokenService(AccountTokenRepository tokens, TokenCodec codec, Clock clock, Duration invitationTtl,
+                               Duration resetTtl, Duration verificationTtl) {
         requireValidTtl(invitationTtl, "app.tokens.invitation-ttl", "APP_INVITATION_TTL");
         requireValidTtl(resetTtl, "app.tokens.reset-ttl", "APP_RESET_TTL");
+        requireValidTtl(verificationTtl, "app.tokens.verification-ttl", "APP_VERIFICATION_TTL");
         this.tokens = tokens;
         this.codec = codec;
         this.clock = clock;
         this.invitationTtl = invitationTtl;
         this.resetTtl = resetTtl;
+        this.verificationTtl = verificationTtl;
     }
 
     public IssuedToken issueInvitation(long createdBy, String label) {
@@ -80,6 +89,28 @@ public class AccountTokenService {
         AccountToken saved = tokens.save(
                 AccountToken.passwordReset(TokenCodec.hash(raw), targetUserId, createdBy, now, expiresAt));
         return new IssuedToken(saved.getId(), raw, expiresAt);
+    }
+
+    /**
+     * Issues an email-verification link for the account's own address. Earlier pending links are NOT revoked
+     * here: pair this with {@link #revokePendingVerifications} when they must stop working.
+     */
+    public IssuedToken issueEmailVerification(long userId) {
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(verificationTtl);
+        String raw = codec.newToken();
+        AccountToken saved = tokens.save(AccountToken.emailVerification(TokenCodec.hash(raw), userId, now, expiresAt));
+        return new IssuedToken(saved.getId(), raw, expiresAt);
+    }
+
+    /** Revokes every pending verification link of the user; returns how many were revoked. */
+    public int revokePendingVerifications(long userId) {
+        return tokens.revokePendingVerifications(userId, clock.instant());
+    }
+
+    /** How many tokens of the purpose were issued for the user in the last {@code window}, in any state. */
+    public long countIssuedWithin(long userId, TokenPurpose purpose, Duration window) {
+        return tokens.countIssuedSince(userId, purpose, clock.instant().minus(window));
     }
 
     /** An invitation by id in any state (pending, used, revoked or expired); empty for another purpose or none. */
