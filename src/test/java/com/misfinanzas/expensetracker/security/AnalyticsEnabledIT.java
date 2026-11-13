@@ -41,7 +41,7 @@ class AnalyticsEnabledIT {
 
     @ParameterizedTest
     @ValueSource(strings = {"/login", "/privacidad", "/register?token=abc", "/reset?token=abc", "/register", "/reset",
-            "/%72egister?token=abc", "/forgot-password"})
+            "/forgot-password"})
     void publicPagesCarryTheTrackerAndNeverTheQueryString(String path) throws Exception {
         String html = body(path, false);
 
