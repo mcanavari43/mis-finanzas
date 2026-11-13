@@ -527,15 +527,37 @@
     }
 
     // Analytics: data-before-send on the tracker script names this hook, called with every payload before it is
-    // sent. The page url loses its query string and hash, a same-origin referrer is emptied (it can carry a
-    // one-time token, e.g. /register?token=) and an external one is cut to origin and path. Always returns the
-    // payload, so it never blocks a send.
-    function withoutQueryAndHash(value) {
+    // sent. The page url keeps only the standard campaign keys (utm_*) of its query string and loses its hash; every
+    // other parameter (a token, an email, an id) is dropped. The tracker is also told to exclude the query string
+    // on every page except the allowlisted public landing pages (data-exclude-search), so a token url is safe even
+    // if this file fails to load. A same-origin referrer is emptied (it can carry a one-time token, e.g.
+    // /register?token=) and an external one is cut to origin and path. Always returns the payload, so it never
+    // blocks a send.
+    var CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
+    function urlWithCampaignQuery(value) {
         if (typeof value !== 'string') {
             return value;
         }
         var cut = value.search(/[?#]/);
-        return cut < 0 ? value : value.slice(0, cut);
+        if (cut < 0) {
+            return value;
+        }
+        var base = value.slice(0, cut);
+        if (value.charAt(cut) !== '?') {
+            return base;
+        }
+        var query = value.slice(cut + 1);
+        var hash = query.indexOf('#');
+        if (hash >= 0) {
+            query = query.slice(0, hash);
+        }
+        var kept = query.split('&').filter(function (pair) {
+            var eq = pair.indexOf('=');
+            var key = eq < 0 ? pair : pair.slice(0, eq);
+            return eq > 0 && eq < pair.length - 1 && CAMPAIGN_KEYS.indexOf(key) >= 0;
+        });
+        return kept.length ? base + '?' + kept.join('&') : base;
     }
 
     function cleanReferrer(value) {
@@ -583,7 +605,7 @@
 
     window.mfAnalyticsBeforeSend = function (type, payload) {
         if (payload) {
-            payload.url = withoutQueryAndHash(payload.url);
+            payload.url = urlWithCampaignQuery(payload.url);
             payload.referrer = cleanReferrer(payload.referrer);
         }
         return payload;
