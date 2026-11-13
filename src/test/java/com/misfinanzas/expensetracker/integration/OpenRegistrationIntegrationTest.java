@@ -8,6 +8,8 @@ import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.TokenCodec;
+import com.misfinanzas.expensetracker.service.EmailSender;
+import com.misfinanzas.expensetracker.service.OutboundEmail;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,8 +30,13 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -48,7 +59,31 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.registration.max-per-ip-per-day=2",
         "app.registration.max-per-day=4"})
 @AutoConfigureMockMvc
+@Import(OpenRegistrationIntegrationTest.RecordingMail.class)
 class OpenRegistrationIntegrationTest {
+
+    private static final List<OutboundEmail> SENT = new CopyOnWriteArrayList<>();
+    private static final Pattern VERIFY_LINK = Pattern.compile("/verify-email\\?token=([\\w-]+)");
+
+    /** Mail "configured", so email verification (#183) really issues and sends a link; sent mail is recorded. */
+    @TestConfiguration
+    static class RecordingMail {
+        @Bean
+        @Primary
+        EmailSender recordingEmailSender() {
+            return new EmailSender() {
+                @Override
+                public boolean enabled() {
+                    return true;
+                }
+
+                @Override
+                public void send(OutboundEmail email) {
+                    SENT.add(email);
+                }
+            };
+        }
+    }
 
     private static final String PASSWORD = "correct-horse-battery";
     private static final String[] ADDRESSES = {"203.0.113.1", "203.0.113.2", "203.0.113.3", "127.0.0.1"};
@@ -83,6 +118,7 @@ class OpenRegistrationIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        SENT.clear();
         jdbc.update("DELETE FROM account_audit");
         jdbc.update("DELETE FROM account_token");
         jdbc.update("DELETE FROM categories");
@@ -233,5 +269,48 @@ class OpenRegistrationIntegrationTest {
                         .param("confirmPassword", PASSWORD))
                 .andExpect(redirectedUrl("/login?registered"));
         assertThat(users.findByEmail("friend@example.com")).isPresent();
+    }
+
+    @Test
+    void aPublicSignUpStartsUnverifiedAndTheEmailedLinkVerifiesIt() throws Exception {
+        signUp("ana@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/login?registered"));
+
+        User ana = users.findByEmail("ana@example.com").orElseThrow();
+        assertThat(ana.isEmailVerified()).isFalse();
+        await().atMost(Duration.ofSeconds(10)).until(() -> !SENT.isEmpty());
+        assertThat(SENT).hasSize(1);
+        assertThat(SENT.get(0).to()).isEqualTo("ana@example.com");
+        Matcher link = VERIFY_LINK.matcher(SENT.get(0).text());
+        assertThat(link.find()).isTrue();
+
+        mockMvc.perform(get("/verify-email").param("token", link.group(1))).andExpect(status().isOk());
+        assertThat(users.findById(ana.getId()).orElseThrow().isEmailVerified()).isTrue();
+    }
+
+    @Test
+    void aRefusedSignUpSendsNoEmail() throws Exception {
+        Owners.create(users, "taken@example.com");
+
+        signUp("taken@example.com", ADDRESSES[0]).andExpect(status().isOk());
+
+        Thread.sleep(500); // the mail executor would have run by now
+        assertThat(SENT).isEmpty();
+    }
+
+    @Test
+    void anInvitedAccountIsVerifiedAndGetsNoVerificationEmail() throws Exception {
+        long admin = Owners.create(users, "admin@example.com");
+        String raw = new TokenCodec().newToken();
+        tokens.save(AccountToken.invitation(TokenCodec.hash(raw), admin, null, Instant.now().minusSeconds(60),
+                Instant.now().plusSeconds(3600)));
+
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[1])).param("token", raw)
+                        .param("email", "invited@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/login?registered"));
+
+        assertThat(users.findByEmail("invited@example.com").orElseThrow().isEmailVerified()).isTrue();
+        Thread.sleep(500);
+        assertThat(SENT).isEmpty();
     }
 }

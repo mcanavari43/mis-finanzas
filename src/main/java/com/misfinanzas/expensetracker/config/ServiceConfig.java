@@ -203,13 +203,10 @@ public class ServiceConfig {
         return new OpenRegistrationPolicy(open, maxPerIpPerDay, maxPerDay);
     }
 
-    /**
-     * Starts email verification for a public sign-up. A no-op until email verification (#183) is merged.
-     * TODO(#183): replace with {@code return emailVerificationService::startVerification;}
-     */
+    /** Starts email verification (#183) for a public sign-up, inside its transaction. */
     @Bean
-    public SignUpVerification signUpVerification() {
-        return SignUpVerification.none();
+    public SignUpVerification signUpVerification(EmailVerificationService emailVerificationService) {
+        return emailVerificationService::startVerification;
     }
 
     /** Sign-up by invitation, and without one while {@code app.registration.open} is on. */

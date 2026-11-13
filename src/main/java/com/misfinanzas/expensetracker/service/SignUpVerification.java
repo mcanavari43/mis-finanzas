@@ -6,8 +6,8 @@ import java.util.Locale;
 
 /**
  * Starts email verification for an account created by public (invitation-less) sign-up. It runs inside the sign-up
- * transaction, so a rolled-back sign-up starts nothing. Same shape as
- * {@code EmailVerificationService.startVerification(User, Locale)} from #183, which replaces the no-op bean.
+ * transaction, so a rolled-back sign-up starts nothing. In the application it is
+ * {@code EmailVerificationService.startVerification(User, Locale)} (#183); {@link #none()} does nothing.
  */
 @FunctionalInterface
 public interface SignUpVerification {
