@@ -157,9 +157,8 @@ public class RegistrationService {
         long userId;
         try {
             userId = transaction.execute(status -> {
-                // TODO(#183): once email verification is merged, create the account with User.unverified(...):
-                // this constructor makes a VERIFIED account, which only invitations and the admin bootstrap may.
-                User user = users.saveAndFlush(new User(normalized, hash, UserRole.USER, clock.instant()));
+                // Unverified until the emailed link is followed (#183); only invitations create verified accounts.
+                User user = users.saveAndFlush(User.unverified(normalized, hash, UserRole.USER, clock.instant()));
                 categories.seedDefaults(user.getId(), locale);
                 // Email verification (#183), in this transaction: a rolled-back sign-up starts nothing.
                 verification.startVerification(user, locale);
