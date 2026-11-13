@@ -162,4 +162,41 @@ class TransactionControllerReviewTest {
         mockMvc.perform(post("/transactions/99/reviewed").with(csrf()).with(user(TestUsers.principal(1))))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void theEditLinkOfTheReviewViewCarriesTheFilter() throws Exception {
+        when(transactionService.transactionsNeedingReview(eq(1L), any(), any())).thenReturn(List.of(flagged(5)));
+
+        mockMvc.perform(get("/transactions").param("period", "2026-06").param("review", "true")
+                        .with(user(TestUsers.principal(1))))
+                .andExpect(content().string(containsString("/transactions/5/edit?period=2026-06&amp;review=true")));
+    }
+
+    @Test
+    void theEditFormKeepsTheFilterForTheSaveAndTheCancelLink() throws Exception {
+        when(transactionService.find(1L, 5L)).thenReturn(flagged(5));
+
+        mockMvc.perform(get("/transactions/5/edit").param("period", "2026-06").param("review", "true")
+                        .with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"review\" value=\"true\"")))
+                .andExpect(content().string(containsString("/transactions?period=2026-06&amp;review=true")));
+    }
+
+    @Test
+    void anEditFormOpenedWithoutTheFilterCarriesNone() throws Exception {
+        when(transactionService.find(1L, 5L)).thenReturn(flagged(5));
+
+        mockMvc.perform(get("/transactions/5/edit").param("period", "2026-06").with(user(TestUsers.principal(1))))
+                .andExpect(content().string(not(containsString("name=\"review\""))));
+    }
+
+    @Test
+    void savingAnEditReturnsToTheSameRangeWithTheFilterStillOn() throws Exception {
+        mockMvc.perform(post("/transactions/5").with(csrf()).with(user(TestUsers.principal(1)))
+                        .param("type", "EXPENSE").param("amount", "25.00").param("currency", "EUR")
+                        .param("date", "2026-06-15").param("concept", "Mercadona")
+                        .param("newCategory", "Supermercado").param("period", "2026-06").param("review", "true"))
+                .andExpect(redirectedUrl("/transactions?period=2026-06&review=true"));
+    }
 }

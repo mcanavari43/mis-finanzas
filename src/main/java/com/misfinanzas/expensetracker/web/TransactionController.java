@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -127,10 +128,11 @@ public class TransactionController {
                            @RequestParam(required = false) String period,
                            @RequestParam(required = false) String from,
                            @RequestParam(required = false) String to,
+                           @RequestParam(defaultValue = "false") boolean review,
                            Model model) {
         Transaction transaction = transactionService.find(userId, id);
         model.addAttribute("form", TransactionForm.fromTransaction(transaction));
-        addEditAttributes(model, id, returnRange(period, from, to));
+        addEditAttributes(model, id, returnRange(period, from, to), review);
         addInstallment(model, transaction);
         addCategories(model, userId);
         return "confirm";
@@ -142,20 +144,21 @@ public class TransactionController {
                           @RequestParam(required = false) String period,
                           @RequestParam(required = false) String from,
                           @RequestParam(required = false) String to,
+                          @RequestParam(defaultValue = "false") boolean review,
                           Model model) {
         LedgerRange returnRange = returnRange(period, from, to);
         FormValidation.requireCategoryForExpense(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected transaction update (id={}) due to validation errors: {}", id,
                     bindingResult.getFieldErrors());
-            addEditAttributes(model, id, returnRange);
+            addEditAttributes(model, id, returnRange, review);
             addInstallment(model, transactionService.find(userId, id));
             addCategories(model, userId);
             return "confirm";
         }
         transactionService.edit(userId, id, toCommand(form));
         log.info("Transaction edited: id={}", id);
-        return "redirect:" + ledgerUri(returnRange);
+        return "redirect:" + ledgerUri(returnRange, review);
     }
 
     @PostMapping("/{id}/delete")
@@ -181,8 +184,7 @@ public class TransactionController {
                            @RequestParam(defaultValue = "false") boolean review) {
         transactionService.markReviewed(userId, id);
         log.info("Transaction marked as reviewed: id={}", id);
-        String uri = ledgerUri(returnRange(period, from, to));
-        return "redirect:" + (review ? uri + (uri.contains("?") ? "&" : "?") + "review=true" : uri);
+        return "redirect:" + ledgerUri(returnRange(period, from, to), review);
     }
 
     @GetMapping
@@ -260,14 +262,24 @@ public class TransactionController {
     }
 
     private static String ledgerUri(LedgerRange range) {
-        return range != null ? range.toUri() : LEDGER;
+        return ledgerUri(range, false);
     }
 
-    private static void addEditAttributes(Model model, Long id, LedgerRange returnRange) {
+    /** The ledger to return to, with the "to review" filter kept on when the user came from it. */
+    private static String ledgerUri(LedgerRange range, boolean review) {
+        if (range != null) {
+            return range.toUri(review);
+        }
+        return review ? UriComponentsBuilder.fromPath(LEDGER).queryParam("review", "true").build().toUriString()
+                : LEDGER;
+    }
+
+    private static void addEditAttributes(Model model, Long id, LedgerRange returnRange, boolean review) {
         model.addAttribute("formAction", "/transactions/" + id);
         model.addAttribute("editing", true);
         model.addAttribute("returnRange", returnRange);
-        model.addAttribute("cancelUrl", ledgerUri(returnRange));
+        model.addAttribute("returnReview", review);
+        model.addAttribute("cancelUrl", ledgerUri(returnRange, review));
     }
 
     /** An installment being edited: {@code confirm.html} says that only this one changes. */

@@ -151,6 +151,7 @@
             <input type="hidden" name="period" th:unless="${returnRange.custom()}"
                    th:value="${returnRange.month()}"/>
         </th:block>
+        <input type="hidden" name="review" value="true" th:if="${returnReview}"/>
         <div class="form-actions">
             <button class="button button-primary" type="submit" th:text="#{confirm.submit}">Save</button>
             <a class="button button-ghost" th:href="@{${cancelUrl != null ? cancelUrl : '/transactions'}}"

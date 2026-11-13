@@ -145,8 +145,10 @@
                 <div class="ledger-actions">
                     <a class="button button-ghost button-small"
                        th:href="${range.custom()}
-                            ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})}
-                            : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})}"
+                            ? (${reviewOnly} ? @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()},review='true')}
+                                : @{/transactions/{id}/edit(id=${tx.id},from=${range.from()},to=${range.to()})})
+                            : (${reviewOnly} ? @{/transactions/{id}/edit(id=${tx.id},period=${range.month()},review='true')}
+                                : @{/transactions/{id}/edit(id=${tx.id},period=${range.month()})})"
                        th:text="#{ledger.edit}">Edit</a>
                     <form th:if="${tx.needsReview}" th:action="@{/transactions/{id}/reviewed(id=${tx.id})}" method="post">
                         <th:block th:if="${range.custom()}">
