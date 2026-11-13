@@ -8,6 +8,7 @@ import com.misfinanzas.expensetracker.admin.UserDirectory.FilterCount;
 import com.misfinanzas.expensetracker.admin.UserDirectory.Links;
 import com.misfinanzas.expensetracker.admin.UserDirectory.Row;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
+import com.misfinanzas.expensetracker.web.ViewerDates;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +19,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -60,8 +63,12 @@ public class AdminUserController {
 
     @GetMapping("/activity")
     public String activity(@RequestParam(value = "q", required = false) String q, Model model) {
-        model.addAttribute("activity", accounts.recentActivity(q));
-        model.addAttribute("q", q == null ? "" : q.strip());
+        String query = AdminParams.normalizeQuery(q);
+        // The days follow the viewer's zone, the same one the entries' times are printed in.
+        ViewerDates dates = (ViewerDates) model.getAttribute("dateTime");
+        ZoneId zone = dates == null ? ZoneOffset.UTC : dates.zone();
+        model.addAttribute("days", ActivityTimeline.group(accounts.recentActivity(query), zone, clock));
+        model.addAttribute("q", query);
         model.addAttribute("section", "activity");
         return "admin/activity";
     }

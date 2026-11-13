@@ -273,6 +273,108 @@ class AdminControllerIT {
                 .andExpect(status().isNotFound());
     }
 
+    private void auditAt(Long actor, Long target, String action, Instant at) {
+        jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
+                + " VALUES (?, ?, ?, NULL, ?)", actor, target, action, java.sql.Timestamp.from(at));
+    }
+
+    /** Where the day header with exactly this label starts; fails when there is none. */
+    private static int dayHeader(String body, String label) {
+        Matcher header = Pattern.compile("<h3 class=\"admin-day\"[^>]*>\\s*" + Pattern.quote(label) + "\\s*</h3>")
+                .matcher(body);
+        assertThat(header.find()).as("a day header %s", label).isTrue();
+        return header.start();
+    }
+
+    @Test
+    void theActivityIsATimelineOfDaysInTheViewersZoneNewestFirst() throws Exception {
+        // Noon of today and of yesterday in the default zone (Europe/Rome), from the application clock: never on the
+        // wrong side of a midnight or a clock change, whenever the test runs.
+        java.time.ZoneId rome = java.time.ZoneId.of("Europe/Rome");
+        java.time.LocalDate todayInRome = clock.instant().atZone(rome).toLocalDate();
+        Instant yesterdayNoon = todayInRome.minusDays(1).atTime(12, 0).atZone(rome).toInstant();
+        auditAt(boss, ana, "USER_DISABLED", todayInRome.atTime(12, 0).atZone(rome).toInstant());
+        auditAt(boss, ana, "USER_ENABLED", yesterdayNoon);
+        // A Monday of a past year, at noon in Rome: printed as a date with its year.
+        auditAt(boss, null, "RESET_ISSUED", Instant.parse("2025-01-06T11:00:00Z"));
+
+        String es = activityPage("es");
+        String it = activityPage("it");
+
+        int today = dayHeader(es, "Hoy");
+        int yesterday = dayHeader(es, "Ayer");
+        int older = dayHeader(es, "lunes 6 de enero de 2025");
+        assertThat(today).isLessThan(yesterday);
+        assertThat(yesterday).isLessThan(older);
+        assertThat(es.indexOf("Cuenta desactivada")).isBetween(today, yesterday);
+        assertThat(es.indexOf("Cuenta activada")).isBetween(yesterday, older);
+        assertThat(dayHeader(it, "Oggi")).isLessThan(dayHeader(it, "Ieri"));
+        assertThat(dayHeader(it, "lunedì 6 gennaio 2025")).isPositive();
+        // The headers say the day, so under any day but today the time is only the clock time.
+        assertThat(es).contains("<time datetime=\"" + yesterdayNoon + "\" title=\"")
+                .containsPattern("<time datetime=\"" + yesterdayNoon + "\" title=\"[^\"]*\">12:00</time>")
+                .containsPattern("<time datetime=\"2025-01-06T11:00:00Z\" title=\"[^\"]*\">12:00</time>");
+        // h1 (the page), then the hidden h2 of the section, then a h3 per day.
+        assertThat(es.indexOf("<h2 class=\"visually-hidden\">Actividad</h2>")).isBetween(0, today);
+        assertThat(es).contains("class=\"admin-feed admin-timeline\"").contains("class=\"admin-feed-icon\"")
+                .contains("<svg class=\"admin-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">");
+        assertThat(es).doesNotContainPattern("\\sstyle=").doesNotContainPattern("\\son[a-z]+=\"")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>").doesNotContain("??");
+    }
+
+    @Test
+    void theDaysFollowTheTzCookie() throws Exception {
+        // 02:30Z on Monday 6 January 2025 is 03:30 that Monday in Rome but 23:30 on Sunday the 5th in Buenos Aires.
+        auditAt(boss, ana, "USER_DISABLED", Instant.parse("2025-01-06T02:30:00Z"));
+
+        String rome = activityPage("es");
+        String buenosAires = mockMvc.perform(get("/admin/activity").with(user(adminPrincipal)).cookie(
+                        new jakarta.servlet.http.Cookie("lang", "es"),
+                        new jakarta.servlet.http.Cookie("tz", "America/Argentina/Buenos_Aires")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        dayHeader(rome, "lunes 6 de enero de 2025");
+        assertThat(rome).contains(">03:30</time>").doesNotContain("domingo 5 de enero de 2025");
+        dayHeader(buenosAires, "domingo 5 de enero de 2025");
+        assertThat(buenosAires).contains(">23:30</time>").doesNotContain("lunes 6 de enero de 2025");
+    }
+
+    @Test
+    void theActivitySearchIsAStyledSearchFieldThatPasswordManagersLeaveAlone() throws Exception {
+        String es = activityPage("es");
+        String it = activityPage("it");
+
+        Matcher input = Pattern.compile("<input id=\"activitySearch\"[^>]*>").matcher(es);
+        assertThat(input.find()).isTrue();
+        // A search field that no browser or password manager mistakes for a login: the contract, not the styling.
+        assertThat(input.group()).contains("type=\"search\"", "name=\"q\"", "maxlength=\"254\"",
+                "autocomplete=\"off\"", "spellcheck=\"false\"", "autocapitalize=\"off\"", "data-1p-ignore",
+                "data-lpignore=\"true\"", "data-bwignore", "placeholder=\"nombre, número o parte del mail\"");
+        assertThat(es).containsPattern("<form [^>]*action=\"/admin/activity\"[^>]*method=\"get\"[^>]*role=\"search\"")
+                .containsPattern("<label [^>]*for=\"activitySearch\"");
+        String esLabel = es.substring(es.indexOf("<label"), es.indexOf("</label>"));
+        assertThat(esLabel).contains("Buscar en la actividad");
+        String itLabel = it.substring(it.indexOf("<label"), it.indexOf("</label>"));
+        assertThat(itLabel).contains("Cerca nell&#39;attività");
+        assertThat(it).contains("placeholder=\"nome, numero o parte della mail\"");
+        for (String label : new String[] {esLabel, itLabel}) {
+            assertThat(label.toLowerCase(java.util.Locale.ROOT)).doesNotContain("email").doesNotContain("correo")
+                    .doesNotContain("mail");
+        }
+    }
+
+    @Test
+    void anEmptyActivityAndAnEmptySearchSayWhichOneItIs() throws Exception {
+        String none = activityPage("es");
+        String miss = mockMvc.perform(get("/admin/activity").param("q", "  nobody  ").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(none).contains("Todavía no hay actividad").doesNotContain("admin-day")
+                .doesNotContain("Ninguna actividad coincide");
+        assertThat(miss).contains("Ninguna actividad coincide").contains("value=\"nobody\"")
+                .doesNotContain("admin-day").doesNotContain("Todavía no hay actividad");
+    }
+
     private void audit(Long actor, Long target, String action, String detail) {
         jdbc.update("INSERT INTO account_audit (actor_user_id, target_user_id, action, detail, created_at)"
                 + " VALUES (?, ?, ?, ?, NOW())", actor, target, action, detail);
