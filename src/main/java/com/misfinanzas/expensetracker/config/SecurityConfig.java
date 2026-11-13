@@ -5,12 +5,16 @@ import com.misfinanzas.expensetracker.security.AppUserDetailsService;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
+import com.misfinanzas.expensetracker.security.IngestBearerAuthenticationFilter;
+import com.misfinanzas.expensetracker.security.IngestJsonErrors;
+import com.misfinanzas.expensetracker.security.IngestThrottle;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ContactController;
@@ -35,6 +39,8 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
@@ -74,6 +80,8 @@ public class SecurityConfig {
     static final Duration REMEMBER_ME_VALIDITY = Duration.ofDays(30);
 
     private static final String ADMIN_PATHS = "/admin/**";
+
+    private static final String INGEST_PATHS = "/api/ingest/**";
 
     /** Exactly the bare domain: {@code /} with nothing after it. */
     private static final String LANDING_PATH = "/";
@@ -168,6 +176,34 @@ public class SecurityConfig {
         services.setTokenValiditySeconds((int) REMEMBER_ME_VALIDITY.toSeconds());
         services.setUseSecureCookie(secureCookies);
         return services;
+    }
+
+    /** The limits of the ingest endpoint, a bean so the integration tests can reset them. */
+    @Bean
+    public IngestThrottle ingestThrottle(Clock clock) {
+        return new IngestThrottle(clock);
+    }
+
+    /**
+     * The ingest API ({@code /api/ingest/**}), called by a phone shortcut rather than a browser: no session, no CSRF
+     * (the bearer token is the credential, and a browser never attaches it by itself), no cookies, no remember-me, no
+     * redirects. An unauthenticated request is a JSON 401. The matcher covers the bare {@code /api/ingest} too, and is
+     * as case-sensitive as the app chain's, so a different case falls to the app chain and its login redirect.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain ingestFilterChain(HttpSecurity http, IngestTokenService tokens,
+                                                 IngestThrottle throttle) throws Exception {
+        common(http, CONTENT_SECURITY_POLICY);
+        http.securityMatcher(PathPatternRequestMatcher.withDefaults().matcher(INGEST_PATHS))
+                .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+                .requestCache(cache -> cache.disable())
+                .exceptionHandling(handling -> handling.authenticationEntryPoint(IngestJsonErrors::unauthorized))
+                .addFilterAt(new IngestBearerAuthenticationFilter(tokens, throttle), BasicAuthenticationFilter.class);
+        return http.build();
     }
 
     /**

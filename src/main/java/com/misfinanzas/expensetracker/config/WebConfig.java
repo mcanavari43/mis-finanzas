@@ -1,6 +1,9 @@
 package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.security.CurrentUserIdArgumentResolver;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.misfinanzas.expensetracker.web.IngestErrorResolver;
+import com.misfinanzas.expensetracker.web.IngestRequestReader;
 import com.misfinanzas.expensetracker.web.LanguageCookieLocaleResolver;
 import org.springframework.boot.web.server.MimeMappings;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -38,6 +41,21 @@ public class WebConfig implements WebMvcConfigurer {
     @Bean
     public LocaleResolver localeResolver() {
         return new LanguageCookieLocaleResolver();
+    }
+
+    /** Reads the body of an ingest request (spec R13) on its own copy of the application's mapper. */
+    @Bean
+    public IngestRequestReader ingestRequestReader(ObjectMapper objectMapper) {
+        return new IngestRequestReader(objectMapper);
+    }
+
+    /**
+     * The JSON errors of {@code /api/ingest/**}. Exactly one instance, registered as a bean only (not also through
+     * {@code extendHandlerExceptionResolvers}), so one exception is never handled twice.
+     */
+    @Bean
+    public IngestErrorResolver ingestErrorResolver() {
+        return new IngestErrorResolver();
     }
 
     @Bean
