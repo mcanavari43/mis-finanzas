@@ -167,6 +167,17 @@
    th:text="#{account.adminReset.notice(${dateTime.format(at)})}">
     Your password was reset with a link issued by the administrator.</p>
 
+<!-- Shown on the dashboard and the settings page while the account's email is unverified (issue #183), with the
+     outcome of the last resend. "from" only picks which of the two pages the resend returns to. -->
+<div class="notice notice-warning verify-banner" role="status" th:fragment="verifyEmailBanner(from)">
+    <p th:text="#{verify.banner.text}">Please confirm your email address: we sent you a link.</p>
+    <p th:if="${verifyResend != null}" th:text="#{'verify.resend.' + ${verifyResend}}">A new link is on its way.</p>
+    <form th:action="@{/verify-email/resend}" method="post">
+        <input type="hidden" name="from" th:value="${from}"/>
+        <button type="submit" class="button" th:text="#{verify.banner.resend}">Send the link again</button>
+    </form>
+</div>
+
 <div class="tone-switch" role="group" th:fragment="toneSwitch" th:aria-label="#{tone.switch}">
     <form th:action="@{/tone}" method="post">
         <input type="hidden" name="returnTo" th:value="${currentUrl}"/>

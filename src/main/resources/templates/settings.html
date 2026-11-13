@@ -10,6 +10,11 @@
       th:with="adminOnly=${#authorization.expression('hasRole(''ADMIN'')')}">
     <h1 class="page-title" th:text="#{settings.heading}">Settings</h1>
 
+    <th:block th:if="${emailUnverified}">
+        <th:block th:replace="~{fragments/layout :: verifyEmailBanner('settings')}"></th:block>
+    </th:block>
+    <p class="notice" role="status" th:if="${verifyResend == 'ALREADY_VERIFIED'}"
+       th:text="#{verify.resend.ALREADY_VERIFIED}">Your email address is already verified.</p>
     <th:block th:if="${adminResetNotice != null}">
         <th:block th:replace="~{fragments/layout :: adminResetNotice(${adminResetNotice})}"></th:block>
     </th:block>
