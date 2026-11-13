@@ -140,7 +140,7 @@ class AdminAccountLifecycleIT {
             form.put("remember-me", "on");
         }
         Reply reply = post("/login", jar, form);
-        assertThat(reply.location()).as("login of %s", email).endsWith("/dashboard");
+        assertThat(reply.location()).as("login of %s", email).endsWith(ADMIN.equals(email) ? "/admin" : "/dashboard");
         jar.putAll(reply.cookies());
         return jar;
     }
@@ -167,7 +167,10 @@ class AdminAccountLifecycleIT {
 
         assertThat(users.status()).isEqualTo(200);
         assertThat(users.body()).contains(ANA, ADMIN);
-        assertThat(get("/dashboard", boss).body()).contains("href=\"/admin\"");
+        assertThat(users.body()).contains("href=\"/admin\"");
+        Reply finance = get("/dashboard", boss); // an admin account never sees the finance app
+        assertThat(finance.status()).isEqualTo(302);
+        assertThat(finance.location()).endsWith("/admin");
     }
 
     @Test
@@ -191,7 +194,7 @@ class AdminAccountLifecycleIT {
         Reply cookieOnly = get("/dashboard", rememberMeOnly);
         assertThat(cookieOnly.status()).isEqualTo(302);
         assertThat(cookieOnly.location()).endsWith("/login");
-        assertThat(get("/dashboard", boss).status()).isEqualTo(200);
+        assertThat(get("/admin/users", boss).status()).isEqualTo(200);
         assertThat(jdbc.queryForList("SELECT action FROM account_audit", String.class)).containsExactly("USER_DISABLED");
     }
 

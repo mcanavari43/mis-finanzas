@@ -23,8 +23,10 @@
         <h1 th:text="#{error.notFound.heading}">Page not found</h1>
         <p th:text="#{'error.notFound.tone.' + ${tone.key()}}">This page is not in your transactions.</p>
         <div class="actions">
+            <a class="button button-primary" th:href="@{/admin}" th:text="#{error.backLink.admin}"
+               sec:authorize="hasRole('ADMIN')">Back to administration</a>
             <a class="button button-primary" th:href="@{/dashboard}" th:text="#{error.backLink}"
-               sec:authorize="isAuthenticated()">Back to dashboard</a>
+               sec:authorize="isAuthenticated() and !hasRole('ADMIN')">Back to dashboard</a>
             <a class="button button-primary" th:href="@{/}" th:text="#{error.homeLink}"
                sec:authorize="!isAuthenticated()">Go to the home page</a>
         </div>
@@ -34,7 +36,10 @@
         <h1 th:text="#{error.heading}">Error</h1>
         <p th:text="${errorMessageKey != null} ? #{${errorMessageKey}} : #{error.generic}">Something went wrong.</p>
         <div class="actions">
-            <a class="button button-primary" th:href="@{/dashboard}" th:text="#{error.backLink}">Back to dashboard</a>
+            <a class="button button-primary" th:href="@{/admin}" th:text="#{error.backLink.admin}"
+               sec:authorize="hasRole('ADMIN')">Back to administration</a>
+            <a class="button button-primary" th:href="@{/dashboard}" th:text="#{error.backLink}"
+               sec:authorize="!hasRole('ADMIN')">Back to dashboard</a>
         </div>
     </section>
 </main>

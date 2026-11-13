@@ -243,6 +243,16 @@ class AdminOverviewIT {
     }
 
     @Test
+    void aWeeklyChartWithoutSignUpsShowsAnEmptyLineInsteadOfAnEmptyBox() throws Exception {
+        jdbc.update("UPDATE users SET created_at = ?", java.sql.Timestamp.from(now.minus(Duration.ofDays(400))));
+
+        String body = home("");
+
+        assertThat(body).contains("Todavía no hay altas en estas 12 semanas.");
+        assertThat(body).doesNotContain("class=\"admin-bars\"");
+    }
+
+    @Test
     void thePhoneHomeOffersTheThreeActionsTheOpenCountAndTwoNumbers() throws Exception {
         String body = home("");
         String phone = body.substring(body.indexOf("admin-home-phone"), body.indexOf("admin-home-wide"));

@@ -8,7 +8,7 @@ if (!baseURL) {
 }
 
 // Traces, screenshots and videos capture page content, headers and cookies: record none of them, the run signs in
-// with real credentials. The suite needs E2E_EMAIL and E2E_PASSWORD.
+// with real credentials. The suite needs E2E_EMAIL / E2E_PASSWORD (admin) and E2E_USER_EMAIL / E2E_USER_PASSWORD (user).
 
 export default defineConfig({
   testDir: './tests/staging',

@@ -2,7 +2,6 @@ package com.misfinanzas.expensetracker.config;
 
 import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.security.PasswordPolicy;
-import com.misfinanzas.expensetracker.service.DefaultCategories;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,11 +34,6 @@ public class UserBootstrap {
     private final PasswordEncoder encoder;
     private final Clock clock;
     private final PasswordPolicy policy = PasswordPolicy.bundled();
-    private static final String INSERT_CATEGORY =
-            "INSERT INTO categories (user_id, display_name, normalized_key, color_slot) VALUES (?, ?, ?, ?)";
-
-    /** Set when this run created the first admin, who still needs the default categories. */
-    private boolean adminCreated;
 
     /**
      * @param requireAdmin when true (the prod profile), an empty users table without a complete
@@ -123,31 +117,7 @@ public class UserBootstrap {
             throw new IllegalStateException("APP_ADMIN_PASSWORD does not meet the password policy: " + violations);
         }
         insert(jdbc, adminEmail, adminPassword, UserRole.ADMIN);
-        adminCreated = true;
         log.info("Created the first admin account from APP_ADMIN_EMAIL");
-    }
-
-    /**
-     * Gives the admin created by this run the default categories, in Spanish (no language is known at
-     * bootstrap). Runs once the schema is fully migrated, because categories only have an owner from V5 on.
-     * An admin who adopted legacy data already has categories and is left as it is; so is every account
-     * that existed before this run,.
-     */
-    public void seedDefaultCategoriesForNewAdmin(JdbcTemplate jdbc) {
-        if (!adminCreated) {
-            return;
-        }
-        adminCreated = false;
-        Long adminId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, adminEmail);
-        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE user_id = ?", Integer.class,
-                adminId);
-        if (owned != null && owned > 0) {
-            return;
-        }
-        for (DefaultCategories.Seed seed : DefaultCategories.seedsFor(DefaultCategories.DEFAULT_LOCALE)) {
-            jdbc.update(INSERT_CATEGORY, adminId, seed.displayName(), seed.normalizedKey(), seed.colorSlot());
-        }
-        log.info("Gave the first admin the default categories");
     }
 
     private void insert(JdbcTemplate jdbc, String email, String password, UserRole role) {

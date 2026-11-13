@@ -42,10 +42,12 @@
      public path (/landing/nope, a hidden admin page): they get the logo pointing home and the language switch, no
      tab bar of pages they cannot open. -->
 <th:block th:fragment="appChrome(active)"
-          th:with="signedIn=${#authorization.expression('isAuthenticated()')}">
+          th:with="signedIn=${#authorization.expression('isAuthenticated()')},
+                   adminOnly=${#authorization.expression('hasRole(''ADMIN'')')}">
     <a class="skip-link" href="#main" th:text="#{nav.skip}">Skip to content</a>
     <header class="topbar">
-        <a class="brand" th:href="${signedIn} ? @{/dashboard} : @{/}">
+        <!-- An ADMIN account is admin-only: its home is the administration area and it gets no finance navigation. -->
+        <a class="brand" th:href="${adminOnly} ? @{/admin} : (${signedIn} ? @{/dashboard} : @{/})">
             <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
             <span class="brand-name" th:text="#{app.title}">Mis Finanzas</span>
         </a>
@@ -72,7 +74,7 @@
             </form>
         </div>
     </header>
-    <nav class="tabbar" th:if="${signedIn}" th:aria-label="#{nav.main}">
+    <nav class="tabbar" th:if="${signedIn and !adminOnly}" th:aria-label="#{nav.main}">
         <a class="tab" th:href="@{/dashboard}" th:classappend="${active == 'dashboard'} ? 'is-active'"
            th:attr="aria-current=${active == 'dashboard'} ? 'page' : null">
             <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>

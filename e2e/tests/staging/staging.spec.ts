@@ -3,6 +3,7 @@ import {
   test,
   expect,
   adminCredentials,
+  userCredentials,
   addExpense,
   deleteExpense,
   fillSecret,
@@ -18,9 +19,10 @@ import {
 //
 // Selectors use roles and labels from messages_es.properties (locale pinned to es-ES).
 
-test.describe('staging: signed in as the E2E admin', () => {
+// An ADMIN account is admin-only, so the finance tests sign in as a normal user and the admin tests as the admin.
+test.describe('staging: signed in as the E2E user', () => {
   test.beforeEach(async ({ page }) => {
-    await signIn(page, adminCredentials());
+    await signIn(page, userCredentials(), '/dashboard');
   });
 
   test('the dashboard renders the category chart with real colours', async ({ page }) => {
@@ -174,6 +176,26 @@ test.describe('staging: signed in as the E2E admin', () => {
       expect(new URL(response.headers()['location'], page.url()).pathname, old).toBe('/customize');
     }
   });
+});
+
+test.describe('staging: signed in as the E2E admin', () => {
+  test.beforeEach(async ({ page }) => {
+    await signIn(page, adminCredentials(), '/admin');
+  });
+
+  test('an admin account is admin-only: it lands on /admin and the finance app sends it back', async ({ page }) => {
+    await expect(page.getByRole('heading', { name: 'Administración', level: 1 })).toBeVisible();
+
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole('navigation', { name: 'Navegación principal' })).toHaveCount(0);
+
+    // Settings stay open for the password, but the receipt-reading key is a finance setting.
+    await page.goto('/settings');
+    await expect(page.getByRole('heading', { name: 'Ajustes', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Contraseña', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Lectura de recibos con IA' })).toHaveCount(0);
+  });
 
   test('an invited person registers, signs in and out, and the admin disables them', async ({
     page,
@@ -203,7 +225,7 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(guest.getByRole('status').filter({ hasText: 'Cuenta creada' })).toBeVisible();
 
     // 3. The new person signs in (no admin entry for them) and signs out.
-    await signIn(guest, invitee);
+    await signIn(guest, invitee, '/dashboard');
     await expect(guest.getByRole('link', { name: 'Administración' })).toHaveCount(0);
     await guest.getByRole('button', { name: 'Salir' }).click();
     await expect(guest).toHaveURL(/\/login\?logout/);

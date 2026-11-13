@@ -34,7 +34,7 @@ Pipeline jobs:
 | Deploy script tests | — | shellcheck + `deploy/vps/test-deploy.sh` |
 | Build image | both test jobs | Builds this push's commit once, pushes `ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>` and `:main`. The only job with `packages: write` |
 | Deploy staging | Build image | **Skipped unless the repository variable `STAGING_ENABLED` is `true`** (15.7). Environment `staging`; SSH `deploy staging sha-<shortsha>`, health on 127.0.0.1:9204, rollback to the previous staging tag on failure. Concurrency group `deploy-staging` |
-| E2E staging | Deploy staging | Playwright (`e2e/tests/staging`), same matrix, against https://staging.finanzas.omnigestion.app after health is UP and `/` redirects to `/login`. Signs in with `E2E_EMAIL` / `E2E_PASSWORD`; covers the dashboard chart, an expense added and deleted, settings, an invitation used by a new account (disabled afterwards), the lockout message and the security headers. List reporter only, no report upload (nothing produced with the credentials leaves the runner) |
+| E2E staging | Deploy staging | Playwright (`e2e/tests/staging`), same matrix, against https://staging.finanzas.omnigestion.app after health is UP and `/` redirects to `/login`. Signs in as the admin (`E2E_EMAIL` / `E2E_PASSWORD`) for the admin tests and as a normal user (`E2E_USER_EMAIL` / `E2E_USER_PASSWORD`) for the finance ones; covers the dashboard chart, an expense added and deleted, settings, an invitation used by a new account (disabled afterwards), the lockout message and the security headers. List reporter only, no report upload (nothing produced with the credentials leaves the runner) |
 | Deploy prod | E2E staging (once `STAGING_ENABLED` is `true`) | Environment `prod`; SSH `deploy prod sha-<shortsha>` with the SAME tag staging tested. **Skipped unless the repository variable `PROD_PIPELINE_ENABLED` is `true`** (12.7). Concurrency group `deploy-prod`, shared with `deploy-prod.yml`. The last node: no browser E2E for prod (its credentials never go into CI). The check is `deploy.sh` itself, which waits for `/actuator/health` on 127.0.0.1:9201 and, if it never turns UP, rolls back to the previous prod tag and exits non-zero, failing the job |
 
 Run the E2E checks locally (Node 20+):
@@ -43,9 +43,12 @@ Run the E2E checks locally (Node 20+):
 cd e2e
 npm ci
 npx playwright install chromium webkit
-# The E2E account from Bitwarden, typed at the prompt so it stays out of the history.
-read -r -p 'E2E email: ' E2E_EMAIL; read -r -s -p 'E2E password: ' E2E_PASSWORD; echo
+# The E2E accounts from Bitwarden, typed at the prompt so they stay out of the history: the admin
+# (E2E_EMAIL, runs the admin tests) and a normal user (E2E_USER_EMAIL, runs the finance tests).
+read -r -p 'E2E admin email: ' E2E_EMAIL; read -r -s -p 'E2E admin password: ' E2E_PASSWORD; echo
+read -r -p 'E2E user email: ' E2E_USER_EMAIL; read -r -s -p 'E2E user password: ' E2E_USER_PASSWORD; echo
 E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
+  E2E_USER_EMAIL="$E2E_USER_EMAIL" E2E_USER_PASSWORD="$E2E_USER_PASSWORD" \
   E2E_BASE_URL=https://staging.finanzas.omnigestion.app npx playwright test tests/staging
 ```
 
@@ -193,7 +196,8 @@ so the Claude GitHub App is not needed).
 | `VPS_DEPLOY_SSH_KEY` | Private key from 12.4 |
 | `VPS_KNOWN_HOSTS` | `ssh-keyscan` line from 12.5 |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Token from 12.6 |
-| `E2E_EMAIL` / `E2E_PASSWORD` | Staging's E2E account (15.1, 15.7). Move them into the `staging` environment once environment secrets are available |
+| `E2E_USER_EMAIL` / `E2E_USER_PASSWORD` | Staging's normal USER account for the finance E2E tests (15.1, 15.7). The admin account never sees the finance app |
+| `E2E_EMAIL` / `E2E_PASSWORD` | Staging's E2E admin account (15.1, 15.7). Move them into the `staging` environment once environment secrets are available |
 
 `GITHUB_TOKEN` is provided by Actions; do not create it.
 
@@ -1363,7 +1367,7 @@ The ordered checklist (run it after this section's change is merged to `main`):
 4. 15.4 Start the stack the first time by hand and record its tag.
 5. 15.5 nginx site, then TLS with certbot, then the port-80 access-log line.
 6. 15.6 Smoke check; sign in once as the E2E account.
-7. 15.7 GitHub: the secrets `E2E_EMAIL` / `E2E_PASSWORD`, then `STAGING_ENABLED=true`.
+7. 15.7 GitHub: the secrets `E2E_EMAIL` / `E2E_PASSWORD` / `E2E_USER_EMAIL` / `E2E_USER_PASSWORD`, then `STAGING_ENABLED=true`.
 
 Rollback and removal: 15.8.
 
@@ -1382,6 +1386,11 @@ straight into Bitwarden:
 
 The same email and password become the GitHub secrets `E2E_EMAIL` and
 `E2E_PASSWORD` in 15.7.
+
+An admin account is admin-only (it lands on `/admin` and never sees the finance app), so the
+finance E2E tests need a second, normal USER account. Sign in to staging as that admin, create
+an invitation, register the user with the link, and store its email and password as the GitHub
+secrets `E2E_USER_EMAIL` and `E2E_USER_PASSWORD` (15.7).
 
 ### 15.2 Checkout, deploy script and memory
 
@@ -1532,6 +1541,8 @@ lands in the shell history:
 ```bash
 gh secret set E2E_EMAIL    -R mcanavari43/mis-finanzas    # the APP_ADMIN_EMAIL of staging
 gh secret set E2E_PASSWORD -R mcanavari43/mis-finanzas    # the APP_ADMIN_PASSWORD of staging
+gh secret set E2E_USER_EMAIL    -R mcanavari43/mis-finanzas    # a normal USER account of staging (15.1)
+gh secret set E2E_USER_PASSWORD -R mcanavari43/mis-finanzas    # its password
 gh variable set STAGING_ENABLED -R mcanavari43/mis-finanzas --body true
 gh secret list -R mcanavari43/mis-finanzas && gh variable list -R mcanavari43/mis-finanzas
 ```
@@ -1547,7 +1558,10 @@ repository copies; the workflow needs no change:
 ```bash
 gh secret set E2E_EMAIL    -R mcanavari43/mis-finanzas --env staging
 gh secret set E2E_PASSWORD -R mcanavari43/mis-finanzas --env staging
+gh secret set E2E_USER_EMAIL    -R mcanavari43/mis-finanzas --env staging
+gh secret set E2E_USER_PASSWORD -R mcanavari43/mis-finanzas --env staging
 gh secret delete E2E_EMAIL -R mcanavari43/mis-finanzas && gh secret delete E2E_PASSWORD -R mcanavari43/mis-finanzas
+gh secret delete E2E_USER_EMAIL -R mcanavari43/mis-finanzas && gh secret delete E2E_USER_PASSWORD -R mcanavari43/mis-finanzas
 ```
 
 Set `STAGING_ENABLED` **last**: from the next push to `main` the Pipeline runs
