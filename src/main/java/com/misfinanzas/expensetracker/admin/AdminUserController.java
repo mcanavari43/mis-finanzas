@@ -55,7 +55,7 @@ public class AdminUserController {
     public String users(@RequestParam(name = "filter", required = false) String filter,
                         @RequestParam(name = "q", required = false) String q,
                         @RequestParam(name = "selected", required = false) String selected, Model model) {
-        return page(Filter.parse(filter), UserDirectory.normalize(q), parseId(selected), model);
+        return page(Filter.parse(filter), UserDirectory.normalize(q), AdminParams.parseId(selected), model);
     }
 
     @GetMapping("/activity")
@@ -185,32 +185,9 @@ public class AdminUserController {
         return "admin/users";
     }
 
-    /** The id in {@code ?selected=}, or null when it is missing, not a number or not positive. */
-    private static Long parseId(String value) {
-        if (value == null) {
-            return null;
-        }
-        try {
-            long id = Long.parseLong(value.strip());
-            return id > 0 ? id : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     /** Back to the list, keeping the filter, the search and the account the admin was looking at. */
     private static String redirectTo(String filter, String q, Long selectedId, RedirectAttributes redirect) {
-        Filter parsed = Filter.parse(filter);
-        String query = UserDirectory.normalize(q);
-        if (parsed != Filter.ALL) {
-            redirect.addAttribute("filter", parsed.param());
-        }
-        if (!query.isEmpty()) {
-            redirect.addAttribute("q", query);
-        }
-        if (selectedId != null) {
-            redirect.addAttribute("selected", selectedId);
-        }
-        return "redirect:/admin/users";
+        return AdminParams.redirect("/admin/users", Filter.parse(filter).param(), UserDirectory.normalize(q),
+                selectedId, redirect);
     }
 }

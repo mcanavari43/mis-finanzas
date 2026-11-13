@@ -362,7 +362,7 @@ class AdminContactInvitationIT {
         invite(ana);
         Long revoked = invitationOf(ana);
         mockMvc.perform(post("/admin/invitations/revoke").with(user(admin)).with(csrf())
-                .param("id", String.valueOf(revoked))).andExpect(redirectedUrl("/admin/invitations"));
+                .param("id", String.valueOf(revoked))).andExpect(redirectedUrl("/admin/invitations?selected=" + revoked));
 
         assertThat(detail(ana)).contains("Invitación revocada").contains("Reenviar invitación");
 

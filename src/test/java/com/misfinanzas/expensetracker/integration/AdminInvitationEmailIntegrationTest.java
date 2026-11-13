@@ -35,6 +35,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 
 /**
  * "Enviar por mail" on the invitation link card, through the real security chain and database: shown only to admins
@@ -139,6 +140,32 @@ class AdminInvitationEmailIntegrationTest {
         assertThat(tokenCount()).isEqualTo(1);
         assertThat(answer).contains("Invitación enviada por mail.").contains(link);
         assertThat(linkIn(answer)).isEqualTo(link);
+        // The card comes back inside that invitation's detail panel, like right after creating it.
+        assertThat(answer.indexOf("id=\"issuedLink\"")).as("the card sits in the invitation's panel")
+                .isGreaterThan(answer.indexOf("<h2 id=\"invitationDetailHeading\"")).isPositive();
+        assertThat(answer).contains("<h2 id=\"invitationDetailHeading\" class=\"admin-detail-title\">for Ana</h2>");
+    }
+
+    @Test
+    void sendingFromAFilteredSearchKeepsTheFilterAndTheSearch() throws Exception {
+        String page = mockMvc.perform(asAdmin(post("/admin/invitations").param("label", "for Ana")
+                .param("filter", "all").param("q", "for"))).andReturn().getResponse().getContentAsString();
+        String form = page.substring(page.indexOf("/email\""));
+        assertThat(form.substring(0, form.indexOf("</form>"))).as("the mail form posts them back")
+                .contains("name=\"filter\" value=\"all\"", "name=\"q\" value=\"for\"");
+        long id = invitationIdIn(page);
+        String link = linkIn(page);
+
+        String answer = mockMvc.perform(sendRequest(id, link, "ana@example.com").param("filter", "all")
+                .param("q", "for")).andReturn().getResponse().getContentAsString();
+
+        assertThat(answer).contains("Invitación enviada por mail.")
+                .containsPattern("href=\"/admin/invitations\\?filter=all&amp;q=for\"\\s+aria-current=\"true\"")
+                .containsPattern("<input id=\"invitationSearch\"[^>]*value=\"for\"");
+        // A link that is no longer pending goes back to the same list.
+        mockMvc.perform(asAdmin(post("/admin/invitations/revoke").param("id", String.valueOf(id))));
+        mockMvc.perform(sendRequest(id, link, "ana@example.com").param("filter", "all").param("q", "for"))
+                .andExpect(redirectedUrl("/admin/invitations?filter=all&q=for"));
     }
 
     @Test
