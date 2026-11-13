@@ -8,78 +8,194 @@
 <body>
 <th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
 <main id="main" class="page admin-page">
-<div class="admin-shell">
+<!-- "is-detail": on a phone the open account replaces the list (and the section switcher); a wide screen shows both. -->
+<div class="admin-shell" th:classappend="${selectedUser != null} ? 'is-detail'">
     <th:block th:replace="~{admin/fragments :: nav(${section})}"></th:block>
     <div class="admin-content">
-    <th:block th:replace="~{admin/fragments :: messages}"></th:block>
-    <th:block th:replace="~{admin/fragments :: issued}"></th:block>
+        <th:block th:replace="~{admin/fragments :: messages}"></th:block>
 
-    <p class="muted" th:text="#{admin.users.intro}">Accounts of this instance.</p>
+        <div class="admin-split admin-split-wide" th:classappend="${selectedUser != null} ? 'has-selection'">
+            <!-- The list: every account links to ?selected=<id> (keeping the filter and the search), so no script. -->
+            <section class="admin-pane-list" aria-labelledby="usersHeading">
+                <h2 id="usersHeading" class="visually-hidden" th:text="#{admin.tab.users}">Users</h2>
+                <nav class="admin-segmented admin-filter" th:aria-label="#{admin.users.filter}">
+                    <a class="admin-segmented-option" th:each="option : ${filterCounts}"
+                       th:href="@{${links.filter(option.filter())}}"
+                       th:attr="aria-current=${option.filter() == filter} ? 'true' : null">
+                        <span th:text="#{'admin.users.filter.' + ${option.filter().key()}}">All</span>
+                        <span class="admin-count-plain" th:text="${option.count()}">14</span>
+                    </a>
+                </nav>
 
-    <ul class="admin-list">
-        <li class="card admin-item" th:each="a : ${accounts}">
-            <div class="admin-main">
-                <strong class="admin-email" th:text="${a.email}">ana@example.com</strong>
-                <span class="pill" th:text="#{'admin.users.role.' + ${a.role.name()}}">User</span>
-                <span class="pill" th:text="${a.enabled} ? #{admin.users.enabled} : #{admin.users.disabled}">Active</span>
-            </div>
-            <p class="muted admin-meta">
-                <span th:text="#{admin.users.created}">Created</span>:
-                <time th:datetime="${dateTime.iso(a.createdAt)}" th:title="${dateTime.absolute(a.createdAt)}" th:text="${dateTime.format(a.createdAt)}">hace 5 min</time>
-                &middot;
-                <span th:text="#{admin.users.lastLogin}">Last login</span>:
-                <time th:if="${a.lastLoginAt != null}" th:datetime="${dateTime.iso(a.lastLoginAt)}" th:title="${dateTime.absolute(a.lastLoginAt)}" th:text="${dateTime.format(a.lastLoginAt)}">hace 5 min</time><span th:unless="${a.lastLoginAt != null}" th:text="#{admin.users.never}">Never</span>
-            </p>
-            <div class="admin-actions">
-                <form th:action="@{/admin/users/disable}" method="post" th:if="${a.enabled}"
-                      th:attr="data-confirm=#{admin.users.disableConfirm}">
-                    <input type="hidden" name="id" th:value="${a.id}"/>
-                    <button class="button button-danger-ghost button-small" type="submit"
-                            th:text="#{admin.users.disable}">Disable</button>
+                <!-- Never an email field to a password manager: type=search, no autofill and the managers' opt-outs. -->
+                <form class="admin-toolbar" th:action="@{/admin/users}" method="get" role="search">
+                    <label class="field-label" for="userSearch" th:text="#{admin.users.search.label}">Find a user</label>
+                    <div class="admin-search-row">
+                        <input id="userSearch" class="input" type="search" name="q" maxlength="254" autocomplete="off"
+                               spellcheck="false" autocapitalize="off" data-1p-ignore data-lpignore="true" data-bwignore
+                               th:value="${q}" th:placeholder="#{admin.users.search.placeholder}"/>
+                        <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                        <button class="button button-secondary" type="submit" th:text="#{admin.users.search.submit}">Search</button>
+                        <a class="admin-link" th:if="${links.hasQuery()}"
+                           th:href="@{${links.withoutQuery()}}"
+                           th:text="#{admin.users.search.clear}">Clear</a>
+                    </div>
                 </form>
-                <form th:action="@{/admin/users/enable}" method="post" th:unless="${a.enabled}">
-                    <input type="hidden" name="id" th:value="${a.id}"/>
-                    <button class="button button-secondary button-small" type="submit"
-                            th:text="#{admin.users.enable}">Enable</button>
-                </form>
-                <!-- Reset links exist for normal users only; the server refuses anything else too. -->
-                <form th:action="@{/admin/users/reset}" method="post" th:if="${a.role.name() == 'USER'}">
-                    <input type="hidden" name="id" th:value="${a.id}"/>
-                    <button class="button button-secondary button-small" type="submit"
-                            th:text="#{admin.users.reset}">Reset link</button>
-                </form>
-            </div>
-        </li>
-    </ul>
 
-    <h2 class="card-title" th:text="#{admin.resets.heading}">Pending reset links</h2>
-    <p class="muted" th:if="${resets.isEmpty()}" th:text="#{admin.resets.none}">None.</p>
-    <ul class="admin-list" th:unless="${resets.isEmpty()}">
-        <li class="card admin-item" th:each="r : ${resets}">
-            <div class="admin-main">
-                <span class="muted" th:text="#{admin.resets.for}">For</span>
-                <strong class="admin-email" th:text="${r.userEmail}">ana@example.com</strong>
-            </div>
-            <p class="muted admin-meta">
-                <span th:text="#{admin.resets.expires}">Expires</span>:
-                <time th:datetime="${dateTime.iso(r.expiresAt)}" th:title="${dateTime.absolute(r.expiresAt)}" th:text="${dateTime.format(r.expiresAt)}">hace 5 min</time>
-            </p>
-            <div class="admin-actions">
-                <form th:action="@{/admin/resets/regenerate}" method="post"
-                      th:attr="data-confirm=#{admin.resets.regenerateConfirm}">
-                    <input type="hidden" name="id" th:value="${r.id}"/>
-                    <button class="button button-ghost button-small" type="submit"
-                            th:text="#{admin.resets.regenerate}">Regenerate</button>
-                </form>
-                <form th:action="@{/admin/resets/revoke}" method="post"
-                      th:attr="data-confirm=#{admin.resets.revokeConfirm}">
-                    <input type="hidden" name="id" th:value="${r.id}"/>
-                    <button class="button button-danger-ghost button-small" type="submit"
-                            th:text="#{admin.resets.revoke}">Revoke</button>
-                </form>
-            </div>
-        </li>
-    </ul>
+                <p class="muted admin-empty" th:if="${rows.isEmpty()}"
+                   th:text="${links.hasQuery()} ? #{admin.users.noMatch} : #{admin.users.none}">No accounts.</p>
+                <div class="card admin-table-card" th:unless="${rows.isEmpty()}">
+                    <table class="admin-table">
+                        <caption class="visually-hidden" th:text="#{admin.users.table}">Accounts</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col" th:text="#{admin.users.column.user}">User</th>
+                            <th scope="col" th:text="#{admin.users.column.status}">Status</th>
+                            <th scope="col" class="admin-table-created" th:text="#{admin.users.column.created}">Created</th>
+                            <th scope="col" th:text="#{admin.users.column.lastLogin}">Last login</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="row : ${rows}" th:with="u=${row.user()}"
+                            th:attr="aria-current=${selectedUser != null and selectedUser.user().id() == u.id()} ? 'true' : null">
+                            <td>
+                                <a class="admin-who" th:href="@{${links.select(u.id())}}">
+                                    <span class="admin-avatar" aria-hidden="true" th:text="${row.initials()}">AB</span>
+                                    <span class="admin-who-text">
+                                        <span class="admin-who-email" th:text="${u.email()}">ana@example.com</span>
+                                        <span class="muted admin-small" th:text="${'#' + u.id()}">#14</span>
+                                    </span>
+                                </a>
+                            </td>
+                            <td><span class="admin-tag" th:classappend="${'admin-tag-' + row.status().tag()}"
+                                      th:text="#{'admin.users.status.' + ${row.status().name()}}">Active</span></td>
+                            <td class="admin-table-num admin-table-created muted">
+                                <time th:datetime="${dateTime.iso(u.createdAt())}" th:title="${dateTime.absolute(u.createdAt())}"
+                                      th:text="${dateTime.format(u.createdAt())}">hoy</time>
+                            </td>
+                            <td class="admin-table-num admin-table-sub">
+                                <span class="admin-table-label" aria-hidden="true" th:text="#{admin.users.column.lastLogin}">Last login</span>
+                                <time th:if="${u.lastLoginAt() != null}" th:datetime="${dateTime.iso(u.lastLoginAt())}"
+                                      th:title="${dateTime.absolute(u.lastLoginAt())}" th:text="${dateTime.format(u.lastLoginAt())}">09:40</time>
+                                <span class="muted" th:unless="${u.lastLoginAt() != null}" th:text="#{admin.users.never}">Never</span>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-pane-detail"
+                     th:attr="aria-labelledby=${selectedUser != null} ? 'userDetailHeading'">
+                <p class="muted admin-empty" th:if="${selectedUser == null}" th:text="#{admin.users.select}">Pick an account.</p>
+
+                <article class="card admin-detail" th:if="${selectedUser != null}"
+                         th:with="u=${selectedUser.user()}, reset=${selectedUser.pendingReset()}">
+                    <a class="admin-back" th:href="@{${links.list()}}">
+                        <span aria-hidden="true">&larr;</span> <span th:text="#{admin.tab.users}">Users</span>
+                    </a>
+                    <header class="admin-detail-head">
+                        <span class="admin-avatar admin-avatar-lg" aria-hidden="true" th:text="${selectedUser.initials()}">DG</span>
+                        <div>
+                            <h2 id="userDetailHeading" class="admin-detail-title" th:text="${u.email()}">diego.g@example.com</h2>
+                            <p class="muted admin-meta">
+                                <span th:text="${#messages.msg('admin.users.number') + ' #' + u.id()}">User #7</span>
+                                &middot; <span th:text="#{admin.users.createdOn}">since</span>
+                                <time th:datetime="${dateTime.iso(u.createdAt())}" th:title="${dateTime.absolute(u.createdAt())}"
+                                      th:text="${dateTime.format(u.createdAt())}">02 jun 2026</time>
+                            </p>
+                        </div>
+                    </header>
+
+                    <dl class="admin-request admin-facts">
+                        <dt th:text="#{admin.users.column.status}">Status</dt>
+                        <dd><span class="admin-tag" th:classappend="${'admin-tag-' + selectedUser.status().tag()}"
+                                  th:text="#{'admin.users.status.' + ${selectedUser.status().name()}}">Active</span></dd>
+                        <dt th:text="#{admin.users.column.lastLogin}">Last login</dt>
+                        <dd>
+                            <time th:if="${u.lastLoginAt() != null}" th:datetime="${dateTime.iso(u.lastLoginAt())}"
+                                  th:title="${dateTime.absolute(u.lastLoginAt())}" th:text="${dateTime.format(u.lastLoginAt())}">27 oct</time>
+                            <span th:unless="${u.lastLoginAt() != null}" th:text="#{admin.users.never}">Never</span>
+                        </dd>
+                        <dt th:text="#{admin.users.resetLink}">Password link</dt>
+                        <dd>
+                            <th:block th:if="${reset != null}"><span th:text="#{admin.resets.expires}">Expires</span>
+                                <time th:datetime="${dateTime.iso(reset.expiresAt())}" th:title="${dateTime.absolute(reset.expiresAt())}"
+                                      th:text="${dateTime.format(reset.expiresAt())}">in 40 min</time></th:block>
+                            <span th:unless="${reset != null}" th:text="#{admin.users.resetLink.none}">None</span>
+                        </dd>
+                    </dl>
+
+                    <!-- The link exists only in the response to the POST that created it ("link ready" on a phone). -->
+                    <th:block th:if="${issuedFor != null and issuedFor == u.id()}">
+                        <th:block th:replace="~{admin/fragments :: issued}"></th:block>
+                    </th:block>
+
+                    <div class="admin-detail-actions">
+                        <!-- The one primary action. Reset links exist for normal users only; the server refuses anything else too. -->
+                        <form th:action="@{/admin/users/reset}" method="post" th:if="${selectedUser.resettable()}">
+                            <input type="hidden" name="id" th:value="${u.id()}"/>
+                            <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                            <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
+                            <button class="button button-primary admin-primary" type="submit"
+                                    th:text="#{admin.users.sendReset}">Send password link</button>
+                        </form>
+                        <p class="muted admin-small admin-hint" th:if="${selectedUser.resettable()}"
+                           th:text="#{admin.users.sendReset.hint}">Shown only once.</p>
+                        <div class="admin-actions" th:if="${reset != null}">
+                            <form th:action="@{/admin/resets/regenerate}" method="post"
+                                  th:attr="data-confirm=#{admin.resets.regenerateConfirm}">
+                                <input type="hidden" name="id" th:value="${reset.id()}"/>
+                                <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                                <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
+                                <button class="button button-ghost button-small" type="submit"
+                                        th:text="#{admin.resets.regenerate}">Regenerate</button>
+                            </form>
+                            <form th:action="@{/admin/resets/revoke}" method="post"
+                                  th:attr="data-confirm=#{admin.resets.revokeConfirm}">
+                                <input type="hidden" name="id" th:value="${reset.id()}"/>
+                                <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                                <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
+                                <button class="button button-danger-ghost button-small" type="submit"
+                                        th:text="#{admin.resets.revoke}">Revoke</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Read-only: what was done to or by this account, never a link or a token. -->
+                    <section class="admin-history" aria-labelledby="userHistoryHeading">
+                        <h3 id="userHistoryHeading" class="card-title" th:text="#{admin.users.history}">History</h3>
+                        <p class="muted admin-small" th:if="${history.isEmpty()}" th:text="#{admin.users.history.none}">Nothing yet.</p>
+                        <ul class="admin-feed" th:unless="${history.isEmpty()}">
+                            <li th:each="event : ${history}">
+                                <span th:text="#{'admin.activity.action.' + ${event.action().name()}}">Account disabled</span>
+                                <time class="muted" th:datetime="${dateTime.iso(event.createdAt())}"
+                                      th:title="${dateTime.absolute(event.createdAt())}" th:text="${dateTime.format(event.createdAt())}">ayer</time>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <!-- Disabling sits apart from the actions above, so it is never hit by mistake. -->
+                    <form class="admin-danger-zone admin-danger-row" th:action="@{/admin/users/disable}" method="post" th:if="${u.enabled()}"
+                          th:attr="data-confirm=#{admin.users.disableConfirm}">
+                        <input type="hidden" name="id" th:value="${u.id()}"/>
+                        <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                        <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
+                        <span class="muted admin-small" th:text="#{admin.users.disable.hint}">Blocks access, keeps the data.</span>
+                        <button class="button button-danger-ghost button-small" type="submit"
+                                th:text="#{admin.users.disable}">Disable</button>
+                    </form>
+                    <form class="admin-danger-zone admin-danger-row" th:action="@{/admin/users/enable}" method="post" th:unless="${u.enabled()}">
+                        <input type="hidden" name="id" th:value="${u.id()}"/>
+                        <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${filter.param()}"/>
+                        <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${q}"/>
+                        <span class="muted admin-small" th:text="#{admin.users.enable.hint}">Lets the account sign in again.</span>
+                        <button class="button button-secondary button-small" type="submit"
+                                th:text="#{admin.users.enable}">Enable</button>
+                    </form>
+                </article>
+            </section>
+        </div>
     </div>
 </div>
 </main>

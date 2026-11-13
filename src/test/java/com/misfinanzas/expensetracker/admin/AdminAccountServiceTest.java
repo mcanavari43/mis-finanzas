@@ -171,9 +171,9 @@ class AdminAccountServiceTest {
         assertThat(Arrays.stream(UserView.class.getRecordComponents()).map(RecordComponent::getName))
                 .containsExactlyInAnyOrder("id", "email", "role", "enabled", "createdAt", "lastLoginAt");
         assertThat(Arrays.stream(ResetView.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactlyInAnyOrder("id", "userEmail", "createdAt", "expiresAt");
+                .containsExactlyInAnyOrder("id", "userId", "userEmail", "createdAt", "expiresAt");
         assertThat(Arrays.stream(InvitationView.class.getRecordComponents()).map(RecordComponent::getName))
-                .containsExactlyInAnyOrder("id", "label", "createdAt", "expiresAt");
+                .containsExactlyInAnyOrder("id", "label", "createdAt", "expiresAt", "usedAt", "revokedAt");
     }
 
     // ---- enabling and disabling -----------------------------------------------------------

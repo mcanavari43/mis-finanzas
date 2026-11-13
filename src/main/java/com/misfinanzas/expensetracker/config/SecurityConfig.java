@@ -6,13 +6,18 @@ import com.misfinanzas.expensetracker.security.AdminOnlyAccess;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnLanguageSwitch;
 import com.misfinanzas.expensetracker.security.DefaultCategoriesOnSignIn;
 import com.misfinanzas.expensetracker.security.HiddenAdminHandlers;
+import com.misfinanzas.expensetracker.security.IngestBearerAuthenticationFilter;
+import com.misfinanzas.expensetracker.security.IngestJsonErrors;
+import com.misfinanzas.expensetracker.security.IngestThrottle;
 import com.misfinanzas.expensetracker.security.LoginOutcomeHandlers;
 import com.misfinanzas.expensetracker.security.LoginThrottleFilter;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
+import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
+import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ContactController;
 import com.misfinanzas.expensetracker.web.ForgotPasswordController;
 import com.misfinanzas.expensetracker.web.PrivacyController;
@@ -35,6 +40,8 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
@@ -76,6 +83,8 @@ public class SecurityConfig {
     static final Duration REMEMBER_ME_VALIDITY = Duration.ofDays(30);
 
     private static final String ADMIN_PATHS = "/admin/**";
+
+    private static final String INGEST_PATHS = "/api/ingest/**";
 
     /** Exactly the bare domain: {@code /} with nothing after it. */
     private static final String LANDING_PATH = "/";
@@ -182,6 +191,34 @@ public class SecurityConfig {
         return services;
     }
 
+    /** The limits of the ingest endpoint, a bean so the integration tests can reset them. */
+    @Bean
+    public IngestThrottle ingestThrottle(Clock clock) {
+        return new IngestThrottle(clock);
+    }
+
+    /**
+     * The ingest API ({@code /api/ingest/**}), called by a phone shortcut rather than a browser: no session, no CSRF
+     * (the bearer token is the credential, and a browser never attaches it by itself), no cookies, no remember-me, no
+     * redirects. An unauthenticated request is a JSON 401. The matcher covers the bare {@code /api/ingest} too, and is
+     * as case-sensitive as the app chain's, so a different case falls to the app chain and its login redirect.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain ingestFilterChain(HttpSecurity http, IngestTokenService tokens,
+                                                 IngestThrottle throttle) throws Exception {
+        common(http, CONTENT_SECURITY_POLICY);
+        http.securityMatcher(PathPatternRequestMatcher.withDefaults().matcher(INGEST_PATHS))
+                .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
+                .requestCache(cache -> cache.disable())
+                .exceptionHandling(handling -> handling.authenticationEntryPoint(IngestJsonErrors::unauthorized))
+                .addFilterAt(new IngestBearerAuthenticationFilter(tokens, throttle), BasicAuthenticationFilter.class);
+        return http.build();
+    }
+
     /**
      * The public static files get their own chain, without remember-me. On a cold start the installed PWA asks for
      * the page and its assets in parallel, all with the same remember-me cookie and no session. If every one of
@@ -192,8 +229,8 @@ public class SecurityConfig {
      */
     @Bean
     @Order(1)
-    public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http) throws Exception {
-        common(http);
+    public SecurityFilterChain staticAssetsFilterChain(HttpSecurity http, AnalyticsSettings analytics) throws Exception {
+        common(http, contentSecurityPolicy(analytics));
         http.securityMatcher(staticPathMatchers())
                 .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
                 // CSRF stays on (the token is only loaded when used): the 404 page of an unknown /landing/... path
@@ -213,8 +250,9 @@ public class SecurityConfig {
     public SecurityFilterChain appFilterChain(HttpSecurity http, PersistentTokenBasedRememberMeServices rememberMe,
                                               SessionRegistry sessionRegistry, RateLimiter rateLimiter,
                                               UserRepository users, Clock clock,
-                                              DefaultCategoriesOnSignIn onSignIn) throws Exception {
-        common(http);
+                                              DefaultCategoriesOnSignIn onSignIn,
+                                              AnalyticsSettings analytics) throws Exception {
+        common(http, contentSecurityPolicy(analytics));
         LoginOutcomeHandlers outcomes = new LoginOutcomeHandlers(rateLimiter, users, clock, onSignIn);
         HiddenAdminHandlers hiddenAdmin = new HiddenAdminHandlers();
         RequestMatcher adminPaths = PathPatternRequestMatcher.withDefaults().matcher(ADMIN_PATHS);
@@ -284,13 +322,27 @@ public class SecurityConfig {
             + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     /**
+     * The policy of the running app. Without analytics it is {@link #CONTENT_SECURITY_POLICY} itself, byte for
+     * byte; with it, the validated analytics origin is added to {@code script-src} and {@code connect-src} and
+     * nowhere else: no inline script and no {@code unsafe-*} source.
+     */
+    static String contentSecurityPolicy(AnalyticsSettings analytics) {
+        if (!analytics.enabled()) {
+            return CONTENT_SECURITY_POLICY;
+        }
+        return CONTENT_SECURITY_POLICY
+                .replace("script-src 'self';", "script-src 'self' " + analytics.origin() + ";")
+                .replace("connect-src 'self';", "connect-src 'self' " + analytics.origin() + ";");
+    }
+
+    /**
      * The app is the single owner of these headers: nginx must not add them too,
      * or browsers see each one twice (deploy/nginx/check.sh guards that). HSTS is
      * written on secure requests only, which behind nginx means X-Forwarded-Proto
      * https (forward-headers-strategy). No includeSubDomains or preload: other
      * omnigestion.app sites must not be forced onto HTTPS by this one.
      */
-    private static void common(HttpSecurity http) throws Exception {
+    private static void common(HttpSecurity http, String contentSecurityPolicy) throws Exception {
         http.headers(headers -> headers
                 .contentTypeOptions(Customizer.withDefaults())
                 .frameOptions(frames -> frames.deny())
@@ -299,6 +351,6 @@ public class SecurityConfig {
                         .includeSubDomains(false)
                         .preload(false))
                 .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
-                .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY)));
+                .contentSecurityPolicy(csp -> csp.policyDirectives(contentSecurityPolicy)));
     }
 }

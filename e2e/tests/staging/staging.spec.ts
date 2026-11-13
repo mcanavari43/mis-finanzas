@@ -232,13 +232,18 @@ test.describe('staging: signed in as the E2E admin', () => {
     await expect(guest.getByRole('status').filter({ hasText: 'Cerraste la sesión' })).toBeVisible();
 
     // 4. The admin disables the account (there is no delete), so staging stays tidy.
+    // The table row links to the account's detail panel, a region named after the email.
     await page.goto('/admin/users');
-    const account = page.getByRole('listitem').filter({ hasText: invitee.email });
+    await page.getByRole('link', { name: invitee.email }).click();
+    const account = page.getByRole('region', { name: invitee.email });
     await expect(account).toContainText('Activa');
     page.once('dialog', (dialog) => dialog.accept());
     await account.getByRole('button', { name: 'Desactivar' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Cuenta desactivada' })).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: invitee.email })).toContainText('Desactivada');
+    await expect(page.getByRole('region', { name: invitee.email })).toContainText('Desactivada');
+    // Back on the list (a phone shows the detail alone), the row carries the new state too.
+    await page.goto('/admin/users?filter=disabled');
+    await expect(page.getByRole('main').locator('tr').filter({ hasText: invitee.email })).toContainText('Desactivada');
   });
 
   test('a visitor sends the "Quiero usarla" form and the admin sees and deletes it', async ({
@@ -248,8 +253,8 @@ test.describe('staging: signed in as the E2E admin', () => {
     // The app keeps 5 requests per hour per address: one browser project is enough.
     test.skip(test.info().project.name !== 'desktop-chromium', 'runs in one project to stay under the hourly limit');
     const name = `E2E ${runTag(test.info())}`;
-    // A row of the requests list (a link to ?selected=<id>) and, once chosen, the request's detail panel.
-    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+    // A row of the requests table (its link opens ?selected=<id>) and, once chosen, the request's detail panel.
+    const row = page.getByRole('main').getByRole('row').filter({ hasText: name });
     const detail = page.getByRole('region', { name });
 
     try {
@@ -273,7 +278,7 @@ test.describe('staging: signed in as the E2E admin', () => {
       await expect(visitor).toHaveURL(/\/contacto\?sent$/);
       await expect(visitor.getByRole('status')).toHaveText('¡Gracias! Te escribo pronto, de persona a persona.');
 
-      // 2. The admin finds it under Solicitudes (Pendientes), unanswered, opens it and marks it as answered.
+      // 2. The admin finds it under Solicitudes (Sin responder), unanswered, opens it and marks it as answered.
       await page.goto('/admin/requests');
       await expect(page.getByRole('heading', { name: 'Administración', level: 1 })).toBeVisible();
       await expect(row).toContainText('Sin responder');
@@ -285,7 +290,7 @@ test.describe('staging: signed in as the E2E admin', () => {
       await detail.getByRole('button', { name: 'Marcar como respondida' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Solicitud marcada como respondida.' })).toBeVisible();
       await expect(detail).toContainText('Respondida');
-      // Answered requests leave Pendientes and stay under Todas.
+      // Answered requests leave Sin responder and stay under Todas.
       await expect(row).toHaveCount(0);
       await page.goto('/admin/requests?filter=all');
       await expect(row).toHaveCount(1);

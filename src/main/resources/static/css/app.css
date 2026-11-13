@@ -2181,7 +2181,7 @@ input[type="month"]:focus {
     font-weight: 600;
 }
 
-/* Requests: the list (a link per request) and the detail of the selected one. */
+/* The admin list screens: the list (a table) and the detail of the selected item. */
 .admin-split {
     display: grid;
     gap: var(--space-4);
@@ -2193,45 +2193,6 @@ input[type="month"]:focus {
     gap: var(--space-3);
     align-content: start;
     min-width: 0;
-}
-
-.admin-rows {
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    list-style: none;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-}
-
-.admin-rows li + li {
-    border-top: 1px solid var(--border);
-}
-
-.admin-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: center;
-    min-height: 64px;
-    padding: var(--space-3) var(--space-4);
-    color: inherit;
-    text-decoration: none;
-}
-
-.admin-row:hover {
-    background: var(--surface-2);
-}
-
-.admin-row[aria-current] {
-    background: var(--accent-soft);
-    box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.admin-row[aria-current] .admin-avatar {
-    background: var(--surface);
 }
 
 .admin-avatar {
@@ -2251,53 +2212,6 @@ input[type="month"]:focus {
     width: 56px;
     height: 56px;
     font-size: 1.1rem;
-}
-
-.admin-row-main {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-}
-
-.admin-row-name,
-.admin-row-preview {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.admin-row-name {
-    font-weight: 500;
-}
-
-.admin-row.is-open .admin-row-name {
-    font-weight: 700;
-}
-
-.admin-row-preview {
-    color: var(--text-muted);
-    font-size: 0.9rem;
-}
-
-.admin-row-meta {
-    display: grid;
-    justify-items: end;
-    gap: var(--space-1);
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    white-space: nowrap;
-}
-
-/* The channel is on the detail already; the list shows it only where there is room. */
-.admin-row-channel {
-    display: none;
-}
-
-.admin-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--accent);
 }
 
 .admin-detail {
@@ -2336,12 +2250,6 @@ input[type="month"]:focus {
     margin-top: var(--space-1);
 }
 
-.admin-quote {
-    margin: 0;
-    padding-left: var(--space-3);
-    border-left: 3px solid var(--border);
-}
-
 .admin-detail-actions {
     display: grid;
     gap: var(--space-3);
@@ -2358,11 +2266,19 @@ input[type="month"]:focus {
     border-top: 1px solid var(--border);
 }
 
-/* A phone shows the list, or (once a request is selected) its detail with a way back; wide screens show both. */
+/* A phone shows the list, or (once an item is selected) its detail with a way back; wide screens
+   show both. */
 @media (max-width: 899px) {
     .admin-split.has-selection .admin-pane-list,
     .admin-split:not(.has-selection) .admin-pane-detail {
         display: none;
+    }
+
+    /* Invitations: with nothing selected the panel is the create form, the main task on a phone,
+       above the list. */
+    .admin-split-create:not(.has-selection) .admin-pane-detail {
+        display: grid;
+        order: -1;
     }
 
     .admin-shell.is-detail .admin-nav {
@@ -2420,10 +2336,6 @@ input[type="month"]:focus {
     .admin-back {
         display: none;
     }
-
-    .admin-row-channel {
-        display: inline;
-    }
 }
 
 .admin-list {
@@ -2459,12 +2371,6 @@ input[type="month"]:focus {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-}
-
-/* Where the invitation sent in reply to a contact request stands. */
-.admin-invitation {
-    margin: 0;
-    font-weight: 600;
 }
 
 /* One contact request: its answers as label/value pairs; line breaks typed by the visitor are kept. */
@@ -2861,6 +2767,228 @@ input[type="month"]:focus {
 
     .admin-grid2 {
         grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    }
+}
+
+/* Users, requests and invitations: the search above the table, the table (card-like rows on a phone)
+   and the status tags. */
+.admin-toolbar {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.admin-search-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.admin-search-row .input {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.admin-tag {
+    display: inline-block;
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Tags without a modifier rule stay neutral: an answered request (handled), an expired or a
+   revoked invitation. */
+.admin-tag-active,
+.admin-tag-accepted {
+    background: var(--income-soft);
+    color: var(--income);
+}
+
+.admin-tag-reset-pending,
+.admin-tag-open {
+    background: var(--warning-bg);
+    color: var(--warning-text);
+}
+
+.admin-tag-admin,
+.admin-tag-pending {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+}
+
+.admin-table-card {
+    padding: 0;
+    overflow: hidden;
+}
+
+.admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+}
+
+.admin-table th {
+    padding: var(--space-2) var(--space-4);
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-align: left;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+}
+
+.admin-table td {
+    padding: var(--space-2) var(--space-4);
+    vertical-align: middle;
+}
+
+.admin-table tbody tr + tr td {
+    border-top: 1px solid var(--border);
+}
+
+.admin-table tbody tr:hover {
+    background: var(--surface-2);
+}
+
+.admin-table tbody tr[aria-current] {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.admin-table tbody tr[aria-current] .admin-avatar {
+    background: var(--surface);
+}
+
+.admin-table-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* The column title repeated inside the cell, for the card rows of a phone (the table head is hidden there). */
+.admin-table-label {
+    display: none;
+}
+
+/* The whole first cell is the link to the item's detail. */
+.admin-who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--tap);
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.admin-who-text {
+    display: grid;
+    min-width: 0;
+}
+
+.admin-who-email,
+.admin-who-preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-who-email {
+    font-weight: 600;
+}
+
+.admin-facts dd {
+    white-space: normal;
+}
+
+.admin-hint {
+    margin: calc(-1 * var(--space-2)) 0 0;
+    text-align: center;
+}
+
+.admin-history {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.admin-history .card-title {
+    margin: 0;
+}
+
+/* The danger zone of a user: what the action does, then the action. */
+.admin-danger-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+/* A phone shows a pick list: each row becomes a card line (avatar, name, tag, then one detail
+   such as the last sign-in); the columns marked wide and the history wait for the web. */
+@media (max-width: 899px) {
+    .admin-table thead,
+    .admin-table-created,
+    .admin-table-wide {
+        display: none;
+    }
+
+    .admin-table,
+    .admin-table tbody {
+        display: block;
+    }
+
+    .admin-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0 var(--space-3);
+        padding: var(--space-2) var(--space-4);
+    }
+
+    .admin-table tbody tr + tr {
+        border-top: 1px solid var(--border);
+    }
+
+    .admin-table td {
+        display: block;
+        padding: 0;
+    }
+
+    .admin-table tbody tr + tr td {
+        border-top: 0;
+    }
+
+    .admin-table .admin-table-sub {
+        grid-row: 2;
+        grid-column: 1 / -1;
+        padding-left: calc(40px + var(--space-3));
+        color: var(--text-muted);
+        font-size: 0.82rem;
+    }
+
+    .admin-table-label {
+        display: inline;
+    }
+
+    /* A table without avatars (invitations) lines its second line up with the first. */
+    .admin-table-plain .admin-table-sub {
+        padding-left: 0;
+    }
+
+    .admin-history {
+        display: none;
+    }
+}
+
+@media (min-width: 900px) {
+    /* A table needs more room than the detail. */
+    .admin-split-wide {
+        grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr);
     }
 }
 

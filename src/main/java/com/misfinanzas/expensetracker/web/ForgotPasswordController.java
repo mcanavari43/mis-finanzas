@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.ContactAddress;
+import com.misfinanzas.expensetracker.security.ClientAddress;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.security.TokenCodec;

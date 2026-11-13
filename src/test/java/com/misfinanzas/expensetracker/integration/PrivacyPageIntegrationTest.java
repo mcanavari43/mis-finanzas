@@ -51,7 +51,7 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-10-27")
+                .contains("2026-11-13")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")

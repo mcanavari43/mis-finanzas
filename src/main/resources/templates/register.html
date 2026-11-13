@@ -2,6 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <head>
     <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <!-- The url holds a one-time token: no page reached from here may learn it through document.referrer. -->
+    <meta name="referrer" content="no-referrer"/>
     <meta name="robots" content="noindex, nofollow"/>
     <title th:text="#{register.title}">Create account</title>
 </head>

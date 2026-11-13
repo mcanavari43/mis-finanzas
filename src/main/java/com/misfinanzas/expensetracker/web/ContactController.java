@@ -1,6 +1,7 @@
 package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.ContactMethod;
+import com.misfinanzas.expensetracker.security.ClientAddress;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -84,7 +86,8 @@ public class ContactController {
 
     @PostMapping
     public String submit(@ModelAttribute("form") ContactForm form, BindingResult bindingResult,
-                         HttpServletRequest request, HttpServletResponse response, Locale locale, Model model) {
+                         HttpServletRequest request, HttpServletResponse response, Locale locale, Model model,
+                         RedirectAttributes redirect) {
         HttpSession session = request.getSession(false);
         Instant renderedAt = session != null && session.getAttribute(RENDERED_AT) instanceof Instant at ? at : null;
         if (form.isHoneypotFilled()) {
@@ -113,6 +116,8 @@ public class ContactController {
         }
         requests.submit(form.toSubmission(), locale);
         forgetRender(session);
+        // Only here: the honeypot and too-fast fake successes above are not counted.
+        AnalyticsEvent.ACCESS_REQUEST_SENT.flash(redirect);
         return SENT;
     }
 

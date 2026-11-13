@@ -1,6 +1,9 @@
 package com.misfinanzas.expensetracker.admin;
 
 import com.misfinanzas.expensetracker.admin.AdminAccountService.IssuedLink;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.Filter;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.InvitationRow;
+import com.misfinanzas.expensetracker.admin.InvitationDirectory.Listing;
 import com.misfinanzas.expensetracker.security.CurrentUserId;
 import com.misfinanzas.expensetracker.domain.ContactAddress;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
@@ -21,15 +24,22 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * Creates, lists and revokes invitations. The invitation link is rendered in the response of the POST
- * that creates it and nowhere else: never in a redirect, a flash attribute or a URL, and never again
- * from the list (the database holds only a hash). The one way it leaves again is the "send by email" form of that
- * card, which posts it back.
+ * The admin's Invitations screen: a table of invitations with the detail panel of the selected one, where a pending
+ * invitation is regenerated or revoked; with nothing selected the panel holds the form that creates one.
+ * {@code GET /admin/invitations} takes {@code filter} ({@code all} adds the accepted, expired and revoked ones to the
+ * pending ones listed by default), {@code q} (a fragment of the private note) and {@code selected} (an invitation id;
+ * anything that is not an invitation selects nothing, and one the filter or search leaves out still opens).
+ *
+ * <p>The invitation link is rendered in the response of the POST that creates it, inside that invitation's detail
+ * panel, and nowhere else: never in a redirect, a flash attribute or a URL, and never again from the list (the
+ * database holds only a hash). The one way it leaves again is the "send by email" form of that card, which posts it
+ * back.
  */
 @Controller
 @RequestMapping("/admin/invitations")
@@ -41,9 +51,8 @@ public class AdminInvitationController {
     /** The languages an invitation email is written in; anything else is Spanish. */
     private static final Set<String> EMAIL_LANGUAGES = Set.of("es", "it");
 
-    private static final String INVITATIONS = "redirect:/admin/invitations";
-
     private final AdminAccountService accounts;
+    private final Clock clock;
     private final InvitationEmailService invitationEmails;
     /** Sends per admin, in memory: a mistaken or hijacked admin session cannot turn the panel into a mail cannon. */
     private final RateLimiter sendLimiter;
@@ -52,51 +61,63 @@ public class AdminInvitationController {
                                      Clock clock) {
         this.accounts = accounts;
         this.invitationEmails = invitationEmails;
+        this.clock = clock;
         this.sendLimiter = new SlidingWindowRateLimiter(clock, SlidingWindowRateLimiter.DEFAULT_MAX_KEYS);
     }
 
     @GetMapping
-    public String list(Model model) {
-        return page(model);
+    public String list(@RequestParam(name = "filter", required = false) String filter,
+                       @RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "selected", required = false) String selected, Model model) {
+        return page(Filter.parse(filter), AdminParams.normalizeQuery(q), AdminParams.parseId(selected), model);
     }
 
+    /** Creates an invitation and answers with the page that shows its link in the new invitation's detail. */
     @PostMapping
     public String create(@CurrentUserId long adminId, @RequestParam(name = "label", required = false) String label,
-                         Model model, HttpServletResponse response) {
+                         @RequestParam(name = "filter", required = false) String filter,
+                         @RequestParam(name = "q", required = false) String q, Model model,
+                         HttpServletResponse response) {
+        Filter parsed = Filter.parse(filter);
+        String query = AdminParams.normalizeQuery(q);
         if (label != null && label.strip().length() > MAX_LABEL_LENGTH) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             model.addAttribute("error", "admin.invitations.labelTooLong");
-            return page(model);
+            return page(parsed, query, null, model);
         }
-        model.addAttribute("issued", accounts.issueInvitation(adminId, label));
-        return page(model);
+        return withIssued(accounts.issueInvitation(adminId, label), parsed, query, model);
     }
 
+    /** Revokes a pending invitation and lands on it again, now revoked. */
     @PostMapping("/revoke")
-    public String revoke(@CurrentUserId long adminId, @RequestParam("id") long id, RedirectAttributes redirect) {
-        if (accounts.revokeInvitation(adminId, id)) {
+    public String revoke(@CurrentUserId long adminId, @RequestParam("id") long id,
+                         @RequestParam(name = "filter", required = false) String filter,
+                         @RequestParam(name = "q", required = false) String q, RedirectAttributes redirect) {
+        boolean revoked = accounts.revokeInvitation(adminId, id);
+        if (revoked) {
             redirect.addFlashAttribute("notice", "admin.invitations.revokedNotice");
         } else {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");
         }
-        return INVITATIONS;
+        return redirectTo(filter, q, revoked ? id : null, redirect);
     }
 
     /**
      * Replaces a pending invitation by a new link with the same note. Like {@link #create}, the new link is
-     * rendered in this response only (no redirect, no flash). An invitation that is no longer pending gets
-     * the same flash as a revoke.
+     * rendered in this response only (no redirect, no flash), in the new invitation's detail. An invitation that
+     * is no longer pending gets the same flash as a revoke.
      */
     @PostMapping("/regenerate")
-    public String regenerate(@CurrentUserId long adminId, @RequestParam("id") long id, Model model,
+    public String regenerate(@CurrentUserId long adminId, @RequestParam("id") long id,
+                             @RequestParam(name = "filter", required = false) String filter,
+                             @RequestParam(name = "q", required = false) String q, Model model,
                              RedirectAttributes redirect) {
         Optional<IssuedLink> issued = accounts.regenerateInvitation(adminId, id);
         if (issued.isEmpty()) {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");
-            return INVITATIONS;
+            return redirectTo(filter, q, null, redirect);
         }
-        model.addAttribute("issued", issued.get());
-        return page(model);
+        return withIssued(issued.get(), Filter.parse(filter), AdminParams.normalizeQuery(q), model);
     }
 
     /**
@@ -125,37 +146,43 @@ public class AdminInvitationController {
      * the register link of this very pending invitation (no second token is created). The card is rendered again
      * in the answer, with the result: sent, or could not be sent (without saying why). Like every share, a send is
      * recorded in the activity log, by invitation id and channel only. Each admin may send {@value #EMAIL_LIMIT} an
- * hour; beyond that the card comes back with a message. The link and the address are read from the
-     * request, not bound to handler arguments: Spring logs argument values at TRACE.
+     * hour; beyond that the card comes back with a message. The link and the address are read from the
+     * request, not bound to handler arguments: Spring logs argument values at TRACE. Like every action here, the
+     * answer keeps the posted {@code filter} and {@code q}.
      */
     @PostMapping("/{id}/email")
-    public String email(@CurrentUserId long adminId, @PathVariable("id") long id, HttpServletRequest request,
+    public String email(@CurrentUserId long adminId, @PathVariable("id") long id,
+                        @RequestParam(name = "filter", required = false) String filter,
+                        @RequestParam(name = "q", required = false) String q, HttpServletRequest request,
                         HttpServletResponse response, Model model, RedirectAttributes redirect) {
         if (!invitationEmails.enabled()) {
             redirect.addFlashAttribute("error", "admin.invitations.email.unavailable");
-            return INVITATIONS;
+            return redirectTo(filter, q, null, redirect);
         }
         Optional<IssuedLink> issued = accounts.pendingInvitationLink(id, request.getParameter("link"));
         if (issued.isEmpty()) {
             redirect.addFlashAttribute("error", "admin.invitations.notPending");
-            return INVITATIONS;
+            return redirectTo(filter, q, null, redirect);
         }
+        Filter parsed = Filter.parse(filter);
+        String query = AdminParams.normalizeQuery(q);
         String language = request.getParameter("lang");
         language = language == null ? "" : language.strip().toLowerCase(Locale.ROOT);
         Locale written = Locale.forLanguageTag(EMAIL_LANGUAGES.contains(language) ? language : "es");
         model.addAttribute("issued", issued.get());
+        model.addAttribute("issuedFor", id);
         model.addAttribute("issuedLanguage", written.getLanguage());
         Optional<String> address = ContactAddress.wholeEmail(request.getParameter("to"));
         if (address.isEmpty()) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
             model.addAttribute("error", "admin.invitations.email.invalid");
-            return page(model);
+            return page(parsed, query, id, model);
         }
         model.addAttribute("issuedEmailTo", address.get());
         if (!sendLimiter.tryAcquire("invitation-email:" + adminId, EMAIL_LIMIT, EMAIL_WINDOW)) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             model.addAttribute("error", "admin.invitations.email.throttled");
-            return page(model);
+            return page(parsed, query, id, model);
         }
         if (invitationEmails.send(address.get(), issued.get().url(), issued.get().expiresAt(), written)) {
             accounts.recordInvitationShared(adminId, id, ShareChannel.EMAIL);
@@ -164,12 +191,37 @@ public class AdminInvitationController {
             response.setStatus(HttpStatus.BAD_GATEWAY.value());
             model.addAttribute("error", "admin.invitations.email.failed");
         }
-        return page(model);
+        return page(parsed, query, id, model);
     }
 
-    private String page(Model model) {
-        model.addAttribute("invitations", accounts.pendingInvitations());
+    private String withIssued(IssuedLink issued, Filter filter, String query, Model model) {
+        model.addAttribute("issued", issued);
+        model.addAttribute("issuedFor", issued.id());
+        return page(filter, query, issued.id(), model);
+    }
+
+    private String page(Filter filter, String query, Long selectedId, Model model) {
+        Instant now = clock.instant();
+        // One list for both options and one instant for every status: the counts follow the search and each
+        // number is exactly what its option lists.
+        Listing listing = InvitationDirectory.listing(accounts.recentInvitations(), accounts.pendingInvitations(),
+                query, now);
+        model.addAttribute("rows", listing.rows(filter));
+        model.addAttribute("pendingCount", listing.pending().size());
+        model.addAttribute("allCount", listing.all().size());
+        model.addAttribute("filter", filter);
+        model.addAttribute("q", query);
+        model.addAttribute("links", InvitationDirectory.links(filter, query));
+        // Any invitation may be selected, also one the filter or the search leaves out (just revoked, say).
+        model.addAttribute("selectedInvitation", selectedId == null ? null
+                : accounts.invitation(selectedId).map(invitation -> InvitationRow.of(invitation, now)).orElse(null));
         model.addAttribute("section", "invitations");
         return "admin/invitations";
+    }
+
+    /** Back to the list, keeping the filter, the search and the invitation the admin was looking at. */
+    private static String redirectTo(String filter, String q, Long selectedId, RedirectAttributes redirect) {
+        return AdminParams.redirect(InvitationDirectory.PATH, Filter.parse(filter).param(),
+                AdminParams.normalizeQuery(q), selectedId, redirect);
     }
 }

@@ -27,6 +27,7 @@ import com.misfinanzas.expensetracker.service.CategoryNormalizer;
 import com.misfinanzas.expensetracker.service.CategoryService;
 import com.misfinanzas.expensetracker.service.ContactRequestService;
 import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
+import com.misfinanzas.expensetracker.service.ExpenseIngestService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
@@ -39,6 +40,7 @@ import com.misfinanzas.expensetracker.service.PasswordResetService;
 import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.service.RegistrationService;
 import com.misfinanzas.expensetracker.service.TransactionService;
+import com.misfinanzas.expensetracker.web.AnalyticsSettings;
 import com.misfinanzas.expensetracker.web.ViewerZoneResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -148,6 +150,18 @@ public class ServiceConfig {
                 ViewerZoneResolver.withDefault(defaultZone).defaultZone());
     }
 
+    /** Stores the expenses posted to the ingest endpoint, once each. */
+    @Bean
+    public ExpenseIngestService expenseIngestService(TransactionService transactionService,
+                                                     TransactionRepository transactionRepository,
+                                                     IngestTokenRepository tokens, UserRepository users,
+                                                     CategoryNormalizer categoryNormalizer,
+                                                     DefaultCurrencyService defaultCurrencyService,
+                                                     PlatformTransactionManager transactionManager, Clock clock) {
+        return new ExpenseIngestService(transactionService, transactionRepository, tokens, users, categoryNormalizer,
+                defaultCurrencyService, transactionManager, clock);
+    }
+
     /** The one writer of the audit trail, shared by the admin panel, registration, password reset and the contact form. */
     @Bean
     public AccountAuditRecorder accountAuditRecorder(AccountAuditRepository audit, Clock clock) {
@@ -236,6 +250,17 @@ public class ServiceConfig {
     @Bean
     public PublicBaseUrl publicBaseUrl(Environment environment, @Value("${app.public-base-url:}") String configured) {
         return PublicBaseUrl.of(configured, environment.acceptsProfiles(Profiles.of("prod")));
+    }
+
+    /**
+     * The self-hosted analytics endpoint. Both values empty (the default) means analytics is off and the app is
+     * unchanged; exactly one set aborts startup. See deploy/README.md, section 13.15.
+     */
+    @Bean
+    public AnalyticsSettings analyticsSettings(PublicBaseUrl publicBaseUrl,
+                                               @Value("${app.analytics.host:}") String host,
+                                               @Value("${app.analytics.website-id:}") String websiteId) {
+        return AnalyticsSettings.of(host, websiteId, publicBaseUrl.host());
     }
 
     /** Lays every email out in the shared HTML layout and builds its plain-text twin. */

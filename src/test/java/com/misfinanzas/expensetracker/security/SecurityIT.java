@@ -66,6 +66,9 @@ class SecurityIT {
     @Autowired
     private SessionRevoker sessionRevoker;
 
+    @Autowired
+    private com.misfinanzas.expensetracker.service.IngestTokenService ingestTokens;
+
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
 
     @BeforeEach
@@ -461,6 +464,18 @@ class SecurityIT {
         assertThat(rateLimiter.isBlocked(LoginThrottleFilter.ipKey(LOOPBACK), 1, LoginThrottleFilter.WINDOW)).isFalse();
         rateLimiter.clear(LoginThrottleFilter.ipKey(client));
         rateLimiter.clear(LoginThrottleFilter.emailKey(EMAIL, client));
+    }
+
+    @Test
+    void anIngestTokenAuthenticatesNothingOutsideTheIngestApi() throws Exception {
+        long userId = users.findByEmail(EMAIL).orElseThrow().getId();
+        String raw = ingestTokens.create(userId, "phone", java.util.Locale.forLanguageTag("es"),
+                java.time.ZoneId.of("Europe/Rome")).rawToken();
+
+        Reply page = get("/dashboard", Map.of(), "Authorization", "Bearer " + raw);
+
+        assertThat(page.status()).isEqualTo(302);
+        assertThat(page.location()).endsWith("/login");
     }
 
     @Test

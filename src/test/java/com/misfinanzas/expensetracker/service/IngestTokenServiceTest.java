@@ -206,6 +206,32 @@ class IngestTokenServiceTest {
     }
 
     @Test
+    void identifyReturnsTheIdentityWithoutTouchingAndMarkUsedTouches() {
+        when(lookup.findActiveByHash(TokenCodec.hash("secret")))
+                .thenReturn(Optional.of(token("My phone", "it", "America/Argentina/Buenos_Aires")));
+
+        IngestIdentity identity = service.identify("secret").orElseThrow();
+
+        assertThat(identity.tokenId()).isEqualTo(11L);
+        assertThat(identity.zone()).isEqualTo(BUENOS_AIRES);
+        verify(lookup, never()).touch(anyLong(), any());
+
+        service.markUsed(identity);
+
+        verify(lookup).touch(11L, NOW);
+    }
+
+    @Test
+    void identifyOfAnUnknownOrOversizedSecretIsEmpty() {
+        when(lookup.findActiveByHash(any())).thenReturn(Optional.empty());
+
+        assertThat(service.identify("unknown")).isEmpty();
+        assertThat(service.identify(null)).isEmpty();
+        assertThat(service.identify("x".repeat(129))).isEmpty();
+        verify(lookup, never()).touch(anyLong(), any());
+    }
+
+    @Test
     void authenticateFallsBackToTheDefaultZoneWhenTheStoredOneNoLongerParses() {
         when(lookup.findActiveByHash(TokenCodec.hash("secret")))
                 .thenReturn(Optional.of(token("My phone", "es", "Mars/Olympus_Mons")));

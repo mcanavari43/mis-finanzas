@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -128,7 +129,7 @@ public class ReceiptController {
 
     @PostMapping("/confirm")
     public String confirm(@CurrentUserId long userId, @Valid @ModelAttribute("form") TransactionForm form,
-                          BindingResult bindingResult, Model model) {
+                          BindingResult bindingResult, Model model, RedirectAttributes redirect) {
         FormValidation.requireCategoryForExpense(form, bindingResult);
         if (bindingResult.hasErrors()) {
             log.warn("Rejected receipt confirmation due to validation errors: {}", bindingResult.getFieldErrors());
@@ -136,7 +137,11 @@ public class ReceiptController {
             addCategories(model, userId);
             return "confirm";
         }
+        boolean first = !transactionService.hasTransactions(userId);
         transactionService.save(userId, TransactionType.EXPENSE, toCommand(form));
+        if (first) {
+            AnalyticsEvent.FIRST_TRANSACTION_CREATED.flash(redirect);
+        }
         log.info("Receipt confirmed and saved as expense");
         return "redirect:/dashboard";
     }

@@ -90,6 +90,9 @@ class AdminControllerIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private java.time.Clock clock;
+
     private long boss;
     private long ana;
     private AppUserPrincipal adminPrincipal;
@@ -560,7 +563,7 @@ class AdminControllerIT {
         jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", ana);
 
         mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana))
                 .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
 
         assertThat(tokenCount()).isZero();
@@ -609,14 +612,21 @@ class AdminControllerIT {
 
     @Test
     void everyFormCarriesACsrfFieldAndOnlyNormalUsersGetAResetButton() throws Exception {
-        account("ben@example.com", UserRole.USER);
+        long ben = account("ben@example.com", UserRole.USER);
 
-        String body = mockMvc.perform(get("/admin/users").with(user(adminPrincipal)))
-                .andReturn().getResponse().getContentAsString();
-
-        assertThat(count(body, "action=\"/admin/users/reset\"")).as("one reset form per normal user").isEqualTo(2);
-        long forms = count(body, "<form") - count(body, "action=\"/logout\"");
-        assertThat(count(body, "name=\"_csrf\"")).isGreaterThanOrEqualTo(forms);
+        long resetForms = 0;
+        for (long id : new long[] {boss, ana, ben}) {
+            String body = mockMvc.perform(get("/admin/users").param("selected", String.valueOf(id))
+                            .with(user(adminPrincipal)))
+                    .andReturn().getResponse().getContentAsString();
+            long here = count(body, "action=\"/admin/users/reset\"");
+            assertThat(here).as("the detail of #%d has at most one reset form", id).isLessThanOrEqualTo(1);
+            resetForms += here;
+            // The search is the only GET form; every POST form carries the token.
+            long forms = count(body, "method=\"post\"") - count(body, "action=\"/logout\"");
+            assertThat(count(body, "name=\"_csrf\"")).isGreaterThanOrEqualTo(forms);
+        }
+        assertThat(resetForms).as("one reset form per normal user, none for the admin").isEqualTo(2);
     }
 
     private static long count(String text, String needle) {
@@ -627,16 +637,199 @@ class AdminControllerIT {
         return found;
     }
 
+    private String usersPage(String... params) throws Exception {
+        var get = get("/admin/users").with(user(adminPrincipal));
+        for (int i = 0; i < params.length; i += 2) {
+            get = get.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(get).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    /** Sets when the account was created and last signed in, in days before now (null: never signed in). */
+    private void age(long id, int createdDaysAgo, Integer lastLoginDaysAgo) {
+        Instant now = clock.instant();
+        jdbc.update("UPDATE users SET created_at = ?, last_login_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(now.minus(java.time.Duration.ofDays(createdDaysAgo))),
+                lastLoginDaysAgo == null ? null
+                        : java.sql.Timestamp.from(now.minus(java.time.Duration.ofDays(lastLoginDaysAgo))), id);
+    }
+
+    private static String filterOption(String param, String label, long count) {
+        return "href=\"/admin/users" + (param.isEmpty() ? "" : "\\?filter=" + param) + "\"[^>]*>\\s*<span>" + label
+                + "</span>\\s*<span class=\"admin-count-plain\">" + count + "</span>";
+    }
+
+    @Test
+    void theFiltersCountAndListActiveInactiveAndDisabledAccounts() throws Exception {
+        age(boss, 90, 0);
+        age(ana, 90, 1);
+        long fresh = account("fresh@example.com", UserRole.USER);
+        age(fresh, 5, null);
+        long old = account("old@example.com", UserRole.USER);
+        age(old, 60, null);
+        long dormant = account("dormant@example.com", UserRole.USER);
+        age(dormant, 90, 45);
+        long off = account("off@example.com", UserRole.USER);
+        age(off, 90, 2);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", off);
+
+        String all = usersPage();
+        assertThat(all).containsPattern(filterOption("", "Todos", 6))
+                .containsPattern(filterOption("active", "Activos", 3))
+                .containsPattern(filterOption("inactive", "Inactivos", 2))
+                .containsPattern(filterOption("disabled", "Desactivados", 1))
+                .contains("fresh@example.com", "old@example.com", "dormant@example.com", "off@example.com");
+
+        assertThat(usersPage("filter", "active")).contains("boss@example.com", "ana@example.com", "fresh@example.com")
+                .doesNotContain("old@example.com", "dormant@example.com", "off@example.com");
+        assertThat(usersPage("filter", "inactive")).contains("old@example.com", "dormant@example.com")
+                .doesNotContain("ana@example.com", "fresh@example.com", "off@example.com");
+        assertThat(usersPage("filter", "disabled")).contains("off@example.com", "Desactivada")
+                .doesNotContain("ana@example.com", "old@example.com");
+        assertThat(usersPage("filter", "bogus")).as("an unknown filter lists everyone")
+                .contains("old@example.com", "off@example.com");
+    }
+
+    @Test
+    void theSearchMatchesAnEmailFragmentOrAnExactId() throws Exception {
+        long ben = account("ben@example.com", UserRole.USER);
+
+        assertThat(usersPage("q", "ANA@EX")).contains("ana@example.com").doesNotContain("ben@example.com")
+                .as("the counts follow the search")
+                .containsPattern("href=\"/admin/users\\?q=ANA%40EX\"[^>]*>\\s*<span>Todos</span>\\s*"
+                        + "<span class=\"admin-count-plain\">1</span>");
+        assertThat(usersPage("q", String.valueOf(ben))).contains("ben@example.com").doesNotContain("ana@example.com");
+        assertThat(usersPage("q", "nobody")).contains("Ningún usuario coincide con la búsqueda.")
+                .doesNotContain("ana@example.com");
+        // A row link keeps the search, so the list stays narrowed while one account is open.
+        assertThat(usersPage("q", "ben")).contains("href=\"/admin/users?q=ben&amp;selected=" + ben + "\"");
+    }
+
+    @Test
+    void anInvalidOrUnknownSelectionShowsThePlainList() throws Exception {
+        for (String selected : new String[] {"abc", "-1", "0", "987654", ""}) {
+            assertThat(usersPage("selected", selected)).as("selected=%s", selected)
+                    .doesNotContain("id=\"userDetailHeading\"").doesNotContain("<tr aria-current")
+                    .contains("Elegí un usuario de la lista para verlo.")
+                    .doesNotContain("class=\"admin-shell is-detail\"");
+        }
+    }
+
+    @Test
+    void theSelectedAccountOpensARegionNamedAfterItWithItsHistory() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)));
+
+        String body = usersPage("selected", String.valueOf(ana));
+
+        assertThat(body).containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"userDetailHeading\">")
+                .containsPattern("<h2 id=\"userDetailHeading\"[^>]*>ana@example.com</h2>")
+                .containsPattern("<tr aria-current=\"true\">\\s*<td>\\s*<a class=\"admin-who\" href=\"/admin/users\\?selected="
+                        + ana + "\"")
+                .contains("class=\"admin-shell is-detail\"");
+        String history = body.substring(body.indexOf("id=\"userHistoryHeading\""));
+        assertThat(history).contains("Cuenta desactivada");
+        // A disabled account offers "enable" and no reset link.
+        assertThat(body).contains("action=\"/admin/users/enable\"").doesNotContain("action=\"/admin/users/reset\"")
+                .doesNotContain("action=\"/admin/users/disable\"");
+    }
+
+    @Test
+    void anAccountTheFilterLeavesOutCanStillBeSelected() throws Exception {
+        age(ana, 90, 1);
+        long off = account("off@example.com", UserRole.USER);
+        age(off, 90, 2);
+        jdbc.update("UPDATE users SET enabled = FALSE WHERE id = ?", off);
+
+        String body = usersPage("filter", "active", "selected", String.valueOf(off));
+
+        assertThat(body).containsPattern("<section class=\"admin-pane-detail\"\s+aria-labelledby=\"userDetailHeading\">")
+                .containsPattern("<h2 id=\"userDetailHeading\"[^>]*>off@example.com</h2>")
+                .contains("class=\"admin-shell is-detail\"").contains("action=\"/admin/users/enable\"")
+                .doesNotContain("<tr aria-current");
+        String list = body.substring(0, body.indexOf("id=\"userDetailHeading\""));
+        assertThat(list).as("the filtered list itself still leaves the account out").doesNotContain("off@example.com")
+                .contains("ana@example.com");
+    }
+
+    @Test
+    void theActionsComeBackToTheSameAccountFilterAndSearch() throws Exception {
+        mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "active").param("q", "ana@"))
+                .andExpect(redirectedUrl("/admin/users?filter=active&q=ana%40&selected=" + ana))
+                .andExpect(flash().attribute("notice", "admin.users.disabledNotice"));
+        mockMvc.perform(post("/admin/users/enable").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "nonsense"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana));
+    }
+
+    @Test
+    void aNewResetLinkIsShownOnlyInTheResponseInsideThatAccountsDetail() throws Exception {
+        long ben = account("ben@example.com", UserRole.USER);
+        age(ben, 1, null);
+        age(ana, 90, 1);
+
+        MvcResult issued = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "active").param("q", "example"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andReturn();
+        String body = issued.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "reset");
+
+        assertThat(issued.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(issued.getResponse().getRedirectedUrl()).isNull();
+        int detail = body.indexOf("<h2 id=\"userDetailHeading\"");
+        assertThat(detail).as("ana's detail is open").isPositive();
+        assertThat(body.substring(detail)).startsWith("<h2 id=\"userDetailHeading\" class=\"admin-detail-title\">ana@example.com")
+                .contains(raw);
+        assertThat(body.indexOf(raw)).as("the link sits in the detail panel, not above the list").isGreaterThan(detail);
+        assertThat(body).containsPattern("<label class=\"field-label\" for=\"issuedLink\">Enlace</label>")
+                .contains("ben@example.com").contains("name=\"q\" value=\"example\"");
+        // The table now tags ana with her pending link, and no URL of this app carries the token.
+        assertThat(body).contains("Restablecimiento pendiente");
+        assertThat(Pattern.compile("(href|action)=\"[^\"]*\"").matcher(body).results().map(java.util.regex.MatchResult::group))
+                .as("only the WhatsApp share link carries it, by design")
+                .noneMatch(attribute -> attribute.contains(raw) && !attribute.startsWith("href=\"https://wa.me/"));
+        assertThat(usersPage("selected", String.valueOf(ana))).doesNotContain(raw).contains("Restablecimiento pendiente");
+        assertThat(usersPage("selected", String.valueOf(ben))).doesNotContain("id=\"issuedLink\"");
+    }
+
+    @Test
+    void theUserSearchIsNotAnEmailFieldForPasswordManagers() throws Exception {
+        String body = usersPage();
+
+        Matcher input = Pattern.compile("<input id=\"userSearch\"[^>]*>").matcher(body);
+        assertThat(input.find()).isTrue();
+        assertThat(input.group()).contains("type=\"search\"", "autocomplete=\"off\"", "data-1p-ignore",
+                "data-lpignore=\"true\"", "data-bwignore").doesNotContain("type=\"email\"");
+        Matcher label = Pattern.compile("<label [^>]*for=\"userSearch\"[^>]*>([^<]*)</label>").matcher(body);
+        assertThat(label.find()).isTrue();
+        assertThat(label.group(1).strip()).isNotEmpty().doesNotContainIgnoringCase("mail")
+                .doesNotContainIgnoringCase("correo");
+        assertThat(body).containsPattern("<form [^>]*action=\"/admin/users\"[^>]*method=\"get\"");
+    }
+
+    @Test
+    void theUsersScreenHasNoInlineStyleOrScript() throws Exception {
+        String reset = mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andReturn().getResponse().getContentAsString();
+
+        for (String body : new String[] {usersPage(), usersPage("selected", String.valueOf(ana)), reset}) {
+            assertThat(body).doesNotContainPattern("\\sstyle=").doesNotContainPattern("\\son[a-z]+=\"")
+                    .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
+        }
+    }
+
     @Test
     void disablingAndEnablingAUserRedirectsBackWithANotice() throws Exception {
         mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana))
                 .andExpect(flash().attribute("notice", "admin.users.disabledNotice"));
         assertThat(enabled(ana)).isFalse();
 
         mockMvc.perform(post("/admin/users/enable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(ana)))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana))
                 .andExpect(flash().attribute("notice", "admin.users.enabledNotice"));
         assertThat(enabled(ana)).isTrue();
     }
@@ -644,7 +837,7 @@ class AdminControllerIT {
     @Test
     void theLastEnabledAdminCannotDisableThemselves() throws Exception {
         mockMvc.perform(post("/admin/users/disable").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(boss)))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + boss))
                 .andExpect(flash().attribute("error", "admin.error.lastAdmin"));
 
         assertThat(enabled(boss)).isTrue();
@@ -784,7 +977,7 @@ class AdminControllerIT {
 
         MvcResult revoked = mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
                         .param("id", String.valueOf(id)))
-                .andExpect(redirectedUrl("/admin/invitations"))
+                .andExpect(redirectedUrl("/admin/invitations?selected=" + id))
                 .andExpect(flash().attribute("notice", "admin.invitations.revokedNotice"))
                 .andReturn();
 
@@ -863,7 +1056,7 @@ class AdminControllerIT {
         for (long target : new long[] {second, boss}) {
             mockMvc.perform(post("/admin/users/reset").with(user(adminPrincipal)).with(csrf())
                             .param("id", String.valueOf(target)))
-                    .andExpect(redirectedUrl("/admin/users"))
+                    .andExpect(redirectedUrl("/admin/users?selected=" + target))
                     .andExpect(flash().attribute("error", "admin.error.resetNotAllowed"));
         }
 
@@ -888,7 +1081,7 @@ class AdminControllerIT {
 
         long id = jdbc.queryForObject("SELECT id FROM account_token WHERE revoked_at IS NULL", Long.class);
         mockMvc.perform(post("/admin/resets/revoke").with(user(adminPrincipal)).with(csrf()).param("id", String.valueOf(id)))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana))
                 .andExpect(flash().attribute("notice", "admin.resets.revokedNotice"));
         assertThat(tokens.isRedeemable(second, TokenPurpose.PASSWORD_RESET)).isFalse();
     }
@@ -943,7 +1136,7 @@ class AdminControllerIT {
 
         mockMvc.perform(post("/admin/resets/regenerate").with(user(adminPrincipal)).with(csrf())
                         .param("id", String.valueOf(id)))
-                .andExpect(redirectedUrl("/admin/users"))
+                .andExpect(redirectedUrl("/admin/users?selected=" + ana))
                 .andExpect(flash().attribute("error", "admin.error.resetDisabled"));
 
         assertThat(tokens.isRedeemable(first, TokenPurpose.PASSWORD_RESET)).isTrue();
@@ -1033,12 +1226,12 @@ class AdminControllerIT {
 
         String body = requestsPage();
 
-        // Pendientes is the default: the answered request is not listed; the others are, newest first.
+        // Sin responder is the default: the answered request is not listed; the others are, newest first.
         assertThat(body).contains("Wish of Ana", "Wish of Cora", "datetime=\"2026-10-12T09:00:00Z\"")
                 .doesNotContain("Wish of Ben");
         assertThat(body.indexOf("Wish of Cora")).isLessThan(body.indexOf("Wish of Ana"));
-        // Avatar initials, an unread dot with text for screen readers, and each row links to its detail.
-        assertThat(body).contains(">A<", ">C<", "<span class=\"visually-hidden\">Sin responder</span>",
+        // Avatar initials, a "not answered" tag in words, and each row links to its detail.
+        assertThat(body).contains(">A<", ">C<", "<span class=\"admin-tag admin-tag-open\">Sin responder</span>",
                 "href=\"/admin/requests?selected=" + ana + "\"");
         // No selection: no detail, a hint instead.
         assertThat(body).doesNotContain("class=\"card admin-detail\"").contains("Elegí una solicitud");
@@ -1079,8 +1272,15 @@ class AdminControllerIT {
                 + "data-confirm=\"¿Borrar esta solicitud\\? No se puede deshacer.\"><input type=\"hidden\" name=\"_csrf\"");
         // The other request is still listed; only the selected row is marked as current.
         assertThat(body).contains("Wish of Cora");
-        assertThat(body).containsPattern("(?s)selected=" + ana + "\"\\s+aria-current=\"true\"")
-                .doesNotContainPattern("(?s)selected=" + cora + "\"\\s+aria-current");
+        assertThat(body).containsPattern(currentRow("/admin/requests", ana))
+                .doesNotContainPattern(currentRow("/admin/requests", cora));
+        assertThat(count(body, "aria-current=\"true\"")).as("the selected row and the current filter").isEqualTo(2);
+    }
+
+    /** A table row marked as the current one whose link opens {@code ?selected=id} (with nothing else before it). */
+    private static String currentRow(String path, long id) {
+        return "<tr aria-current=\"true\">\\s*<td>\\s*<a class=\"admin-who\" href=\"" + Pattern.quote(path)
+                + "\\?(?:[^\"]*&amp;)?selected=" + id + "\"";
     }
 
     @Test
@@ -1102,7 +1302,7 @@ class AdminControllerIT {
         String body = requestsPage("selected", String.valueOf(ben));
 
         assertThat(body).contains("class=\"card admin-detail\"", "Respondida", "Marcar como sin responder")
-                .contains("No hay solicitudes pendientes.");
+                .contains("No hay solicitudes sin responder.");
     }
 
     @Test
@@ -1156,7 +1356,7 @@ class AdminControllerIT {
     @Test
     void withNoOpenRequestsTheNavigationShowsNoRequestCount() throws Exception {
         String body = requestsPage();
-        assertThat(body).contains("No hay solicitudes pendientes.").doesNotContain("pill admin-count");
+        assertThat(body).contains("No hay solicitudes sin responder.").doesNotContain("pill admin-count");
         assertThat(requestsPage("filter", "all")).contains("Todavía no hay solicitudes.");
     }
 
@@ -1244,5 +1444,342 @@ class AdminControllerIT {
         }
         assertThat(contactRequestCount()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT handled_at IS NULL FROM contact_request", Boolean.class)).isTrue();
+    }
+
+    // ---- requests table: counts, search and selection ----------------------------------------
+
+    private static String requestFilter(String query, String label, long count) {
+        return "href=\"/admin/requests" + query + "\"[^>]*>\\s*<span>" + label
+                + "</span>\\s*<span class=\"admin-count-plain\">" + count + "</span>";
+    }
+
+    /** The search box of a list screen is a plain search, never an email field a password manager would fill. */
+    private static void assertPlainSearch(String body, String inputId, String action) {
+        Matcher input = Pattern.compile("<input id=\"" + inputId + "\"[^>]*>").matcher(body);
+        assertThat(input.find()).as("the %s field", inputId).isTrue();
+        assertThat(input.group()).contains("type=\"search\"", "name=\"q\"", "autocomplete=\"off\"", "data-1p-ignore",
+                "data-lpignore=\"true\"", "data-bwignore").doesNotContain("type=\"email\"");
+        Matcher label = Pattern.compile("<label [^>]*for=\"" + inputId + "\"[^>]*>([^<]*)</label>").matcher(body);
+        assertThat(label.find()).isTrue();
+        assertThat(label.group(1).strip()).isNotEmpty().doesNotContainIgnoringCase("mail")
+                .doesNotContainIgnoringCase("correo");
+        assertThat(body).containsPattern("<form [^>]*action=\"" + action + "\"[^>]*method=\"get\"[^>]*role=\"search\"");
+    }
+
+    private static void assertNoInlineStyleOrScript(String body) {
+        assertThat(body).doesNotContainPattern("\\sstyle=").doesNotContainPattern("\\son[a-z]+=\"")
+                .doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
+    }
+
+    @Test
+    void theRequestFiltersCountWhatTheyListAndTheCountsFollowTheSearch() throws Exception {
+        Instant now = clock.instant();
+        contactRequest("Ana", now.minusSeconds(3_600));
+        long ben = contactRequest("Ben", now.minusSeconds(7_200));
+        jdbc.update("UPDATE contact_request SET handled_at = NOW() WHERE id = ?", ben);
+        contactRequest("Cora", now.minusSeconds(60));
+
+        String open = requestsPage();
+        assertThat(open).containsPattern(requestFilter("", "Sin responder", 2))
+                .containsPattern(requestFilter("\\?filter=all", "Todas", 3))
+                .containsPattern("<a class=\"admin-segmented-option\" href=\"/admin/requests\"\\s+aria-current=\"true\"")
+                .contains(">Ana<", ">Cora<").doesNotContain(">Ben<");
+        assertThat(requestsPage("filter", "all")).contains(">Ana<", ">Ben<", ">Cora<")
+                .containsPattern("href=\"/admin/requests\\?filter=all\"\\s+aria-current=\"true\"");
+
+        // The name, case-insensitively, or a fragment of the contact; the counts are those of the search.
+        String byName = requestsPage("q", "CORA");
+        assertThat(byName).contains(">Cora<").doesNotContain(">Ana<")
+                .containsPattern(requestFilter("\\?q=CORA", "Sin responder", 1))
+                .containsPattern(requestFilter("\\?filter=all&amp;q=CORA", "Todas", 1));
+        assertThat(requestsPage("filter", "all", "q", "ben@example")).contains(">Ben<").doesNotContain(">Ana<", ">Cora<");
+        assertThat(requestsPage("q", "ben@example")).contains("Ninguna solicitud coincide con la búsqueda.")
+                .containsPattern(requestFilter("\\?q=ben%40example", "Sin responder", 0))
+                .containsPattern(requestFilter("\\?filter=all&amp;q=ben%40example", "Todas", 1));
+        assertThat(requestsPage("q", "nobody")).contains("Ninguna solicitud coincide con la búsqueda.")
+                .doesNotContain("No hay solicitudes sin responder.");
+    }
+
+    @Test
+    void theRequestSearchIsNotAnEmailFieldForPasswordManagers() throws Exception {
+        assertPlainSearch(requestsPage(), "requestSearch", "/admin/requests");
+        // The filter travels with the search, and the search shows a way back to the whole list.
+        String narrowed = requestsPage("filter", "all", "q", "ana");
+        assertThat(narrowed).contains("<input type=\"hidden\" name=\"filter\" value=\"all\"/>")
+                .contains("href=\"/admin/requests?filter=all\"");
+    }
+
+    @Test
+    void theRowLinksAndTheActionsKeepTheFilterAndTheSearch() throws Exception {
+        long ana = contactRequest("Ana", clock.instant().minusSeconds(60));
+
+        String body = requestsPage("filter", "all", "q", "ana@ex", "selected", String.valueOf(ana));
+        assertThat(body).containsPattern(currentRow("/admin/requests", ana))
+                .contains("href=\"/admin/requests?filter=all&amp;q=ana%40ex&amp;selected=" + ana + "\"");
+        String detail = body.substring(body.indexOf("id=\"requestDetailHeading\""));
+        assertThat(count(detail, "name=\"q\" value=\"ana@ex\"")).as("every action form").isEqualTo(3);
+        assertThat(count(detail, "name=\"filter\" value=\"all\"")).isEqualTo(3);
+
+        mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "all").param("q", "ana@ex"))
+                .andExpect(redirectedUrl("/admin/requests?filter=all&q=ana%40ex&selected=" + ana));
+        mockMvc.perform(post("/admin/requests/delete").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("q", "ana@ex"))
+                .andExpect(redirectedUrl("/admin/requests?q=ana%40ex"));
+    }
+
+    @Test
+    void withTheDefaultFilterAnActionRedirectsToExactlyTheSelectedRequest() throws Exception {
+        long ana = contactRequest("Ana", clock.instant().minusSeconds(60));
+
+        // A blank search and an unknown filter are the defaults: nothing but the selection travels.
+        MvcResult result = mockMvc.perform(post("/admin/requests/handled").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(ana)).param("filter", "open").param("q", "   "))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(result.getResponse().getRedirectedUrl()).matches("/admin/requests\\?selected=\\d+$")
+                .isEqualTo("/admin/requests?selected=" + ana);
+    }
+
+    @Test
+    void aRequestTheSearchLeavesOutStillOpensWithItsDetail() throws Exception {
+        long ana = contactRequest("Ana", clock.instant().minusSeconds(60));
+
+        String body = requestsPage("q", "nobody", "selected", String.valueOf(ana));
+
+        assertThat(body).containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"requestDetailHeading\">")
+                .containsPattern("<h2 id=\"requestDetailHeading\"[^>]*>Ana</h2>")
+                .contains("Ninguna solicitud coincide con la búsqueda.", "is-detail")
+                .doesNotContain("<tr aria-current");
+        for (String selected : new String[] {"abc", "-1", "0", "987654", ""}) {
+            assertThat(requestsPage("selected", selected)).as("selected=%s", selected)
+                    .doesNotContain("id=\"requestDetailHeading\"").doesNotContain("<tr aria-current")
+                    .contains("Elegí una solicitud de la lista para verla.");
+        }
+    }
+
+    @Test
+    void theRequestsScreenHasNoInlineStyleOrScript() throws Exception {
+        long ana = contactRequest("Ana", clock.instant().minusSeconds(60));
+        String invited = mockMvc.perform(post("/admin/requests/invite").with(user(adminPrincipal)).with(csrf())
+                .param("id", String.valueOf(ana))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(invited).contains("id=\"issuedLink\"");
+
+        for (String body : new String[] {requestsPage(), requestsPage("selected", String.valueOf(ana)), invited}) {
+            assertNoInlineStyleOrScript(body);
+        }
+    }
+
+    // ---- invitations table: history, search, selection and the create panel ---------------------
+
+    /** An invitation row written directly, with times relative to the application clock. */
+    private long invitation(String label, java.time.Duration age, java.time.Duration expiresIn, boolean used,
+                            boolean revoked) {
+        Instant now = clock.instant();
+        Instant created = now.minus(age);
+        jdbc.update("INSERT INTO account_token (purpose, token_hash, created_by, created_at, expires_at, label, used_at,"
+                        + " revoked_at) VALUES ('INVITATION', ?, ?, ?, ?, ?, ?, ?)",
+                "hash-" + label, boss, java.sql.Timestamp.from(created), java.sql.Timestamp.from(now.plus(expiresIn)),
+                label, used ? java.sql.Timestamp.from(now.minusSeconds(60)) : null,
+                revoked ? java.sql.Timestamp.from(now.minusSeconds(60)) : null);
+        return jdbc.queryForObject("SELECT id FROM account_token WHERE label = ?", Long.class, label);
+    }
+
+    private String invitationsPage(String... params) throws Exception {
+        var get = get("/admin/invitations").with(user(adminPrincipal));
+        for (int i = 0; i < params.length; i += 2) {
+            get = get.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(get).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static String invitationFilter(String query, String label, long count) {
+        return "href=\"/admin/invitations" + query + "\"[^>]*>\\s*<span>" + label
+                + "</span>\\s*<span class=\"admin-count-plain\">" + count + "</span>";
+    }
+
+    private static String tag(String modifier, String text) {
+        return "<span class=\"admin-tag admin-tag-" + modifier + "\">" + text + "</span>";
+    }
+
+    @Test
+    void theInvitationFiltersListThePendingOnesOrTheWholeHistoryWithItsStatuses() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+        invitation("Accepted Alba", day.multipliedBy(3), day, true, false);
+        invitation("Revoked Rita", day.multipliedBy(2), day, false, true);
+        invitation("Expired Eva", day.multipliedBy(4), java.time.Duration.ofHours(-1), false, false);
+
+        String pending = invitationsPage();
+        assertThat(pending).containsPattern(invitationFilter("", "Vigentes", 1))
+                .containsPattern(invitationFilter("\\?filter=all", "Todas", 4))
+                .contains("Pending Pia", tag("pending", "Vigente"))
+                .doesNotContain("Accepted Alba", "Revoked Rita", "Expired Eva");
+
+        String all = invitationsPage("filter", "all");
+        assertThat(all).contains(tag("pending", "Vigente"), tag("accepted", "Aceptada"), tag("revoked", "Revocada"),
+                tag("expired", "Vencida"));
+        // Newest first, each row with its own status.
+        assertThat(all).containsPattern("(?s)Pending Pia.*" + Pattern.quote(tag("pending", "Vigente"))
+                + ".*Revoked Rita.*" + Pattern.quote(tag("revoked", "Revocada"))
+                + ".*Accepted Alba.*" + Pattern.quote(tag("accepted", "Aceptada"))
+                + ".*Expired Eva.*" + Pattern.quote(tag("expired", "Vencida")));
+        assertThat(invitationsPage("filter", "bogus")).doesNotContain("Expired Eva");
+    }
+
+    @Test
+    void theInvitationSearchMatchesTheNoteAndIsNotAnEmailField() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Tía Mía", java.time.Duration.ofHours(1), day, false, false);
+        invitation("Tío Leo", java.time.Duration.ofHours(2), day, false, true);
+
+        String body = invitationsPage("q", "TÍA");
+        assertPlainSearch(body, "invitationSearch", "/admin/invitations");
+        assertThat(body).contains("Tía Mía").doesNotContain("Tío Leo")
+                .containsPattern(invitationFilter("\\?q=T%C3%8DA", "Vigentes", 1))
+                .containsPattern(invitationFilter("\\?filter=all&amp;q=T%C3%8DA", "Todas", 1));
+        assertThat(invitationsPage("filter", "all", "q", "leo")).contains("Tío Leo").doesNotContain("Tía Mía");
+        assertThat(invitationsPage("q", "nobody")).contains("Ninguna invitación coincide con la búsqueda.");
+        assertThat(invitationsPage("filter", "all", "q", "í"))
+                .contains("href=\"/admin/invitations?filter=all&amp;q=%C3%AD&amp;selected=");
+    }
+
+    @Test
+    void aSelectedInvitationOpensARegionNamedAfterItsNoteWithItsActions() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+
+        String body = invitationsPage("selected", String.valueOf(pia));
+
+        assertThat(body).containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"invitationDetailHeading\">")
+                .containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Pending Pia</h2>")
+                .containsPattern(currentRow("/admin/invitations", pia))
+                .contains("class=\"admin-shell is-detail\"", "has-selection")
+                .doesNotContain("id=\"createInvitationHeading\"").doesNotContain("for=\"label\"");
+        assertThat(count(body, "button-primary")).isEqualTo(1);
+        assertThat(body).containsPattern("<form action=\"/admin/invitations/regenerate\" method=\"post\"\\s+"
+                        + "data-confirm=\"[^\"]+\">")
+                .containsPattern("<form class=\"admin-danger-zone admin-danger-row\" action=\"/admin/invitations/revoke\""
+                        + " method=\"post\"\\s+data-confirm=\"¿Revocar esta invitación\\?\">");
+    }
+
+    @Test
+    void anInvitationTheFilterLeavesOutStillOpensAndOnlyAPendingOneHasActions() throws Exception {
+        java.time.Duration day = java.time.Duration.ofDays(1);
+        invitation("Pending Pia", java.time.Duration.ofHours(1), day, false, false);
+        long rita = invitation("Revoked Rita", day, day, false, true);
+        long eva = invitation("Expired Eva", day.multipliedBy(4), java.time.Duration.ofHours(-1), false, false);
+        jdbc.update("UPDATE account_token SET label = NULL WHERE id = ?", eva);
+
+        String revoked = invitationsPage("selected", String.valueOf(rita));
+        assertThat(revoked).containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Revoked Rita</h2>")
+                .contains(tag("revoked", "Revocada"))
+                .doesNotContain("action=\"/admin/invitations/regenerate\"")
+                .doesNotContain("action=\"/admin/invitations/revoke\"").doesNotContain("<tr aria-current");
+        String list = revoked.substring(0, revoked.indexOf("id=\"invitationDetailHeading\""));
+        assertThat(list).as("the filtered list itself still leaves it out").doesNotContain("Revoked Rita")
+                .contains("Pending Pia");
+
+        // Without a note the region is named after the invitation's number.
+        assertThat(invitationsPage("filter", "all", "selected", String.valueOf(eva)))
+                .containsPattern("<h2 id=\"invitationDetailHeading\"[^>]*>Invitación #" + eva + "</h2>")
+                .contains(tag("expired", "Vencida")).doesNotContain("action=\"/admin/invitations/revoke\"");
+    }
+
+    @Test
+    void anInvalidSelectionShowsTheCreateFormInThePanel() throws Exception {
+        long reset = tokens.issuePasswordReset(boss, ana).id();
+
+        for (String selected : new String[] {"abc", "-1", "0", "987654", "", String.valueOf(reset)}) {
+            String body = invitationsPage("selected", selected);
+            assertThat(body).as("selected=%s", selected).doesNotContain("id=\"invitationDetailHeading\"")
+                    .doesNotContain("<tr aria-current").doesNotContain("class=\"admin-shell is-detail\"")
+                    .containsPattern("<section class=\"admin-pane-detail\"\\s+aria-labelledby=\"createInvitationHeading\">")
+                    .contains("<label class=\"field-label\" for=\"label\">Nota privada (opcional)</label>", "Crear invitación");
+        }
+        // The create form is the panel itself, which a phone shows above the table (CSS, no script).
+        assertThat(invitationsPage()).contains("admin-split admin-split-wide admin-split-create\"");
+    }
+
+    @Test
+    void aNewInvitationLinkIsShownOnlyInThePostResponseInsideItsOwnPanel() throws Exception {
+        invitation("Older Olga", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+
+        MvcResult created = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                        .param("label", "for Ana").param("filter", "all").param("q", "for"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"))
+                .andReturn();
+        String body = created.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long id = jdbc.queryForObject("SELECT id FROM account_token WHERE label = 'for Ana'", Long.class);
+
+        assertThat(created.getFlashMap().isEmpty()).as("no flash attribute").isTrue();
+        assertThat(created.getResponse().getRedirectedUrl()).isNull();
+        int detail = body.indexOf("<h2 id=\"invitationDetailHeading\"");
+        assertThat(detail).as("the new invitation's detail is open").isPositive();
+        assertThat(body.substring(detail)).startsWith("<h2 id=\"invitationDetailHeading\" class=\"admin-detail-title\">for Ana");
+        assertThat(body.indexOf(raw)).as("the link sits in the right panel, not above the table").isGreaterThan(detail);
+        assertThat(body).containsPattern(currentRow("/admin/invitations", id))
+                .containsPattern("<label class=\"field-label\" for=\"issuedLink\">Enlace</label>")
+                .contains("data-share-url=\"/admin/invitations/" + id + "/shared\"")
+                .doesNotContain("Older Olga");
+        assertThat(Pattern.compile("(href|action)=\"[^\"]*\"").matcher(body).results().map(java.util.regex.MatchResult::group))
+                .as("only the WhatsApp share link carries it, by design")
+                .noneMatch(attribute -> attribute.contains(raw) && !attribute.startsWith("href=\"https://wa.me/"));
+        assertThat(invitationsPage("selected", String.valueOf(id))).doesNotContain(raw).doesNotContain("id=\"issuedLink\"");
+    }
+
+    @Test
+    void aRegeneratedLinkOpensTheNewInvitationsPanel() throws Exception {
+        mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf()).param("label", "for Ana"));
+        long old = jdbc.queryForObject("SELECT id FROM account_token", Long.class);
+
+        MvcResult regenerated = mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal))
+                        .with(csrf()).param("id", String.valueOf(old)))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Location")).andReturn();
+        String body = regenerated.getResponse().getContentAsString();
+        String raw = rawTokenIn(body, "register");
+        long fresh = jdbc.queryForObject("SELECT id FROM account_token WHERE revoked_at IS NULL", Long.class);
+
+        assertThat(fresh).isNotEqualTo(old);
+        assertThat(body).containsPattern(currentRow("/admin/invitations", fresh))
+                .contains("data-share-url=\"/admin/invitations/" + fresh + "/shared\"");
+        assertThat(body.indexOf(raw)).isGreaterThan(body.indexOf("<h2 id=\"invitationDetailHeading\""));
+        assertThat(regenerated.getFlashMap().isEmpty()).isTrue();
+    }
+
+    @Test
+    void theInvitationActionsComeBackToTheSameFilterAndSearch() throws Exception {
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+
+        String body = invitationsPage("filter", "all", "q", "pia", "selected", String.valueOf(pia));
+        String detail = body.substring(body.indexOf("id=\"invitationDetailHeading\""));
+        assertThat(count(detail, "name=\"q\" value=\"pia\"")).as("regenerate and revoke").isEqualTo(2);
+        assertThat(count(detail, "name=\"filter\" value=\"all\"")).isEqualTo(2);
+
+        mockMvc.perform(post("/admin/invitations/revoke").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(pia)).param("filter", "all").param("q", "pia"))
+                .andExpect(redirectedUrl("/admin/invitations?filter=all&q=pia&selected=" + pia));
+        mockMvc.perform(post("/admin/invitations/regenerate").with(user(adminPrincipal)).with(csrf())
+                        .param("id", String.valueOf(pia)).param("q", "pia"))
+                .andExpect(redirectedUrl("/admin/invitations?q=pia"))
+                .andExpect(flash().attribute("error", "admin.invitations.notPending"));
+    }
+
+    @Test
+    void theInvitationsScreenHasNoInlineStyleOrScript() throws Exception {
+        long pia = invitation("Pending Pia", java.time.Duration.ofHours(1), java.time.Duration.ofDays(1), false, false);
+        String created = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "x")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(created).contains("id=\"issuedLink\"");
+        String tooLong = mockMvc.perform(post("/admin/invitations").with(user(adminPrincipal)).with(csrf())
+                .param("label", "x".repeat(101))).andExpect(status().isBadRequest()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(tooLong).contains("La nota es demasiado larga").contains("id=\"createInvitationHeading\"");
+
+        for (String body : new String[] {invitationsPage(), invitationsPage("filter", "all"),
+                invitationsPage("selected", String.valueOf(pia)), created, tooLong}) {
+            assertNoInlineStyleOrScript(body);
+        }
     }
 }

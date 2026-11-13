@@ -28,6 +28,9 @@ public interface AccountTokenRepository extends Repository<AccountToken, Long> {
     /** The tokens with these ids (for example the invitations linked to contact requests). */
     List<AccountToken> findByIdIn(Collection<Long> ids);
 
+    /** The latest 200 tokens of one purpose in any state, newest first. */
+    List<AccountToken> findTop200ByPurposeOrderByCreatedAtDescIdDesc(TokenPurpose purpose);
+
     /** Read-only twin of {@link #redeem}'s conditions; does not consume the token. */
     @Query("select count(t) > 0 from AccountToken t where t.tokenHash = :hash and t.purpose = :purpose"
             + " and t.usedAt is null and t.revokedAt is null and t.expiresAt > :now")

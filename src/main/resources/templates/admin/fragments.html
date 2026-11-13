@@ -96,6 +96,11 @@
           th:action="@{/admin/invitations/{id}/email(id=${issued.id()})}">
         <input type="hidden" name="link" th:value="${issued.url()}"/>
         <input type="hidden" name="lang" th:value="${issuedLanguage}" th:if="${issuedLanguage != null}"/>
+        <!-- On the Invitations screen the answer keeps the admin's filter and search, like every other action. -->
+        <th:block th:if="${section == 'invitations' and links != null}">
+            <input type="hidden" name="filter" th:if="${links.hasFilter()}" th:value="${links.filter()}"/>
+            <input type="hidden" name="q" th:if="${links.hasQuery()}" th:value="${links.query()}"/>
+        </th:block>
         <div class="field">
             <label class="field-label" for="issuedEmailTo" th:text="#{admin.issued.sendMail.to}">Email address</label>
             <input id="issuedEmailTo" class="input" type="email" name="to" required maxlength="254"

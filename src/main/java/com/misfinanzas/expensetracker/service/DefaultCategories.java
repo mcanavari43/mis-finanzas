@@ -22,7 +22,23 @@ public final class DefaultCategories {
     private static final List<String> ITALIAN = List.of("Casa", "Utenze", "Spesa", "Ristoranti", "Trasporti",
             "Salute", "Svago", "Abbigliamento", "Abbonamenti", "Istruzione", "Regali", "Altro");
 
+    // The category an ingested expense lands in. Kept apart from SPANISH/ITALIAN, whose indexes pair translations.
+    private static final String UNCATEGORIZED_SPANISH = "Sin categoría";
+    private static final String UNCATEGORIZED_ITALIAN = "Senza categoria";
+
     private DefaultCategories() {
+    }
+
+    /** The name of the "uncategorized" category in {@code locale}'s language (Spanish when unknown). */
+    public static String uncategorizedFor(Locale locale) {
+        return locale != null && "it".equals(locale.getLanguage()) ? UNCATEGORIZED_ITALIAN : UNCATEGORIZED_SPANISH;
+    }
+
+    /** Both names of the "uncategorized" category, {@code locale}'s language first. */
+    public static List<String> uncategorizedNames(Locale locale) {
+        return uncategorizedFor(locale).equals(UNCATEGORIZED_ITALIAN)
+                ? List.of(UNCATEGORIZED_ITALIAN, UNCATEGORIZED_SPANISH)
+                : List.of(UNCATEGORIZED_SPANISH, UNCATEGORIZED_ITALIAN);
     }
 
     /** The default category names for an account in {@code locale}, in display order. */

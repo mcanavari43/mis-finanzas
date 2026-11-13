@@ -61,7 +61,17 @@ public class AdminAccountService {
                            Instant lastLoginAt) {
     }
 
-    public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt) {
+    /**
+     * An invitation as the admin sees it: its private note and when it was created, expires, was used (the person
+     * registered) or was revoked. Never the link or its hash.
+     */
+    public record InvitationView(long id, String label, Instant createdAt, Instant expiresAt, Instant usedAt,
+                                 Instant revokedAt) {
+
+        static InvitationView of(AccountToken token) {
+            return new InvitationView(token.getId(), token.getLabel(), token.getCreatedAt(), token.getExpiresAt(),
+                    token.getUsedAt(), token.getRevokedAt());
+        }
     }
 
     /**
@@ -107,7 +117,8 @@ public class AdminAccountService {
         }
     }
 
-    public record ResetView(long id, String userEmail, Instant createdAt, Instant expiresAt) {
+    /** A pending reset link: whose it is ({@code userId}, {@code userEmail}) and when it was made and expires. */
+    public record ResetView(long id, long userId, String userEmail, Instant createdAt, Instant expiresAt) {
     }
 
     private final UserRepository users;
@@ -182,10 +193,17 @@ public class AdminAccountService {
     }
 
     public List<InvitationView> pendingInvitations() {
-        return tokens.pendingInvitations().stream()
-                .map(token -> new InvitationView(token.getId(), token.getLabel(), token.getCreatedAt(),
-                        token.getExpiresAt()))
-                .toList();
+        return tokens.pendingInvitations().stream().map(InvitationView::of).toList();
+    }
+
+    /** The latest 200 invitations in any state, newest first: the history behind the pending ones. */
+    public List<InvitationView> recentInvitations() {
+        return tokens.recentInvitations().stream().map(InvitationView::of).toList();
+    }
+
+    /** One invitation in any state; empty when there is none (or the id is another kind of link). */
+    public Optional<InvitationView> invitation(long invitationId) {
+        return tokens.findInvitation(invitationId).map(InvitationView::of);
     }
 
     /** False when the invitation is unknown, already used or already revoked. */
@@ -335,8 +353,8 @@ public class AdminAccountService {
         users.findAllById(pending.stream().map(AccountToken::getUserId).distinct().toList())
                 .forEach(user -> emails.put(user.getId(), user.getEmail()));
         return pending.stream()
-                .map(token -> new ResetView(token.getId(), emails.get(token.getUserId()), token.getCreatedAt(),
-                        token.getExpiresAt()))
+                .map(token -> new ResetView(token.getId(), token.getUserId(), emails.get(token.getUserId()),
+                        token.getCreatedAt(), token.getExpiresAt()))
                 .toList();
     }
 
@@ -358,6 +376,7 @@ public class AdminAccountService {
 
     private static final int MAX_SEARCH_LENGTH = 254;
     private static final int ACTIVITY_LIMIT = 50;
+    private static final int HISTORY_LIMIT = 10;
 
     private static String escapeLike(String value) {
         return value.replace("!", "!!").replace("%", "!%").replace("_", "!_");
@@ -394,6 +413,14 @@ public class AdminAccountService {
     public List<ActivityView> latestActivity(int limit) {
         List<AccountAudit> latest = audit.findTop50ByOrderByCreatedAtDescIdDesc();
         return views(latest.subList(0, Math.max(0, Math.min(limit, latest.size()))));
+    }
+
+    /**
+     * The history of one account for its detail panel: the latest {@value #HISTORY_LIMIT} audited actions where it
+     * is the actor or the target, newest first, rendered like {@link #recentActivity()}.
+     */
+    public List<ActivityView> userHistory(long userId) {
+        return views(audit.searchByUserId(userId, PageRequest.of(0, HISTORY_LIMIT)));
     }
 
     private List<ActivityView> views(List<AccountAudit> latest) {

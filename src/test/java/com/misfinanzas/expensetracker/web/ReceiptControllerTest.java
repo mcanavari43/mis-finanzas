@@ -40,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -544,4 +545,31 @@ class ReceiptControllerTest {
                         org.hamcrest.Matchers.containsString("Para leer recibos automáticamente"))));
     }
 
+
+    @Test
+    void postConfirm_flashesTheFirstTransactionEventOnlyWhenTheUserHadNone() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(false);
+        mockMvc.perform(confirmation()).andExpect(redirectedUrl("/dashboard"))
+                .andExpect(flash().attribute("analyticsEvent", "first-transaction-created"));
+
+        when(transactionService.hasTransactions(1L)).thenReturn(true);
+        mockMvc.perform(confirmation()).andExpect(redirectedUrl("/dashboard")).andExpect(flash().attributeCount(0));
+    }
+
+    @Test
+    void postConfirm_withValidationErrorsFlashesNothing() throws Exception {
+        when(transactionService.hasTransactions(1L)).thenReturn(false);
+
+        mockMvc.perform(confirmation().with(r -> {
+                    r.setParameter("amount", "");
+                    return r;
+                })).andExpect(view().name("confirm"))
+                .andExpect(flash().attributeCount(0));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder confirmation() {
+        return post("/confirm").with(csrf()).with(user(TestUsers.principal(1)))
+                .param("amount", "42.50").param("currency", "EUR").param("date", "2026-06-10")
+                .param("concept", "Mercadona").param("categoryId", "12").param("newCategory", "");
+    }
 }
