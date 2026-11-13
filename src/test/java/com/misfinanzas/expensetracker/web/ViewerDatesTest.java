@@ -76,6 +76,15 @@ class ViewerDatesTest {
     }
 
     @Test
+    void theClockTimeIsOnlyTheHourAndMinuteInTheViewersZone() {
+        Instant instant = Instant.parse("2026-10-14T22:30:00Z");
+
+        assertThat(dates(ROME, ES).clock(instant)).isEqualTo("00:30");
+        assertThat(dates(ZoneId.of("America/Argentina/Buenos_Aires"), IT).clock(instant)).isEqualTo("19:30");
+        assertThat(dates(ROME, ES).clock(null)).isEmpty();
+    }
+
+    @Test
     void otherDaysShowDayMonthAndTime() {
         assertThat(es("2026-10-10T08:30:00Z")).isEqualTo("10 oct 10:30");
         assertThat(it("2026-10-10T08:30:00Z")).isEqualTo("10 ott 10:30");

@@ -12,41 +12,60 @@
     <th:block th:replace="~{admin/fragments :: nav(${section})}"></th:block>
     <div class="admin-content">
 
+    <h2 class="visually-hidden" th:text="#{admin.tab.activity}">Activity</h2>
     <p class="muted" th:text="#{admin.activity.intro}">The latest admin actions.</p>
 
-    <form class="admin-search" th:action="@{/admin/activity}" method="get">
-        <label class="field-label" for="q" th:text="#{admin.activity.search.label}">User ID or email</label>
-        <input id="q" class="input" type="search" name="q" maxlength="254" autocomplete="off"
-               th:value="${q}" th:placeholder="#{admin.activity.search.placeholder}"/>
-        <button class="btn" type="submit" th:text="#{admin.activity.search.submit}">Search</button>
-        <a th:if="${!q.isEmpty()}" th:href="@{/admin/activity}" th:text="#{admin.activity.search.clear}">Clear</a>
+    <!-- Never an email field to a password manager: type=search, no autofill and the managers' opt-outs. -->
+    <form class="admin-toolbar" th:action="@{/admin/activity}" method="get" role="search">
+        <label class="field-label" for="activitySearch" th:text="#{admin.activity.search.label}">Search the activity</label>
+        <div class="admin-search-row">
+            <input id="activitySearch" class="input" type="search" name="q" maxlength="254" autocomplete="off"
+                   spellcheck="false" autocapitalize="off" data-1p-ignore data-lpignore="true" data-bwignore
+                   th:value="${q}" th:placeholder="#{admin.activity.search.placeholder}"/>
+            <button class="button button-secondary" type="submit" th:text="#{admin.activity.search.submit}">Search</button>
+            <a class="admin-link" th:if="${!q.isEmpty()}" th:href="@{/admin/activity}"
+               th:text="#{admin.activity.search.clear}">Clear</a>
+        </div>
     </form>
 
-    <p class="muted" th:if="${activity.isEmpty() and q.isEmpty()}" th:text="#{admin.activity.none}">No activity yet.</p>
-    <p class="muted" th:if="${activity.isEmpty() and !q.isEmpty()}" th:text="#{admin.activity.noMatch}">No matching activity.</p>
+    <p class="muted admin-empty" th:if="${days.isEmpty()}"
+       th:text="${q.isEmpty()} ? #{admin.activity.none} : #{admin.activity.noMatch}">No activity yet.</p>
 
-    <!-- Read-only: metadata only (who, whom, what, when); never a link or a token. -->
-    <ul class="admin-list" th:unless="${activity.isEmpty()}">
-        <li class="card admin-item" th:each="a : ${activity}">
-            <div class="admin-main">
-                <strong th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()},#{${a.channelKey()}})}">Account disabled</strong>
-            </div>
-            <p class="muted admin-meta">
-                <th:block th:if="${a.actorEmail() != null}">
-                    <span th:text="${a.action().byAdmin()} ? #{admin.activity.actor} : #{admin.activity.user}">Admin</span>:
-                    <span class="admin-email" th:text="${a.actorEmail()}">boss@example.com</span>
-                </th:block>
-                <th:block th:if="${a.targetEmail() != null}">
-                    &middot;
-                    <span th:text="#{admin.activity.target}">Account</span>:
-                    <span class="admin-email" th:text="${a.targetEmail()}">ana@example.com</span>
-                </th:block>
-                &middot;
-                <span th:text="#{admin.activity.when}">Date</span>:
-                <time th:datetime="${dateTime.iso(a.createdAt())}" th:title="${dateTime.absolute(a.createdAt())}" th:text="${dateTime.format(a.createdAt())}">hace 5 min</time>
-            </p>
-        </li>
-    </ul>
+    <!-- Read-only: metadata only (who, whom, what, when); never a link or a token. One list per day, in the viewer's
+         zone; under "today" each time is relative ("5 min ago"), under any other day only the clock time. -->
+    <section class="card admin-panel" th:unless="${days.isEmpty()}">
+        <th:block th:each="day, dayStat : ${days}">
+            <h3 class="admin-day" th:id="'activityDay' + ${dayStat.index}"
+                th:text="${day.labelKey() != null} ? #{${day.labelKey()}} : ${#temporals.format(day.date(), #messages.msg(day.patternKey()))}">Today</h3>
+            <ul class="admin-feed admin-timeline" th:attr="aria-labelledby='activityDay' + ${dayStat.index}">
+                <li th:each="item : ${day.items()}" th:with="a=${item.activity()}">
+                    <span class="admin-feed-icon" th:switch="${item.icon().name()}">
+                        <svg th:case="'INVITATION'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+                        <svg th:case="'PASSWORD'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                        <svg th:case="'ACCOUNT_ENABLED'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12l5 5L20 7"/></svg>
+                        <svg th:case="'ACCOUNT_DISABLED'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>
+                        <svg th:case="'REQUEST'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v12H8l-4 4z"/></svg>
+                        <svg th:case="'SHARED'" class="admin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+                    </span>
+                    <div class="admin-feed-text">
+                        <span th:text="#{${a.textKey()}(${a.subject()},${a.actorEmail()},${a.targetEmail()},#{${a.channelKey()}})}">Account disabled</span>
+                        <p class="muted admin-meta admin-small" th:if="${a.actorEmail() != null or a.targetEmail() != null}">
+                            <th:block th:if="${a.actorEmail() != null}">
+                                <span th:text="${a.action().byAdmin()} ? #{admin.activity.actor} : #{admin.activity.user}">Admin</span>:
+                                <span class="admin-email" th:text="${a.actorEmail()}">boss@example.com</span>
+                            </th:block>
+                            <th:block th:if="${a.actorEmail() != null and a.targetEmail() != null}">&middot;</th:block>
+                            <th:block th:if="${a.targetEmail() != null}">
+                                <span th:text="#{admin.activity.target}">Account</span>:
+                                <span class="admin-email" th:text="${a.targetEmail()}">ana@example.com</span>
+                            </th:block>
+                        </p>
+                    </div>
+                    <time th:datetime="${dateTime.iso(a.createdAt())}" th:title="${dateTime.absolute(a.createdAt())}" th:text="${day.isToday()} ? ${dateTime.format(a.createdAt())} : ${dateTime.clock(a.createdAt())}">hace 5 min</time>
+                </li>
+            </ul>
+        </th:block>
+    </section>
     </div>
 </div>
 </main>
