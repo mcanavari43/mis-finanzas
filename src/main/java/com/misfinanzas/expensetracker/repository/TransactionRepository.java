@@ -52,6 +52,25 @@ public interface TransactionRepository extends Repository<Transaction, Long> {
                                         @Param("amount") BigDecimal amount, @Param("currency") String currency,
                                         @Param("date") LocalDate date, @Param("createdAfter") Instant createdAfter);
 
+    /**
+     * The user's ingested expenses still waiting for a review within a date range (inclusive), newest first; backs
+     * the ledger "to review" filter.
+     */
+    @Query("""
+            SELECT t FROM Transaction t
+            WHERE t.userId = :userId AND t.needsReview = true AND t.date BETWEEN :from AND :to
+            ORDER BY t.date DESC, t.id DESC
+            """)
+    List<Transaction> findNeedingReview(@Param("userId") Long userId, @Param("from") LocalDate from,
+                                        @Param("to") LocalDate to);
+
+    /** How many rows {@link #findNeedingReview} would return. */
+    @Query("""
+            SELECT COUNT(t) FROM Transaction t
+            WHERE t.userId = :userId AND t.needsReview = true AND t.date BETWEEN :from AND :to
+            """)
+    long countNeedingReview(@Param("userId") Long userId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /** Deletes the user's row; returns 0 when the id is unknown or belongs to someone else. */
     @Transactional
     @Modifying

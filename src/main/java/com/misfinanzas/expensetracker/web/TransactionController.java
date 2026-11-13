@@ -30,6 +30,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -168,18 +169,42 @@ public class TransactionController {
         return "redirect:" + ledgerUri(returnRange(period, from, to));
     }
 
+    /**
+     * Clears the "to review" flag of an ingested expense (spec R21) and returns to the same range, with the
+     * review filter still on when it was.
+     */
+    @PostMapping("/{id}/reviewed")
+    public String reviewed(@CurrentUserId long userId, @PathVariable Long id,
+                           @RequestParam(required = false) String period,
+                           @RequestParam(required = false) String from,
+                           @RequestParam(required = false) String to,
+                           @RequestParam(defaultValue = "false") boolean review) {
+        transactionService.markReviewed(userId, id);
+        log.info("Transaction marked as reviewed: id={}", id);
+        String uri = ledgerUri(returnRange(period, from, to));
+        return "redirect:" + (review ? uri + (uri.contains("?") ? "&" : "?") + "review=true" : uri);
+    }
+
     @GetMapping
     public String list(@CurrentUserId long userId,
                        @RequestParam(required = false) String period,
                        @RequestParam(required = false) String from,
                        @RequestParam(required = false) String to,
+                       @RequestParam(defaultValue = "false") boolean review,
                        Model model) {
         LedgerRange range = ledgerRange(period, from, to);
         model.addAttribute("range", range);
+        model.addAttribute("reviewOnly", review);
         model.addAttribute("rangeNotice", range.noticeKey());
         model.addAttribute("previousPeriod", range.previousMonth().toString());
         model.addAttribute("nextPeriod", range.nextMonth().toString());
-        model.addAttribute("transactions", transactionService.transactionsInPeriod(userId, range.from(), range.to()));
+        List<Transaction> rows = review
+                ? transactionService.transactionsNeedingReview(userId, range.from(), range.to())
+                : transactionService.transactionsInPeriod(userId, range.from(), range.to());
+        model.addAttribute("transactions", rows);
+        // Offered next to the filter so the user sees how much is waiting in the range being looked at.
+        model.addAttribute("reviewCount", review ? rows.size()
+                : transactionService.reviewCount(userId, range.from(), range.to()));
         model.addAttribute("summaries", transactionService.ledgerSummary(userId, range.from(), range.to()));
         return "ledger";
     }
