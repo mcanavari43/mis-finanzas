@@ -125,6 +125,7 @@
     <section id="ingest-tokens" class="card form" th:unless="${adminOnly}">
         <h2 class="card-title" th:text="#{settings.ingest.heading}">Automatic expenses</h2>
         <p class="muted" th:text="#{settings.ingest.intro}">Create a token for your phone automation.</p>
+        <p><a th:href="@{/settings/ingest-guide}" th:text="#{settings.ingest.guide}">How to set up the shortcut</a></p>
 
         <!-- The secret exists only in this response: it came as a flash attribute and is gone on the next visit. -->
         <div th:if="${ingestTokenRaw != null}">

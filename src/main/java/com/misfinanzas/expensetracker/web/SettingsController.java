@@ -14,6 +14,7 @@ import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.service.PasswordChangeService;
 import com.misfinanzas.expensetracker.service.PasswordChangedNoticeService;
 import com.misfinanzas.expensetracker.service.PasswordRejectedException;
+import com.misfinanzas.expensetracker.service.PublicBaseUrl;
 import com.misfinanzas.expensetracker.domain.AiProvider;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -58,11 +59,12 @@ public class SettingsController {
     private final ViewerCurrencyResolver viewerCurrency;
     private final IngestTokenService ingestTokens;
     private final ViewerZoneResolver viewerZone;
+    private final PublicBaseUrl publicBaseUrl;
 
     public SettingsController(AiSettingsService aiSettings, PasswordChangeService passwordChange,
                               AdminResetNoticeService resetNotice, PasswordChangedNoticeService passwordChangedNotice,
                               DefaultCurrencyService currencyPreference, ViewerCurrencyResolver viewerCurrency,
-                              IngestTokenService ingestTokens,
+                              IngestTokenService ingestTokens, PublicBaseUrl publicBaseUrl,
                               @Value("${app.default-zone:Europe/Rome}") String defaultZone) {
         this.aiSettings = aiSettings;
         this.passwordChange = passwordChange;
@@ -71,6 +73,7 @@ public class SettingsController {
         this.currencyPreference = currencyPreference;
         this.viewerCurrency = viewerCurrency;
         this.ingestTokens = ingestTokens;
+        this.publicBaseUrl = publicBaseUrl;
         this.viewerZone = ViewerZoneResolver.withDefault(defaultZone);
     }
 
@@ -107,6 +110,16 @@ public class SettingsController {
         model.addAttribute("providers", AiProvider.values());
         model.addAttribute("maskedKey", current.map(view -> MASK + view.keyHint()).orElse(null));
         return "settings";
+    }
+
+    /**
+     * How to set up the phone automation. The endpoint is built from the configured public address, never from
+     * the request's Host header; the page carries no token, so there is no URL with a secret to copy.
+     */
+    @GetMapping("/ingest-guide")
+    public String ingestGuide(Model model) {
+        model.addAttribute("endpointUrl", publicBaseUrl.absolute("/api/ingest/expenses"));
+        return "ingest-guide";
     }
 
     @PostMapping("/ai")

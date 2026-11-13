@@ -84,6 +84,9 @@ class SettingsControllerTest {
     @MockitoBean
     private IngestTokenService ingestTokens;
 
+    @MockitoBean
+    private com.misfinanzas.expensetracker.service.PublicBaseUrl publicBaseUrl;
+
     @Test
     void currencySectionOffersAutomaticFirst_showingWhatItResolvesToInThisBrowser() throws Exception {
         when(aiSettings.find(1L)).thenReturn(Optional.empty());
@@ -648,5 +651,46 @@ class SettingsControllerTest {
                 .andExpect(status().isForbidden());
 
         verifyNoInteractions(ingestTokens);
+    }
+
+    @Test
+    void theIngestGuideShowsTheEndpointOfThisInstanceAndHowToCallIt() throws Exception {
+        when(publicBaseUrl.absolute("/api/ingest/expenses")).thenReturn("https://finanzas.example.org/api/ingest/expenses");
+
+        mockMvc.perform(get("/settings/ingest-guide").with(user(TestUsers.principal(1))))
+                .andExpect(status().isOk())
+                .andExpect(view().name("ingest-guide"))
+                .andExpect(content().string(containsString("https://finanzas.example.org/api/ingest/expenses")))
+                .andExpect(content().string(containsString("Authorization")))
+                .andExpect(content().string(containsString("Bearer")))
+                .andExpect(content().string(containsString("Idempotency-Key")))
+                .andExpect(content().string(containsString("\"merchant\"")))
+                .andExpect(content().string(containsString("href=\"/settings#ingest-tokens\"")));
+    }
+
+    @Test
+    void theIngestGuideNeverOffersACopyableUrlThatCarriesTheSecret() throws Exception {
+        when(publicBaseUrl.absolute("/api/ingest/expenses")).thenReturn("https://finanzas.example.org/api/ingest/expenses");
+
+        mockMvc.perform(get("/settings/ingest-guide").with(user(TestUsers.principal(1))))
+                .andExpect(content().string(not(containsString("?token="))))
+                .andExpect(content().string(not(containsString("&token="))));
+    }
+
+    @Test
+    void theIngestGuideIsTranslated() throws Exception {
+        when(publicBaseUrl.absolute("/api/ingest/expenses")).thenReturn("https://finanzas.example.org/api/ingest/expenses");
+
+        mockMvc.perform(get("/settings/ingest-guide").with(user(TestUsers.principal(1)))
+                        .header("Accept-Language", "it"))
+                .andExpect(content().string(containsString("Comandi rapidi")));
+    }
+
+    @Test
+    void theIngestTokenCardLinksToTheGuide() throws Exception {
+        when(ingestTokens.all(1L)).thenReturn(List.of());
+
+        mockMvc.perform(get("/settings").with(user(TestUsers.principal(1))))
+                .andExpect(content().string(containsString("href=\"/settings/ingest-guide\"")));
     }
 }
