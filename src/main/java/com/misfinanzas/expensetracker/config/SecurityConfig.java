@@ -15,6 +15,7 @@ import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.SignInAwareRememberMeServices;
 import com.misfinanzas.expensetracker.service.CategoryService;
+import com.misfinanzas.expensetracker.service.EmailVerificationService;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.security.SlidingWindowRateLimiter;
 import com.misfinanzas.expensetracker.web.AnalyticsSettings;
@@ -91,6 +92,8 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
             "/login", "/register", "/register/**", "/reset", "/reset/**", "/error", "/locale/**",
+            // Exactly the verification link (EmailVerificationController); /verify-email/resend needs a session.
+            EmailVerificationService.VERIFY_PATH,
             "/actuator/health", "/actuator/health/**"
     };
 

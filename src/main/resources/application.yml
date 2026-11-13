@@ -197,6 +197,8 @@ app:
     invitation-ttl: ${APP_INVITATION_TTL:48h}
     # How long an admin-issued password-reset link stays valid. Default 24h, same 48h maximum.
     reset-ttl: ${APP_RESET_TTL:24h}
+    # How long an email-verification link (open sign-up) stays valid. Default 24h, same 48h maximum.
+    verification-ttl: ${APP_VERIFICATION_TTL:24h}
   # First admin, created only while the users table is empty (ignored once any
   # account exists). Both must be set; the password
   # must meet the password policy (12-64 characters, not a common password).

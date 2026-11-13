@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <!-- The url holds a one-time token: no page reached from here may learn it through document.referrer. -->
+    <meta name="referrer" content="no-referrer"/>
+    <meta name="robots" content="noindex, nofollow"/>
+    <title th:text="#{verify.title}">Confirm your email</title>
+</head>
+<body>
+<header class="topbar">
+    <span class="brand">
+        <img class="brand-mark" th:src="@{/icons/icon.svg}" src="/icons/icon.svg" alt="" width="28" height="28"/>
+        <span th:text="#{app.title}">Mis Finanzas</span>
+    </span>
+    <nav class="locale-switch" th:replace="~{fragments/layout :: localeSwitch}"></nav>
+</header>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{verify.title}">Confirm your email</h1>
+
+    <section class="card" th:if="${page == 'VERIFIED' or page == 'ALREADY_VERIFIED'}">
+        <p class="notice" role="status" th:text="#{'verify.page.' + ${page}}">Your email address is verified.</p>
+        <div class="form-actions">
+            <a class="button button-primary" sec:authorize="isAuthenticated()" th:href="@{/dashboard}"
+               th:text="#{verify.page.continue}">Continue</a>
+            <a class="button button-primary" sec:authorize="!isAuthenticated()" th:href="@{/login}"
+               th:text="#{register.toLogin}">Go to sign in</a>
+        </div>
+    </section>
+
+    <section class="card" th:if="${page == 'EXPIRED' or page == 'INVALID'}">
+        <p class="notice notice-error" role="alert" th:text="#{'verify.page.' + ${page}}">This link is not valid.</p>
+        <p class="muted" th:text="#{verify.page.howToResend}">Sign in and use the button in the banner to get a new
+            link.</p>
+        <div class="form-actions">
+            <a class="button button-primary" sec:authorize="isAuthenticated()" th:href="@{/dashboard}"
+               th:text="#{verify.page.continue}">Continue</a>
+            <a class="button button-primary" sec:authorize="!isAuthenticated()" th:href="@{/login}"
+               th:text="#{register.toLogin}">Go to sign in</a>
+        </div>
+    </section>
+
+    <section class="card" th:if="${page == 'THROTTLED'}">
+        <p class="notice notice-error" role="alert" th:text="#{register.throttled}">Too many attempts.</p>
+    </section>
+</main>
+</body>
+</html>

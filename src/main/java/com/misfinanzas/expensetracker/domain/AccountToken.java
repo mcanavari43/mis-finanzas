@@ -37,7 +37,7 @@ public class AccountToken {
     @Column(nullable = false, updatable = false, length = 64)
     private String tokenHash;
 
-    /** The reset target; null for invitations. */
+    /** The target account of a reset or verification; null for invitations. */
     @Column(updatable = false)
     private Long userId;
 
@@ -82,6 +82,12 @@ public class AccountToken {
     public static AccountToken passwordReset(String tokenHash, long targetUserId, long createdBy, Instant createdAt,
                                              Instant expiresAt) {
         return new AccountToken(TokenPurpose.PASSWORD_RESET, tokenHash, targetUserId, createdBy, null, createdAt,
+                expiresAt);
+    }
+
+    /** A verification link for the account's own address; the account is both target and creator. */
+    public static AccountToken emailVerification(String tokenHash, long userId, Instant createdAt, Instant expiresAt) {
+        return new AccountToken(TokenPurpose.EMAIL_VERIFICATION, tokenHash, userId, userId, null, createdAt,
                 expiresAt);
     }
 

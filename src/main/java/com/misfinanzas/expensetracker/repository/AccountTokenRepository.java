@@ -73,6 +73,20 @@ public interface AccountTokenRepository extends Repository<AccountToken, Long> {
             + " and t.usedAt is null and t.revokedAt is null")
     int revokePasswordReset(@Param("id") long id, @Param("now") Instant now);
 
+    /** Revokes every pending email-verification link of one user. Returns how many were revoked. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AccountToken t set t.revokedAt = :now where t.userId = :userId and t.purpose = "
+            + "com.misfinanzas.expensetracker.domain.TokenPurpose.EMAIL_VERIFICATION"
+            + " and t.usedAt is null and t.revokedAt is null")
+    int revokePendingVerifications(@Param("userId") long userId, @Param("now") Instant now);
+
+    /** Tokens of the purpose issued for one user at or after {@code since}, in any state (for rate limits). */
+    @Query("select count(t) from AccountToken t where t.userId = :userId and t.purpose = :purpose"
+            + " and t.createdAt >= :since")
+    long countIssuedSince(@Param("userId") long userId, @Param("purpose") TokenPurpose purpose,
+                          @Param("since") Instant since);
+
     // ---- admin overview ----
 
     /** How many tokens of the purpose could still be redeemed at {@code now}. */

@@ -30,6 +30,7 @@ import com.misfinanzas.expensetracker.service.DefaultCurrencyService;
 import com.misfinanzas.expensetracker.service.ExpenseIngestService;
 import com.misfinanzas.expensetracker.service.EmailComposer;
 import com.misfinanzas.expensetracker.service.EmailSender;
+import com.misfinanzas.expensetracker.service.EmailVerificationService;
 import com.misfinanzas.expensetracker.service.IngestTokenService;
 import com.misfinanzas.expensetracker.service.InsightsService;
 import com.misfinanzas.expensetracker.service.InvitationEmailService;
@@ -177,13 +178,15 @@ public class ServiceConfig {
 
     /**
      * Invitations live {@code app.tokens.invitation-ttl} (48 hours by default) and password-reset links
-     * {@code app.tokens.reset-ttl} (24 hours). Neither may exceed 48 hours: startup fails otherwise.
+     * {@code app.tokens.reset-ttl} (24 hours), email-verification links {@code app.tokens.verification-ttl}
+     * (24 hours). None may exceed 48 hours: startup fails otherwise.
      */
     @Bean
     public AccountTokenService accountTokenService(AccountTokenRepository repository, TokenCodec codec, Clock clock,
                                                    @Value("${app.tokens.invitation-ttl:48h}") Duration invitationTtl,
-                                                   @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl) {
-        return new AccountTokenService(repository, codec, clock, invitationTtl, resetTtl);
+                                                   @Value("${app.tokens.reset-ttl:24h}") Duration resetTtl,
+                                                   @Value("${app.tokens.verification-ttl:24h}") Duration verificationTtl) {
+        return new AccountTokenService(repository, codec, clock, invitationTtl, resetTtl, verificationTtl);
     }
 
     @Bean
@@ -300,6 +303,17 @@ public class ServiceConfig {
                                                                    ThreadPoolTaskExecutor mailExecutor) {
         return new PasswordResetRequestService(users, tokens, audit, emails, messages, composer, baseUrl,
                 transactionManager, clock, mailExecutor);
+    }
+
+    /** Email verification for open sign-up (issue #183): the link, its resend limit and the banner. */
+    @Bean
+    public EmailVerificationService emailVerificationService(UserRepository users, AccountTokenService tokens,
+                                                             EmailSender emails, MessageSource messages,
+                                                             EmailComposer composer, PublicBaseUrl baseUrl,
+                                                             PlatformTransactionManager transactionManager,
+                                                             Clock clock, ThreadPoolTaskExecutor mailExecutor) {
+        return new EmailVerificationService(users, tokens, emails, messages, composer, baseUrl, transactionManager,
+                clock, mailExecutor);
     }
 
     /** The email that tells an account its password changed. */

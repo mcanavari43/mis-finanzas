@@ -16,7 +16,8 @@ import java.time.Instant;
 /**
  * An account. The email (trimmed and lower-cased by the caller) is the login
  * name and is immutable once stored. Only the BCrypt hash is kept, never the
- * password, and it is excluded from {@link #toString()}.
+ * password, and it is excluded from {@link #toString()}. The public constructor creates an account
+ * whose address is already vouched for; open sign-up uses {@link #unverified}.
  */
 @Entity
 @Table(name = "users")
@@ -64,6 +65,14 @@ public class User {
     @Column(insertable = false, updatable = false, length = 3)
     private String defaultCurrency;
 
+    /**
+     * When the owner proved control of the email address, or null while it is unverified (issue #183). Set at
+     * creation for accounts whose address is vouched for (invitation, admin bootstrap); otherwise only through
+     * the repository, once a verification link is redeemed.
+     */
+    @Column(updatable = false)
+    private Instant emailVerifiedAt;
+
     protected User() {
         // JPA
     }
@@ -73,6 +82,18 @@ public class User {
         this.passwordHash = passwordHash;
         this.role = role;
         this.createdAt = createdAt;
+        this.emailVerifiedAt = createdAt;
+    }
+
+    /**
+     * An account whose email address nobody has vouched for (open sign-up): it starts unverified and is sent a
+     * verification link (see {@code EmailVerificationService#startVerification}). The public constructor, by
+     * contrast, creates a verified account, for invitations and the admin.
+     */
+    public static User unverified(String email, String passwordHash, UserRole role, Instant createdAt) {
+        User user = new User(email, passwordHash, role, createdAt);
+        user.emailVerifiedAt = null;
+        return user;
     }
 
     public Long getId() {
@@ -97,6 +118,14 @@ public class User {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
     }
 
     public Instant getLastLoginAt() {
