@@ -61,7 +61,7 @@ class AnalyticsEnabledIT {
 
         assertThat(tag).doesNotContain("data-exclude-search").contains("data-exclude-hash=\"true\"")
                 .contains("data-do-not-track=\"true\"").contains("data-before-send=\"mfAnalyticsBeforeSend\"");
-        assertThat(html).doesNotContainPattern("<script(?![^>]*\ssrc=)[^>]*>");
+        assertThat(html).doesNotContainPattern("<script(?![^>]*\\ssrc=)[^>]*>");
     }
 
     @ParameterizedTest
