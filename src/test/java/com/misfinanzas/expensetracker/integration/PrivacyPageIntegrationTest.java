@@ -221,4 +221,27 @@ class PrivacyPageIntegrationTest {
     void onlyTheExactPathIsPublic() throws Exception {
         mockMvc.perform(get("/privacidad/extra")).andExpect(status().is3xxRedirection());
     }
+
+    @Test
+    void theNoticeCoversAutomaticExpensesAndTheirTokensInEveryLocale() throws Exception {
+        String es = page(get("/privacidad"));
+        assertThat(es)
+                .contains("id=\"privacy-ingest\"")
+                .contains("Gastos automáticos")
+                .contains("solo se guarda una huella (hash)")
+                .contains("se muestra una única vez")
+                .contains("marcado como «Por revisar»")
+                .contains("clave de idempotencia")
+                .contains("Estos datos no se comparten con terceros")
+                .contains("Los tokens de acceso, también los revocados, se conservan mientras exista la cuenta");
+        assertThat(es.indexOf("id=\"privacy-service-emails\"")).isLessThan(es.indexOf("id=\"privacy-ingest\""));
+        assertThat(es.indexOf("id=\"privacy-ingest\"")).isLessThan(es.indexOf("id=\"privacy-where\""));
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("Spese automatiche")
+                .contains("viene salvata solo un&#39;impronta (hash)")
+                .contains("segnata come «Da rivedere»")
+                .contains("chiave di idempotenza")
+                .contains("Questi dati non vengono condivisi con terzi")
+                .contains("anche quelli revocati, vengono conservati finché esiste l&#39;account");
+    }
 }

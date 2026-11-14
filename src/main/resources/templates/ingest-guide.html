@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head>
+    <th:block th:replace="~{fragments/layout :: appHead}"></th:block>
+    <title th:text="#{app.title}">Mis Finanzas</title>
+</head>
+<body>
+<th:block th:replace="~{fragments/layout :: appChrome('none')}"></th:block>
+<main id="main" class="page page-narrow">
+    <h1 class="page-title" th:text="#{ingestGuide.heading}">Set up automatic expenses</h1>
+    <p><a th:href="@{/settings#ingest-tokens}" th:text="#{ingestGuide.back}">Back to settings</a></p>
+    <p class="muted" th:text="#{ingestGuide.intro}">Your phone sends each card payment to this app.</p>
+
+    <section class="card form">
+        <h2 class="card-title" th:text="#{ingestGuide.endpoint.heading}">Address</h2>
+        <p th:text="#{ingestGuide.endpoint.text}">Send a POST request to this address:</p>
+        <p><code th:text="${endpointUrl}">https://finanzas.example.org/api/ingest/expenses</code></p>
+        <p class="muted" th:text="#{ingestGuide.endpoint.secret}">Never put the token in the address.</p>
+    </section>
+
+    <section class="card form">
+        <h2 class="card-title" th:text="#{ingestGuide.ios.heading}">iPhone: Shortcuts</h2>
+        <ol class="key-guide-steps">
+            <li th:text="#{ingestGuide.ios.step1}">Open Shortcuts.</li>
+            <li th:text="#{ingestGuide.ios.step2}">Choose the cards.</li>
+            <li th:text="#{ingestGuide.ios.step3}">Add Get contents of URL.</li>
+            <li th:text="#{ingestGuide.ios.step4}">Method POST.</li>
+            <li th:text="#{ingestGuide.ios.step5}">Add the headers.</li>
+            <li th:text="#{ingestGuide.ios.step6}">Request body JSON.</li>
+            <li th:text="#{ingestGuide.ios.step7}">Save.</li>
+        </ol>
+    </section>
+
+    <section class="card form">
+        <h2 class="card-title" th:text="#{ingestGuide.headers.heading}">Headers</h2>
+        <ul class="key-guide-steps">
+            <li><code>Authorization: Bearer &lt;token&gt;</code> <span th:text="#{ingestGuide.headers.authorization}">The token.</span></li>
+            <li><code>Content-Type: application/json</code></li>
+            <li><code>Idempotency-Key: &lt;unique value&gt;</code> <span th:text="#{ingestGuide.headers.idempotency}">Optional.</span></li>
+        </ul>
+    </section>
+
+    <section class="card form">
+        <h2 class="card-title" th:text="#{ingestGuide.body.heading}">Request body</h2>
+        <p th:text="#{ingestGuide.body.text}">A JSON object.</p>
+        <pre><code>{
+  "amount": "12,50",
+  "merchant": "Mercadona",
+  "currency": "EUR",
+  "date": "2026-10-27",
+  "note": "weekly shop"
+}</code></pre>
+        <ul class="key-guide-steps">
+            <li><code>amount</code> <span th:text="#{ingestGuide.body.amount}">Required.</span></li>
+            <li><code>merchant</code> <span th:text="#{ingestGuide.body.merchant}">Required.</span></li>
+            <li><code>currency</code>, <code>date</code>, <code>note</code>
+                <span th:text="#{ingestGuide.body.optional}">Optional.</span></li>
+        </ul>
+        <p class="muted" th:text="#{ingestGuide.body.reviewNote}">Each expense is left to review.</p>
+    </section>
+</main>
+</body>
+</html>

@@ -44,6 +44,7 @@
             <li th:text="#{privacy.stored.aiKey}">The AI provider key, encrypted, only if saved.</li>
             <li th:text="#{privacy.stored.technical}">Technical records.</li>
             <li th:text="#{privacy.stored.links}">Invitation and reset links.</li>
+            <li th:text="#{privacy.stored.ingest}">Automatic expense tokens and the expenses received with them.</li>
             <li th:text="#{privacy.stored.logs}">Server logs.</li>
         </ul>
     </section>
@@ -79,6 +80,15 @@
         <p th:text="#{privacy.serviceEmails.verification}">The email-verification link after signing up.</p>
         <p th:text="#{privacy.serviceEmails.invitation}">Invitations sent by email.</p>
         <p th:text="#{privacy.serviceEmails.nothingElse}">Nothing else is shared.</p>
+    </section>
+
+    <section class="card privacy-section" aria-labelledby="privacy-ingest">
+        <h2 id="privacy-ingest" class="card-title" th:text="#{privacy.ingest.heading}">Automatic expenses</h2>
+        <p th:text="#{privacy.ingest.intro}">Your phone can send expenses.</p>
+        <p th:text="#{privacy.ingest.tokens}">What a token stores.</p>
+        <p th:text="#{privacy.ingest.expenses}">What a received expense stores.</p>
+        <p th:text="#{privacy.ingest.memory}">The IP address is used in memory only.</p>
+        <p th:text="#{privacy.ingest.nothingShared}">Not shared with third parties.</p>
     </section>
 
     <section class="card privacy-section" aria-labelledby="privacy-where">
@@ -126,6 +136,7 @@
             <li th:text="#{privacy.retention.backups}">Backups roll over after 14 days.</li>
             <li th:text="#{privacy.retention.links}">Unused links expire.</li>
             <li th:text="#{privacy.retention.contact}">Contact requests until no longer needed.</li>
+            <li th:text="#{privacy.retention.ingestTokens}">Access tokens until the account is deleted.</li>
         </ul>
     </section>
 
