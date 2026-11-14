@@ -21,6 +21,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * The funnel events through the real security chain with analytics enabled: the meta appears on the page a real
@@ -58,6 +59,11 @@ class AnalyticsEventsIT {
         jdbc.update("DELETE FROM users");
     }
 
+    private String dashboard(MockHttpSession session) throws Exception {
+        return mockMvc.perform(get("/dashboard").session(session)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+    }
+
     private String page(String path, String param, MockHttpSession session) throws Exception {
         return mockMvc.perform(get(path).param(param, "").session(session)).andReturn().getResponse()
                 .getContentAsString();
@@ -78,7 +84,7 @@ class AnalyticsEventsIT {
     }
 
     @Test
-    void aRegistrationReportsTheEventOnTheSignInPageOnceAndADirectVisitNever() throws Exception {
+    void aRegistrationReportsTheEventOnTheDashboardItLandsOnOnce() throws Exception {
         long admin = Owners.create(users, "admin@example.com");
         String raw = new TokenCodec().newToken();
         tokens.save(AccountToken.invitation(TokenCodec.hash(raw), admin, null, Instant.now().minusSeconds(60),
@@ -89,9 +95,10 @@ class AnalyticsEventsIT {
         mockMvc.perform(post("/register").with(csrf()).session(session).param("token", raw)
                         .param("email", "ana@example.com").param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
-        assertThat(page("/login", "registered", session)).contains(META.formatted("registration-completed"));
-        assertThat(page("/login", "registered", session)).doesNotContain("analytics-event");
+        // Registering signed the account in, so the same session opens the dashboard.
+        assertThat(dashboard(session)).contains(META.formatted("registration-completed"));
+        assertThat(dashboard(session)).doesNotContain("analytics-event");
     }
 }

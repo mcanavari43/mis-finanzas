@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.RegistrationSignIn;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.OpenRegistrationPolicy;
 import com.misfinanzas.expensetracker.service.RegistrationRejectedException;
@@ -69,6 +70,9 @@ class RegistrationControllerTest {
     @MockitoBean
     private RateLimiter limiter;
 
+    @MockitoBean
+    private RegistrationSignIn signIn;
+
     @BeforeEach
     void validTokenByDefault() {
         when(tokens.isRedeemable(TOKEN, TokenPurpose.INVITATION)).thenReturn(true);
@@ -128,7 +132,7 @@ class RegistrationControllerTest {
         mockMvc.perform(post("/register").param("token", TOKEN).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         verify(registration).register(TOKEN, "ana@example.com", PASSWORD, Locale.forLanguageTag("es"));
     }
@@ -353,7 +357,7 @@ class RegistrationControllerTest {
 
         mockMvc.perform(post("/register").param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         verify(registration).registerOpen(eq("ana@example.com"), eq(PASSWORD), any(Locale.class));
         verify(registration, never()).register(any(), any(), any(), any());

@@ -2,6 +2,7 @@ package com.misfinanzas.expensetracker.web;
 
 import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.RegistrationSignIn;
 import com.misfinanzas.expensetracker.service.AccountTokenService;
 import com.misfinanzas.expensetracker.service.RegistrationRejectedException;
 import com.misfinanzas.expensetracker.service.RegistrationService;
@@ -48,12 +49,14 @@ public class RegistrationController {
     private final RegistrationService registration;
     private final AccountTokenService tokens;
     private final RateLimiter limiter;
+    private final RegistrationSignIn signIn;
 
     public RegistrationController(RegistrationService registration, AccountTokenService tokens,
-                                  RateLimiter limiter) {
+                                  RateLimiter limiter, RegistrationSignIn signIn) {
         this.registration = registration;
         this.tokens = tokens;
         this.limiter = limiter;
+        this.signIn = signIn;
     }
 
     @GetMapping
@@ -97,8 +100,7 @@ public class RegistrationController {
         }
         try {
             registration.register(form.getToken(), form.getEmail(), password, locale);
-            AnalyticsEvent.REGISTRATION_COMPLETED.flash(redirect);
-            return "redirect:/login?registered";
+            return signedIn(form.getEmail(), request, response, redirect);
         } catch (RegistrationRejectedException e) {
             if ("token".equals(e.getField())) {
                 model.asMap().remove("form");
@@ -145,8 +147,15 @@ public class RegistrationController {
             return page(Page.FORM, response, model);
         }
         limiter.record(signUpAccountsKey(address), DAY);
+        return signedIn(form.getEmail(), request, response, redirect);
+    }
+
+    /** The account exists: sign it in and go straight to the app instead of the sign-in page. */
+    private String signedIn(String email, HttpServletRequest request, HttpServletResponse response,
+                            RedirectAttributes redirect) {
+        signIn.signIn(email, request, response);
         AnalyticsEvent.REGISTRATION_COMPLETED.flash(redirect);
-        return "redirect:/login?registered";
+        return "redirect:/dashboard";
     }
 
     static String signUpAttemptKey(String address) {

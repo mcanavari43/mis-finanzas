@@ -162,7 +162,7 @@ class OpenRegistrationIntegrationTest {
     void aVisitorSignsUpWithoutAnInvitationGetsDefaultCategoriesAndCanSignIn() throws Exception {
         signUp("Ana@Example.com", ADDRESSES[0])
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM categories WHERE user_id = ?", Integer.class, ana))
@@ -198,8 +198,8 @@ class OpenRegistrationIntegrationTest {
 
     @Test
     void oneAddressMayCreateOnlyItsDailyNumberOfAccounts() throws Exception {
-        signUp("one@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/login?registered"));
-        signUp("two@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/login?registered"));
+        signUp("one@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/dashboard"));
+        signUp("two@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/dashboard"));
 
         signUp("three@example.com", ADDRESSES[0])
                 .andExpect(status().isTooManyRequests())
@@ -207,7 +207,7 @@ class OpenRegistrationIntegrationTest {
         assertThat(users.findByEmail("three@example.com")).isEmpty();
 
         // Another address is not affected.
-        signUp("three@example.com", ADDRESSES[1]).andExpect(redirectedUrl("/login?registered"));
+        signUp("three@example.com", ADDRESSES[1]).andExpect(redirectedUrl("/dashboard"));
     }
 
     @Test
@@ -244,7 +244,7 @@ class OpenRegistrationIntegrationTest {
         mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[1])).param("token", raw)
                         .param("email", "invited@example.com").param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
         assertThat(users.findByEmail("invited@example.com")).isPresent();
     }
 
@@ -267,13 +267,13 @@ class OpenRegistrationIntegrationTest {
         mockMvc.perform(post("/register").with(user(admin)).with(csrf()).with(from(ADDRESSES[1]))
                         .param("email", "friend@example.com").param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
         assertThat(users.findByEmail("friend@example.com")).isPresent();
     }
 
     @Test
     void aPublicSignUpStartsUnverifiedAndTheEmailedLinkVerifiesIt() throws Exception {
-        signUp("ana@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/login?registered"));
+        signUp("ana@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/dashboard"));
 
         User ana = users.findByEmail("ana@example.com").orElseThrow();
         assertThat(ana.isEmailVerified()).isFalse();
@@ -307,7 +307,7 @@ class OpenRegistrationIntegrationTest {
         mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[1])).param("token", raw)
                         .param("email", "invited@example.com").param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         assertThat(users.findByEmail("invited@example.com").orElseThrow().isEmailVerified()).isTrue();
         Thread.sleep(500);

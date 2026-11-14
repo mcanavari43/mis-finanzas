@@ -312,7 +312,7 @@ class AdminAccountLifecycleIT {
         Reply registered = post("/register", jar, Map.of("token", token, "email", "new@example.com",
                 "password", PASSWORD, "confirmPassword", PASSWORD, "_csrf", form.csrf()));
         assertThat(registered.status()).isEqualTo(302);
-        assertThat(registered.location()).endsWith("/login?registered");
+        assertThat(registered.location()).endsWith("/dashboard");
 
         assertThat(login("new@example.com", false)).isNotEmpty();
         assertThat(get("/admin/invitations", boss).body()).doesNotContain(token).doesNotContain("for Nueva");

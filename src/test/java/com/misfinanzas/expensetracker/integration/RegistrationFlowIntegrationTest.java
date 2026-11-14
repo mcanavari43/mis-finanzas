@@ -5,6 +5,7 @@ import com.misfinanzas.expensetracker.domain.TokenPurpose;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.RateLimiter;
+import com.misfinanzas.expensetracker.security.SessionRevoker;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -153,7 +155,7 @@ class RegistrationFlowIntegrationTest {
         mockMvc.perform(post("/register").with(csrf()).param("token", raw).param("email", "Ana@Example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         assertThat(redeemable(raw)).isFalse();
         mockMvc.perform(post("/login").with(csrf()).param("email", "ana@example.com").param("password", PASSWORD))
@@ -170,7 +172,7 @@ class RegistrationFlowIntegrationTest {
 
         mockMvc.perform(post("/register").with(csrf()).param("token", raw).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
 
         long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
         assertThat(jdbc.queryForMap("SELECT action, actor_user_id, target_user_id, detail FROM account_audit"))
@@ -207,7 +209,7 @@ class RegistrationFlowIntegrationTest {
 
         mockMvc.perform(post("/register").with(csrf()).param("token", raw).param("email", "ana.new@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
-                .andExpect(redirectedUrl("/login?registered"));
+                .andExpect(redirectedUrl("/dashboard"));
     }
 
     @Test
@@ -308,5 +310,54 @@ class RegistrationFlowIntegrationTest {
 
         mockMvc.perform(get("/register").param("token", raw).with(from(ADDRESS)))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Autowired
+    private SessionRevoker sessionRevoker;
+
+    @Test
+    void registeringSignsTheNewAccountInWithAFreshSessionAndRecordsTheLogin() throws Exception {
+        String raw = invitation();
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/register").param("token", raw).session(session)).andExpect(status().isOk());
+        String before = session.getId();
+
+        mockMvc.perform(post("/register").with(csrf()).session(session).param("token", raw)
+                        .param("email", "ana@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/dashboard"));
+
+        assertThat(session.getId()).as("session fixation: a new id after signing in").isNotEqualTo(before);
+        mockMvc.perform(get("/dashboard").session(session)).andExpect(status().isOk());
+        assertThat(users.findByEmail("ana@example.com").orElseThrow().getLastLoginAt()).isNotNull();
+    }
+
+    @Test
+    void theSessionOpenedByRegisteringIsRevokedLikeAnyOther() throws Exception {
+        String raw = invitation();
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/register").with(csrf()).session(session).param("token", raw)
+                        .param("email", "ana@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/dashboard"));
+        long ana = users.findByEmail("ana@example.com").orElseThrow().getId();
+
+        sessionRevoker.revokeAll(ana, "ana@example.com", null);
+
+        mockMvc.perform(get("/dashboard").session(session)).andExpect(redirectedUrl("/login"));
+    }
+
+    @Test
+    void aRejectedRegistrationSignsNobodyIn() throws Exception {
+        String raw = invitation();
+        MockHttpSession session = new MockHttpSession();
+
+        mockMvc.perform(post("/register").with(csrf()).session(session).param("token", raw)
+                        .param("email", "ana@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", "something-else-entirely"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/dashboard").session(session)).andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("http://localhost/login"));
     }
 }
