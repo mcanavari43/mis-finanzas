@@ -359,6 +359,122 @@
         });
     }
 
+    // Dashboard "Install the app" card (data-install-card), rendered hidden. It is revealed in one variant only:
+    // "android" once the browser offers its install prompt (beforeinstallprompt), "ios" in iOS Safari (manual
+    // Share steps) or "ios-other" in other iOS browsers, which cannot add to the home screen. Never when the page
+    // already runs as the installed app, nor after "Not now" (remembered per device: installing is per device).
+    var INSTALL_DISMISSED_KEY = 'installCardDismissed';
+    var deferredInstallPrompt = null;
+    var revealAndroidInstall = null;
+
+    function installCardDismissed() {
+        try {
+            return window.localStorage.getItem(INSTALL_DISMISSED_KEY) === '1';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function rememberInstallCardDismissed() {
+        try {
+            window.localStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+        } catch (e) {
+            // Storage blocked: the card just comes back on the next visit.
+        }
+    }
+
+    function runningInstalled() {
+        return (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+            || window.navigator.standalone === true;
+    }
+
+    function installCardWanted() {
+        return document.querySelector('[data-install-card]') !== null && !installCardDismissed() && !runningInstalled();
+    }
+
+    // 'ios' for iOS/iPadOS Safari, 'ios-other' for any other iOS browser, null elsewhere. iPadOS reports itself as
+    // a Mac, so a touch-capable "MacIntel" counts as iOS too.
+    function iosInstallVariant() {
+        var ua = window.navigator.userAgent || '';
+        var ios = /iPhone|iPad|iPod/.test(ua)
+            || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+        if (!ios) {
+            return null;
+        }
+        return /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|YaBrowser|DuckDuckGo|GSA\/|FBAN|FBAV|Instagram|Line\//.test(ua)
+            ? 'ios-other' : 'ios';
+    }
+
+    // Registered right away (not on DOMContentLoaded) so an early prompt is not missed; app.js is deferred, so the
+    // page is already parsed here. The browser's own install UI is only suppressed where the card replaces it.
+    window.addEventListener('beforeinstallprompt', function (event) {
+        if (!installCardWanted()) {
+            return;
+        }
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (revealAndroidInstall) {
+            revealAndroidInstall();
+        }
+    });
+
+    function initInstallCard() {
+        var card = document.querySelector('[data-install-card]');
+        if (!card) {
+            return;
+        }
+        var hide = function () {
+            card.hidden = true;
+        };
+        var reveal = function (variant) {
+            card.querySelectorAll('[data-install-variant]').forEach(function (element) {
+                element.hidden = element.getAttribute('data-install-variant') !== variant;
+            });
+            card.hidden = false;
+        };
+        var dismiss = card.querySelector('[data-install-dismiss]');
+        if (dismiss) {
+            dismiss.addEventListener('click', function () {
+                rememberInstallCardDismissed();
+                hide();
+            });
+        }
+        var install = card.querySelector('[data-install-button]');
+        if (install) {
+            install.addEventListener('click', function () {
+                var prompt = deferredInstallPrompt;
+                deferredInstallPrompt = null;
+                if (!prompt) {
+                    hide();
+                    return;
+                }
+                // The prompt can be used once; accepted or not, the card has done its job for this page view.
+                new Promise(function (resolve) { resolve(prompt.prompt()); })
+                    .then(function () { return prompt.userChoice; })
+                    .catch(function () {})
+                    .then(hide);
+            });
+        }
+        window.addEventListener('appinstalled', function () {
+            deferredInstallPrompt = null;
+            hide();
+        });
+        if (!installCardWanted()) {
+            return;
+        }
+        revealAndroidInstall = function () {
+            reveal('android');
+        };
+        if (deferredInstallPrompt) {
+            revealAndroidInstall();
+            return;
+        }
+        var ios = iosInstallVariant();
+        if (ios) {
+            reveal(ios);
+        }
+    }
+
     // File downloads marked data-share-file (the ledger CSV). The iPhone/iPad home-screen app (navigator.standalone)
     // ignores "download" and opens the file in a preview with no way back. There, when it can share files, the file
     // is fetched and handed to the share sheet. Everywhere else (browser tabs, desktop, Android) the link stays a
@@ -661,4 +777,5 @@
     document.addEventListener('DOMContentLoaded', initCategorySelects);
     document.addEventListener('DOMContentLoaded', initShareButtons);
     document.addEventListener('DOMContentLoaded', initPasswordFields);
+    document.addEventListener('DOMContentLoaded', initInstallCard);
 })();

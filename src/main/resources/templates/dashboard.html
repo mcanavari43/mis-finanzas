@@ -24,6 +24,22 @@
         <th:block th:replace="~{fragments/layout :: adminResetNotice(${adminResetNotice})}"></th:block>
     </th:block>
 
+    <!-- "Install the app" hint. Rendered hidden: app.js (initInstallCard) reveals one variant only when this device
+         can install it (Android/Chromium install prompt, iOS Safari steps, or "open it in Safari" on other iOS
+         browsers), never when already running installed or after "Not now". Without JavaScript nothing shows. -->
+    <section class="card install-card" data-install-card hidden aria-labelledby="install-card-title">
+        <h2 id="install-card-title" class="card-title" th:text="#{install.title}">Install the app</h2>
+        <p class="muted" th:text="#{install.text}">Open it from your home screen like any other app.</p>
+        <p data-install-variant="ios" hidden th:text="#{install.ios.steps}">Tap Share, then Add to Home Screen.</p>
+        <p data-install-variant="ios-other" hidden th:text="#{install.ios.openInSafari}">Open this page in Safari first.</p>
+        <div class="install-card-actions">
+            <button type="button" class="button button-primary button-small" data-install-variant="android"
+                    data-install-button hidden th:text="#{install.button}">Install</button>
+            <button type="button" class="button button-ghost button-small" data-install-dismiss
+                    th:aria-label="#{install.dismissLabel}" th:text="#{install.later}">Not now</button>
+        </div>
+    </section>
+
     <div class="period-bar">
         <a class="icon-button"
            th:href="@{/dashboard(period=${previousPeriod},currency=${selectedCurrency})}"
