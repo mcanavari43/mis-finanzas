@@ -231,7 +231,7 @@ class PasswordResetFlowIntegrationTest {
         mockMvc.perform(post("/reset").with(csrf()).param("token", raw).param("password", "qwerty123456")
                         .param("confirmPassword", "qwerty123456"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("demasiado común")));
+                .andExpect(content().string(containsString("muy conocida y fácil de adivinar")));
 
         assertThat(redeemable(raw)).isTrue();
     }

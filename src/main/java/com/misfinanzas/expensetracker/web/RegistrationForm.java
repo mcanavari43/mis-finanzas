@@ -11,6 +11,8 @@ public class RegistrationForm {
     private String email;
     private String password;
     private String confirmPassword;
+    /** The honeypot: hidden from people by CSS, filled in by most bots (public sign-up only). */
+    private String website;
 
     public String getToken() {
         return token;
@@ -42,6 +44,19 @@ public class RegistrationForm {
 
     public void setConfirmPassword(String confirmPassword) {
         this.confirmPassword = confirmPassword;
+    }
+
+    public String getWebsite() {
+        return website;
+    }
+
+    public void setWebsite(String website) {
+        this.website = website;
+    }
+
+    /** True when the honeypot field came back with anything in it. */
+    public boolean isHoneypotFilled() {
+        return website != null && !website.isEmpty();
     }
 
     @Override

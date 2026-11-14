@@ -219,7 +219,7 @@ class RegistrationFlowIntegrationTest {
         mockMvc.perform(post("/register").with(csrf()).param("token", raw).param("email", "ana@example.com")
                         .param("password", "qwerty123456").param("confirmPassword", "qwerty123456"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("demasiado común")));
+                .andExpect(content().string(containsString("muy conocida y fácil de adivinar")));
 
         assertThat(users.findByEmail("ana@example.com")).isEmpty();
         assertThat(redeemable(raw)).isTrue();

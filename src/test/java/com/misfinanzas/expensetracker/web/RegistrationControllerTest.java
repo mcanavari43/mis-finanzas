@@ -16,11 +16,16 @@ import org.springframework.boot.autoconfigure.context.MessageSourceAutoConfigura
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 
 import java.util.Locale;
 
@@ -53,7 +58,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @ImportAutoConfiguration(MessageSourceAutoConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
+@Import(RegistrationControllerTest.SystemClock.class)
 class RegistrationControllerTest {
+
+    @TestConfiguration
+    static class SystemClock {
+        @Bean
+        Clock clock() {
+            return Clock.systemUTC();
+        }
+    }
 
     private static final String TOKEN = "T0kenT0kenT0kenT0kenT0kenT0kenT0kenT0kenT0k";
     private static final String PASSWORD = "correct-horse-battery";
@@ -355,7 +369,8 @@ class RegistrationControllerTest {
     void withSignUpOpenAPostWithoutATokenCreatesTheAccountAndCountsItForTheAddress() throws Exception {
         openSignUp();
 
-        mockMvc.perform(post("/register").param("email", "ana@example.com")
+        mockMvc.perform(post("/register")
+                        .sessionAttr(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(10)).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(redirectedUrl("/dashboard"));
 
@@ -370,7 +385,8 @@ class RegistrationControllerTest {
         when(limiter.tryAcquire(eq(RegistrationController.signUpAttemptKey("127.0.0.1")), anyInt(), any()))
                 .thenReturn(false);
 
-        mockMvc.perform(post("/register").param("email", "ana@example.com")
+        mockMvc.perform(post("/register")
+                        .sessionAttr(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(10)).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(status().isTooManyRequests());
 
@@ -383,7 +399,8 @@ class RegistrationControllerTest {
         when(limiter.isBlocked(eq(RegistrationController.signUpAccountsKey("127.0.0.1")), eq(3), any()))
                 .thenReturn(true);
 
-        mockMvc.perform(post("/register").param("email", "ana@example.com")
+        mockMvc.perform(post("/register")
+                        .sessionAttr(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(10)).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(status().isTooManyRequests());
 
@@ -396,7 +413,8 @@ class RegistrationControllerTest {
         doThrow(new RegistrationRejectedException("capacity", "register.full"))
                 .when(registration).registerOpen(any(), any(), any());
 
-        mockMvc.perform(post("/register").param("email", "ana@example.com")
+        mockMvc.perform(post("/register")
+                        .sessionAttr(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(10)).param("email", "ana@example.com")
                         .param("password", PASSWORD).param("confirmPassword", PASSWORD))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(model().attribute("page", "FULL"));
