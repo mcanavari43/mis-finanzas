@@ -51,13 +51,26 @@ class PrivacyPageIntegrationTest {
                 .contains("Cuánto tiempo se conservan")
                 .contains("Tus derechos")
                 .contains("Servicio en beta")
-                .contains("2026-11-13")
+                .contains("2026-11-14")
                 .contains("JSESSIONID")
                 .contains("remember-me")
                 .contains("<code>lang</code>")
                 .contains("<code>tone</code>")
                 .contains("<code>tz</code>")
                 .contains("Garante per la protezione dei dati personali");
+    }
+
+    @Test
+    void theNoticeDescribesPublicSignUpAndTheVerificationEmailInBothLanguages() throws Exception {
+        assertThat(page(get("/privacidad")))
+                .contains("directamente desde la página de registro")
+                .contains("un correo con un enlace para confirmarla")
+                .contains("(verificación del correo, recuperación de contraseña, aviso de cambio e invitaciones)")
+                .contains("el de verificar el correo y el de recuperar la contraseña, a las 24 horas");
+        assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
+                .contains("direttamente dalla pagina di registrazione")
+                .contains("un&#39;email con un link per confermarlo")
+                .contains("(verifica dell&#39;email, recupero della password, avviso di modifica e inviti)");
     }
 
     @Test
@@ -92,7 +105,7 @@ class PrivacyPageIntegrationTest {
                 .contains("No se comparte con terceros")
                 .contains("El responsable borra cada solicitud cuando ya no hace falta, o antes si lo pedís")
                 .contains("protege los formularios, como el de contacto")
-                .contains("limitar los intentos de inicio de sesión y los envíos de formularios")
+                .contains("limitar los intentos de inicio de sesión, las altas de cuentas y los envíos de formularios")
                 .contains("la dirección también queda en los registros del servidor")
                 .contains("Sos vos quien elige el medio, WhatsApp o correo")
                 .contains("únicamente por el medio que elegiste")
@@ -109,7 +122,7 @@ class PrivacyPageIntegrationTest {
                 .contains("caduca a las 24 horas")
                 .contains("la dirección IP y el correo escrito se usan en memoria")
                 .contains("salvo el envío de las fotos de recibos al proveedor de IA que vos elijas y el de los "
-                        + "correos del servicio (recuperación de contraseña, aviso de cambio e invitaciones) a Resend");
+                        + "correos del servicio (verificación del correo, recuperación de contraseña, aviso de cambio e invitaciones) a Resend");
         assertThat(page(get("/privacidad").cookie(new Cookie("lang", "it"))))
                 .contains("Recupero della password via email")
                 .contains("l&#39;email del tuo account viene inviata a Resend, il nostro fornitore di invio email")
