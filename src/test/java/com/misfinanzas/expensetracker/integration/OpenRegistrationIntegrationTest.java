@@ -6,10 +6,12 @@ import com.misfinanzas.expensetracker.domain.UserRole;
 import com.misfinanzas.expensetracker.repository.AccountTokenRepository;
 import com.misfinanzas.expensetracker.repository.UserRepository;
 import com.misfinanzas.expensetracker.security.AppUserPrincipal;
+import com.misfinanzas.expensetracker.security.ClientAddress;
 import com.misfinanzas.expensetracker.security.RateLimiter;
 import com.misfinanzas.expensetracker.security.TokenCodec;
 import com.misfinanzas.expensetracker.service.EmailSender;
 import com.misfinanzas.expensetracker.service.OutboundEmail;
+import com.misfinanzas.expensetracker.web.RegistrationController;
 import com.misfinanzas.expensetracker.extraction.ReceiptExtractionService;
 import com.misfinanzas.expensetracker.support.Owners;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.time.Duration;
@@ -132,8 +135,22 @@ class OpenRegistrationIntegrationTest {
         };
     }
 
+    /** The form was shown some seconds ago in this session, as for a person filling it in. */
+    private static RequestPostProcessor rendered() {
+        return renderedSecondsAgo(10);
+    }
+
+    private static RequestPostProcessor renderedSecondsAgo(long seconds) {
+        return request -> {
+            MockHttpSession session = new MockHttpSession();
+            session.setAttribute(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(seconds));
+            request.setSession(session);
+            return request;
+        };
+    }
+
     private ResultActions signUp(String email, String address) throws Exception {
-        return mockMvc.perform(post("/register").with(csrf()).with(from(address)).param("email", email)
+        return mockMvc.perform(post("/register").with(csrf()).with(from(address)).with(rendered()).param("email", email)
                 .param("password", PASSWORD).param("confirmPassword", PASSWORD));
     }
 
@@ -184,10 +201,10 @@ class OpenRegistrationIntegrationTest {
     void theFormRejectsAWeakPasswordAndADuplicateEmailWithoutCreatingAnAccount() throws Exception {
         Owners.create(users, "taken@example.com");
 
-        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0])).param("email", "weak@example.com")
+        mockMvc.perform(post("/register").with(csrf()).with(rendered()).with(from(ADDRESSES[0])).param("email", "weak@example.com")
                         .param("password", "short").param("confirmPassword", "short"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("al menos 12 caracteres")));
+                .andExpect(content().string(containsString("necesita al menos 12")));
         signUp("taken@example.com", ADDRESSES[0])
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ya está registrado")));
@@ -213,7 +230,7 @@ class OpenRegistrationIntegrationTest {
     @Test
     void signUpAttemptsArePausedPerAddressAfterTenEvenWhenTheyFail() throws Exception {
         for (int i = 0; i < 10; i++) {
-            mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[2])).param("email", "x@example.com")
+            mockMvc.perform(post("/register").with(csrf()).with(rendered()).with(from(ADDRESSES[2])).param("email", "x@example.com")
                             .param("password", PASSWORD).param("confirmPassword", "different-password"))
                     .andExpect(status().isOk());
         }
@@ -264,7 +281,7 @@ class OpenRegistrationIntegrationTest {
         mockMvc.perform(get("/register").with(user(admin)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"email\"")));
-        mockMvc.perform(post("/register").with(user(admin)).with(csrf()).with(from(ADDRESSES[1]))
+        mockMvc.perform(post("/register").with(user(admin)).with(csrf()).with(rendered()).with(from(ADDRESSES[1]))
                         .param("email", "friend@example.com").param("password", PASSWORD)
                         .param("confirmPassword", PASSWORD))
                 .andExpect(redirectedUrl("/dashboard"));
@@ -312,5 +329,74 @@ class OpenRegistrationIntegrationTest {
         assertThat(users.findByEmail("invited@example.com").orElseThrow().isEmailVerified()).isTrue();
         Thread.sleep(500);
         assertThat(SENT).isEmpty();
+    }
+
+    @Test
+    void aFilledHoneypotGetsTheFormBackAndCreatesNothing() throws Exception {
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0])).with(rendered())
+                        .param("email", "bot@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD).param("website", "https://spam.example"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("otra vez")))
+                .andExpect(content().string(containsString("value=\"bot@example.com\"")));
+
+        assertThat(users.findByEmail("bot@example.com")).isEmpty();
+        assertThat(SENT).isEmpty();
+    }
+
+    @Test
+    void aSubmissionFasterThanAPersonOrWithoutTheFormIsAskedToSendAgainAndThenWorks() throws Exception {
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0])).with(renderedSecondsAgo(0))
+                        .param("email", "fast@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("otra vez")));
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0]))
+                        .param("email", "fast@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("otra vez")));
+        assertThat(users.findByEmail("fast@example.com")).isEmpty();
+
+        signUp("fast@example.com", ADDRESSES[0]).andExpect(redirectedUrl("/dashboard"));
+    }
+
+    @Test
+    void aFormThatComesBackWithAnErrorCanBeFixedAndSentInTheSameSession() throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(get("/register").session(session)).andExpect(status().isOk());
+        session.setAttribute(RegistrationController.RENDERED_AT, Instant.now().minusSeconds(10));
+
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0])).session(session)
+                        .param("email", "ana@example.com").param("password", "short").param("confirmPassword", "short"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("al menos 12")));
+        mockMvc.perform(post("/register").with(csrf()).with(from(ADDRESSES[0])).session(session)
+                        .param("email", "ana@example.com").param("password", PASSWORD)
+                        .param("confirmPassword", PASSWORD))
+                .andExpect(redirectedUrl("/dashboard"));
+    }
+
+    @Test
+    void addressesOfOneIpv6Slash64ShareTheDailyAccountCap() throws Exception {
+        String first = "2001:db8:1:2::1";
+        String second = "2001:db8:1:2:aaaa:bbbb:cccc:dddd";
+        limiter.clear("signup:" + ClientAddress.of(first));
+        limiter.clear("signup-accounts:" + ClientAddress.of(first));
+
+        signUp("v6a@example.com", first).andExpect(redirectedUrl("/dashboard"));
+        signUp("v6b@example.com", second).andExpect(redirectedUrl("/dashboard"));
+        signUp("v6c@example.com", "2001:db8:1:2:ffff::9").andExpect(status().isTooManyRequests());
+
+        assertThat(users.findByEmail("v6c@example.com")).isEmpty();
+    }
+
+    @Test
+    void theFormExplainsThePasswordInAFriendlyWayAndCarriesTheHoneypot() throws Exception {
+        mockMvc.perform(get("/register"))
+                .andExpect(content().string(containsString("no hacen falta símbolos ni mayúsculas")))
+                .andExpect(content().string(containsString("data-password-meter")))
+                .andExpect(content().string(containsString("data-password-toggle")))
+                .andExpect(content().string(containsString("name=\"website\"")));
     }
 }

@@ -316,6 +316,49 @@
         });
     }
 
+    // Sign-up password field: a live "N characters to go" counter (code points, like the server's policy) and a
+    // Show/Hide button for both password fields. Without JavaScript the counter stays empty and the button hidden;
+    // the server-side checks stay authoritative either way.
+    function initPasswordFields() {
+        document.querySelectorAll('[data-password-input]').forEach(function (input) {
+            var meter = document.querySelector('[data-password-meter]');
+            var min = parseInt(input.getAttribute('minlength'), 10) || 12;
+            if (meter) {
+                var update = function () {
+                    var missing = min - Array.from(input.value).length;
+                    var ok = missing <= 0;
+                    meter.classList.toggle('password-meter-ok', ok);
+                    if (input.value === '') {
+                        meter.textContent = '';
+                    } else if (ok) {
+                        meter.textContent = meter.getAttribute('data-ok');
+                    } else if (missing === 1) {
+                        meter.textContent = meter.getAttribute('data-remaining-one');
+                    } else {
+                        meter.textContent = meter.getAttribute('data-remaining').replace('%n', String(missing));
+                    }
+                };
+                input.addEventListener('input', update);
+                update();
+            }
+        });
+        document.querySelectorAll('[data-password-toggle]').forEach(function (button) {
+            var fields = (button.getAttribute('aria-controls') || '').split(' ')
+                .map(function (id) { return document.getElementById(id); })
+                .filter(function (field) { return field !== null; });
+            if (fields.length === 0) {
+                return;
+            }
+            button.hidden = false;
+            button.addEventListener('click', function () {
+                var show = fields[0].type === 'password';
+                fields.forEach(function (field) { field.type = show ? 'text' : 'password'; });
+                button.textContent = button.getAttribute(show ? 'data-hide' : 'data-show');
+                button.setAttribute('aria-pressed', show ? 'true' : 'false');
+            });
+        });
+    }
+
     // File downloads marked data-share-file (the ledger CSV). The iPhone/iPad home-screen app (navigator.standalone)
     // ignores "download" and opens the file in a preview with no way back. There, when it can share files, the file
     // is fetched and handed to the share sheet. Everywhere else (browser tabs, desktop, Android) the link stays a
@@ -617,4 +660,5 @@
     document.addEventListener('DOMContentLoaded', initProgressBars);
     document.addEventListener('DOMContentLoaded', initCategorySelects);
     document.addEventListener('DOMContentLoaded', initShareButtons);
+    document.addEventListener('DOMContentLoaded', initPasswordFields);
 })();

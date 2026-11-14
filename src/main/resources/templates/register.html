@@ -36,6 +36,7 @@
     <form class="card form" th:if="${page == 'FORM'}" th:action="@{/register}" method="post" th:object="${form}"
           novalidate>
         <p class="muted" th:text="#{register.intro}">Choose the email and password you will sign in with.</p>
+        <p class="notice" role="status" th:if="${retry}" th:text="#{register.retry}">Check the details and send again.</p>
         <input type="hidden" name="token" th:value="*{token}" th:if="${!#strings.isEmpty(form.token)}"/>
         <div class="field" th:classappend="${#fields.hasErrors('email')} ? 'has-error'">
             <label class="field-label" for="email" th:text="#{register.email}">Email</label>
@@ -45,9 +46,20 @@
         </div>
         <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'has-error'">
             <label class="field-label" for="password" th:text="#{register.password}">Password</label>
-            <input id="password" class="input" type="password" name="password" autocomplete="new-password"
-                   minlength="12" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
-            <span class="muted" th:text="#{register.passwordHint}">Between 12 and 64 characters.</span>
+            <div class="password-input">
+                <input id="password" class="input" type="password" name="password" autocomplete="new-password"
+                       minlength="12" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required
+                       aria-describedby="password-hint password-meter" data-password-input/>
+                <!-- Shown by app.js only: without JavaScript the field stays a plain password field. -->
+                <button class="button button-ghost button-small password-toggle" type="button" hidden
+                        data-password-toggle th:attr="data-show=#{register.showPassword},data-hide=#{register.hidePassword}"
+                        th:text="#{register.showPassword}" aria-controls="password confirmPassword"
+                        aria-pressed="false">Show</button>
+            </div>
+            <span id="password-hint" class="muted" th:text="#{register.passwordHint}">At least 12 characters.</span>
+            <!-- Live length feedback, filled by app.js; the server-side checks stay authoritative. -->
+            <span id="password-meter" class="password-meter" aria-live="polite" data-password-meter
+                  th:attr="data-remaining=#{register.passwordRemaining},data-remaining-one=#{register.passwordRemainingOne},data-ok=#{register.passwordOk}"></span>
             <span class="fieldError" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Error</span>
         </div>
         <div class="field" th:classappend="${#fields.hasErrors('confirmPassword')} ? 'has-error'">
@@ -57,6 +69,11 @@
                    autocomplete="new-password" maxlength="64" passwordrules="minlength: 12; maxlength: 64;" required/>
             <span class="fieldError" th:if="${#fields.hasErrors('confirmPassword')}"
                   th:errors="*{confirmPassword}">Error</span>
+        </div>
+        <!-- Honeypot (public sign-up only): moved off-screen by CSS and hidden from assistive technology. -->
+        <div class="contact-hp" aria-hidden="true" th:if="${#strings.isEmpty(form.token)}">
+            <label for="website" th:text="#{contact.honeypot}">Leave this field empty</label>
+            <input id="website" type="text" name="website" tabindex="-1" autocomplete="off"/>
         </div>
         <!-- Informational, not a consent checkbox: the notice explains how the data is handled. -->
         <p class="muted register-privacy">
