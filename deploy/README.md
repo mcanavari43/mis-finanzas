@@ -4,6 +4,10 @@ VPS runbook for staging and production. The public demo and its runbook (section
 they live on in the git tag `archive/demo-final`. The section numbers below keep their old values so that links
 from other documents still resolve.
 
+Placeholders, to be replaced before running a command: `<VPS_HOST>` (server), `<vps-user>` (your sudo user on it),
+`<deploy-user>` (the restricted user GitHub Actions connects as), `<notebook-user>` and `<notebook-host>` (the
+backup notebook).
+
 ## 12. CI/CD
 
 ### How it flows
@@ -53,7 +57,7 @@ E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
 ```
 
 On the VPS, GitHub Actions can do exactly one thing: run
-`/opt/mis-finanzas-deploy/deploy.sh` as the user `finanzas-deploy`, which
+`/opt/mis-finanzas-deploy/deploy.sh` as the user `<deploy-user>`, which
 accepts only `deploy <staging|prod> sha-<hex>`. The job's `GITHUB_TOKEN` (valid
 only while the job runs) is sent over stdin so the VPS can log in to GHCR,
 pull, and log out. No long-lived token is stored on the VPS. Prod is refused
@@ -82,21 +86,21 @@ reinstall the script, step 12.3).
 ### 12.2 Create the deploy user
 
 ```bash
-sudo useradd --create-home --shell /bin/bash finanzas-deploy
-sudo passwd -l finanzas-deploy                 # no password: key login only
-sudo usermod -aG docker finanzas-deploy
-sudo install -d -o finanzas-deploy -g finanzas-deploy -m 750 \
+sudo useradd --create-home --shell /bin/bash <deploy-user>
+sudo passwd -l <deploy-user>                 # no password: key login only
+sudo usermod -aG docker <deploy-user>
+sudo install -d -o <deploy-user> -g <deploy-user> -m 750 \
   /var/lib/mis-finanzas-deploy /var/log/mis-finanzas-deploy
 command -v curl flock                          # both must exist (stock Ubuntu has them)
 ```
 
 **Membership in the `docker` group is root-equivalent.** Whoever gets a shell
-as `finanzas-deploy` owns the server. What limits the GitHub key is the forced
+as `<deploy-user>` owns the server. What limits the GitHub key is the forced
 command in `authorized_keys` (step 12.4), so never add a second key for this
 user without the `restrict,command=` prefix.
 
 If `/etc/ssh/sshd_config` (or a file in `sshd_config.d/`) has `AllowUsers` or
-`AllowGroups`, add `finanzas-deploy` there and reload sshd.
+`AllowGroups`, add `<deploy-user>` there and reload sshd.
 
 ### 12.3 Install the deploy script (root-owned)
 
@@ -128,13 +132,13 @@ VPS, bind the public key to the forced command:
 ```bash
 # Root owns the home dir, ~/.ssh and authorized_keys, so the docker-group
 # deploy user can never rewrite or replace its own key restrictions.
-sudo chown root:root /home/finanzas-deploy
-sudo chmod 755 /home/finanzas-deploy
-sudo install -d -o root -g root -m 755 /home/finanzas-deploy/.ssh
+sudo chown root:root /home/<deploy-user>
+sudo chmod 755 /home/<deploy-user>
+sudo install -d -o root -g root -m 755 /home/<deploy-user>/.ssh
 printf 'restrict,command="/opt/mis-finanzas-deploy/deploy.sh" %s\n' \
-  "$(cat /tmp/finanzas-actions.pub)" | sudo tee /home/finanzas-deploy/.ssh/authorized_keys >/dev/null
-sudo chown root:root /home/finanzas-deploy/.ssh/authorized_keys
-sudo chmod 644 /home/finanzas-deploy/.ssh/authorized_keys
+  "$(cat /tmp/finanzas-actions.pub)" | sudo tee /home/<deploy-user>/.ssh/authorized_keys >/dev/null
+sudo chown root:root /home/<deploy-user>/.ssh/authorized_keys
+sudo chmod 644 /home/<deploy-user>/.ssh/authorized_keys
 rm /tmp/finanzas-actions.pub
 ```
 
@@ -236,8 +240,8 @@ Variables, or `gh variable set` (12.9).
 **PC**: the forced command must refuse anything else:
 
 ```bash
-ssh -i ./finanzas-actions finanzas-deploy@<VPS_HOST> 'bash' </dev/null                      # ERROR: rejected: ...
-ssh -i ./finanzas-actions finanzas-deploy@<VPS_HOST> 'deploy prod sha-0000000' </dev/null   # refusing to deploy prod ...
+ssh -i ./finanzas-actions <deploy-user>@<VPS_HOST> 'bash' </dev/null                      # ERROR: rejected: ...
+ssh -i ./finanzas-actions <deploy-user>@<VPS_HOST> 'deploy prod sha-0000000' </dev/null   # refusing to deploy prod ...
 rm -f ./finanzas-actions
 ```
 
@@ -379,7 +383,7 @@ values into a chat, an issue or a commit.
 
 ```bash
 cd /opt/mis-finanzas
-sudo install -m 600 -o finanzas-deploy -g finanzas-deploy /dev/null deploy/prod/.env
+sudo install -m 600 -o <deploy-user> -g <deploy-user> /dev/null deploy/prod/.env
 sudoedit deploy/prod/.env
 ```
 
@@ -430,7 +434,7 @@ Either build on the VPS from the checkout:
 
 ```bash
 cd /opt/mis-finanzas
-sudo -u finanzas-deploy env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+sudo -u <deploy-user> env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
 ```
 
 or deploy an image the Pipeline already pushed (12.9):
@@ -861,8 +865,8 @@ they are removed in 14.8. Keep mode 600.
 
 ```bash
 sudoedit deploy/prod/.env
-sudo -u finanzas-deploy docker compose -f deploy/prod/compose.yml config --quiet && echo "compose file OK"
-sudo -u finanzas-deploy docker compose -f deploy/prod/compose.yml pull postgres   # compose runs with --pull never
+sudo -u <deploy-user> docker compose -f deploy/prod/compose.yml config --quiet && echo "compose file OK"
+sudo -u <deploy-user> docker compose -f deploy/prod/compose.yml pull postgres   # compose runs with --pull never
 sudo docker pull ghcr.io/mcanavari43/mis-finanzas:sha-<shortsha>                  # the new app image, now, not in the window
 docker image inspect ghcr.io/mcanavari43/mis-finanzas:<old tag> --format '{{.Id}}' # the OLD image must still be on the host
 free -m                                                                            # room for PostgreSQL (512m) next to the app (768m)
@@ -985,7 +989,7 @@ without them. Then recreate the app so its environment no longer holds them:
 
 ```bash
 sudoedit deploy/prod/.env
-sudo -u finanzas-deploy env IMAGE_TAG=sha-<shortsha> \
+sudo -u <deploy-user> env IMAGE_TAG=sha-<shortsha> \
   docker compose -f deploy/prod/compose.yml up -d --force-recreate --no-build --pull never app
 ```
 
@@ -1073,11 +1077,11 @@ sudo install -o root -g root -m 755 /opt/mis-finanzas/deploy/vps/backup-postgres
 # Never write into /etc/sudoers.d directly: validate a temp file first, then install it.
 # The trailing "" means "no arguments": without it sudoers would allow any arguments.
 tmp="$(mktemp)"
-echo 'finanzas-deploy ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/backup-postgres.sh ""' > "$tmp"
+echo '<deploy-user> ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/backup-postgres.sh ""' > "$tmp"
 sudo visudo -cf "$tmp" \
-  && sudo install -m 440 -o root -g root "$tmp" /etc/sudoers.d/finanzas-deploy-backup   # visudo must say "parsed OK"
+  && sudo install -m 440 -o root -g root "$tmp" /etc/sudoers.d/<deploy-user>-backup   # visudo must say "parsed OK"
 rm -f "$tmp"
-sudo -u finanzas-deploy sudo -n /opt/mis-finanzas-deploy/backup-postgres.sh   # must work without a password
+sudo -u <deploy-user> sudo -n /opt/mis-finanzas-deploy/backup-postgres.sh   # must work without a password
 ```
 
 If the backup hangs, `deploy.sh` gives up after 900 s (the timeout wraps `sudo`, so
@@ -1090,7 +1094,7 @@ stops at the backup step.
 
 #### Daily pull to the owner's notebook (the notebook pulls; the VPS never connects to it)
 
-The notebook (Ubuntu, user `administrator`, hostname `srv-dell`) stays suspended,
+The notebook (Ubuntu, user `<notebook-user>`, hostname `<notebook-host>`) stays suspended,
 wakes itself at 04:00 local (after the 03:30 VPS cron), pulls a fresh dump over SSH
 and goes back to sleep. Dumps land in `~/backups-finanzas/finanzas-YYYYMMDD-HHMM.dump`
 (mode 600, newest 14 kept). This replaces the older hand-made weekly timer.
@@ -1102,7 +1106,7 @@ stderr. The age limit stops repeated pulls from flushing the VPS history):
 ```bash
 sudo install -o root -g root -m 755 /opt/mis-finanzas/deploy/vps/export-latest-backup.sh /opt/mis-finanzas-deploy/export-latest-backup.sh
 tmp="$(mktemp)"
-echo 'administrator ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/export-latest-backup.sh ""' > "$tmp"
+echo '<vps-user> ALL=(root) NOPASSWD: /opt/mis-finanzas-deploy/export-latest-backup.sh ""' > "$tmp"
 sudo visudo -cf "$tmp" \
   && sudo install -m 440 -o root -g root "$tmp" /etc/sudoers.d/finanzas-export-backup
 rm -f "$tmp"
@@ -1110,17 +1114,17 @@ rm -f "$tmp"
 
 The notebook's public key (`~/.ssh/finanzas_backup.pub`, created earlier; create it
 with `ssh-keygen -t ed25519 -N "" -f ~/.ssh/finanzas_backup` if missing) must be in
-the VPS `administrator`'s `~/.ssh/authorized_keys`, bound to that script:
+the VPS `<vps-user>`'s `~/.ssh/authorized_keys`, bound to that script:
 
 ```
-restrict,command="sudo -n /opt/mis-finanzas-deploy/export-latest-backup.sh" ssh-ed25519 AAAA... finanzas-backup@srv-dell
+restrict,command="sudo -n /opt/mis-finanzas-deploy/export-latest-backup.sh" ssh-ed25519 AAAA... finanzas-backup@<notebook-host>
 ```
 
 The notebook must already trust the VPS host key (connect once by hand:
-`ssh -i ~/.ssh/finanzas_backup administrator@<VPS_HOST>` and compare the
+`ssh -i ~/.ssh/finanzas_backup <vps-user>@<VPS_HOST>` and compare the
 fingerprint); the job uses `StrictHostKeyChecking=yes`.
 
-Notebook side (as `administrator`, from a checkout of this repository):
+Notebook side (as `<notebook-user>`, from a checkout of this repository):
 
 ```bash
 # 1. Retire the old weekly user timer/script, if present.
@@ -1136,7 +1140,9 @@ sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup.sh /usr/loca
 sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup-suspend.sh /usr/local/bin/finanzas-backup-suspend
 sudo install -o root -g root -m 755 deploy/notebook/finanzas-backup-sleep-hook.sh /usr/lib/systemd/system-sleep/finanzas-backup
 sudo install -o root -g root -m 644 deploy/notebook/finanzas-backup.service deploy/notebook/finanzas-backup.timer /etc/systemd/system/
-echo 'FINANZAS_BACKUP_HOST=<VPS_HOST>' | sudo tee /etc/default/finanzas-backup >/dev/null
+#    The unit ships with a <notebook-user> placeholder: fill it in with the user running this.
+sudo sed -i "s/<notebook-user>/$USER/g" /etc/systemd/system/finanzas-backup.service
+printf '%s\n' 'FINANZAS_BACKUP_HOST=<VPS_HOST>' 'FINANZAS_BACKUP_USER=<vps-user>' | sudo tee /etc/default/finanzas-backup >/dev/null
 
 # 4. Enable the timer. No sudoers entry is needed on the notebook.
 sudo systemctl daemon-reload
@@ -1144,7 +1150,7 @@ sudo systemctl enable --now finanzas-backup.timer
 systemctl list-timers finanzas-backup.timer      # next run: 04:00
 ```
 
-Why a **system** timer and service (running as `administrator`) instead of a user
+Why a **system** timer and service (running as `<notebook-user>`) instead of a user
 unit: `WakeSystem=true` arms an RTC wake alarm, which needs `CAP_WAKE_ALARM`; user
 managers do not have it, and a user service would also need `loginctl enable-linger`
 to run with nobody logged in.
@@ -1242,7 +1248,7 @@ Pick the smallest step that fixes the problem.
 
   ```bash
   cd /opt/mis-finanzas
-  sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+  sudo -u <deploy-user> env IMAGE_TAG=sha-<previous> \
     docker compose -f deploy/prod/compose.yml up -d --no-build --pull never
   ```
 
@@ -1256,7 +1262,7 @@ Pick the smallest step that fixes the problem.
   ```bash
   cd /opt/mis-finanzas
   git fetch --tags origin && git checkout --detach checkpoint/multi-user-12-s6c
-  sudo -u finanzas-deploy env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
+  sudo -u <deploy-user> env IMAGE_TAG=local docker compose -f deploy/prod/compose.yml up -d --build
   git checkout main
   ```
 
@@ -1273,7 +1279,7 @@ Pick the smallest step that fixes the problem.
 
   ```bash
   sudo cp -a /root/finanzas-env.pre-multiuser.bak /opt/mis-finanzas/deploy/prod/.env
-  sudo chown finanzas-deploy:finanzas-deploy /opt/mis-finanzas/deploy/prod/.env && sudo chmod 600 /opt/mis-finanzas/deploy/prod/.env
+  sudo chown <deploy-user>:<deploy-user> /opt/mis-finanzas/deploy/prod/.env && sudo chmod 600 /opt/mis-finanzas/deploy/prod/.env
   sudo cp -a /root/finanzas.vhost.pre-multiuser.bak /etc/nginx/sites-available/finanzas
   sudo cp -a /root/finanzas-personal.snippet.pre-multiuser.bak /etc/nginx/snippets/finanzas-personal.conf   # if you had one
   sudo cp -a /root/finanzas-device.conf.pre-multiuser.bak /etc/nginx/conf.d/finanzas-device.conf            # if you had one
@@ -1363,7 +1369,7 @@ The ordered checklist (run it after this section's change is merged to `main`):
 1. 15.1 Generate the secrets into Bitwarden.
 2. 15.2 Update the VPS checkout and **reinstall `deploy.sh`** (the old one
    rejects `deploy staging`); check memory.
-3. 15.3 Create `deploy/staging/.env` (mode 600, owner `finanzas-deploy`).
+3. 15.3 Create `deploy/staging/.env` (mode 600, owner `<deploy-user>`).
 4. 15.4 Start the stack the first time by hand and record its tag.
 5. 15.5 nginx site, then TLS with certbot, then the port-80 access-log line.
 6. 15.6 Smoke check; sign in once as the E2E account.
@@ -1412,10 +1418,10 @@ has about 5.6 GB available. If `available` is below 1.5 GB, stop here.
 ```bash
 cd /opt/mis-finanzas
 test ! -e deploy/staging/.env || echo "STOP: deploy/staging/.env exists already; edit it instead"
-sudo install -m 600 -o finanzas-deploy -g finanzas-deploy deploy/staging/.env.example deploy/staging/.env
+sudo install -m 600 -o <deploy-user> -g <deploy-user> deploy/staging/.env.example deploy/staging/.env
 sudoedit deploy/staging/.env       # replace every CHANGE_ME with the Bitwarden values
-sudo ls -l deploy/staging/.env     # -rw------- finanzas-deploy finanzas-deploy
-sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml config --quiet && echo "compose file OK"
+sudo ls -l deploy/staging/.env     # -rw------- <deploy-user> <deploy-user>
+sudo -u <deploy-user> docker compose -f deploy/staging/compose.yml config --quiet && echo "compose file OK"
 ```
 
 `config --quiet` names any variable that is still missing. Values with a `$`
@@ -1432,15 +1438,15 @@ registry login), and the pinned PostgreSQL image (compose runs with
 cd /opt/mis-finanzas
 TAG="$(sudo cat /var/lib/mis-finanzas-deploy/prod.tag)"; echo "$TAG"     # sha-<shortsha>
 docker image inspect "ghcr.io/mcanavari43/mis-finanzas:$TAG" --format '{{.Id}}'
-sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml pull postgres
-sudo -u finanzas-deploy env IMAGE_TAG="$TAG" \
+sudo -u <deploy-user> docker compose -f deploy/staging/compose.yml pull postgres
+sudo -u <deploy-user> env IMAGE_TAG="$TAG" \
   docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
 docker compose -f deploy/staging/compose.yml ps                         # both "healthy" after ~1 minute
 docker logs mis-finanzas-staging 2>&1 | grep 'Created the first admin account'
 curl -fsS http://127.0.0.1:9204/actuator/health; echo                   # {"status":"UP"}
 deploy/vps/smoke-check.sh staging http://127.0.0.1:9204                 # nginx checks skipped on http
 # Give deploy.sh a rollback target for the first pipeline deploy:
-printf '%s\n' "$TAG" | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+printf '%s\n' "$TAG" | sudo -u <deploy-user> tee /var/lib/mis-finanzas-deploy/staging.tag
 ```
 
 The app creates the schema (Flyway) and the E2E account on this first start.
@@ -1588,9 +1594,9 @@ it gets noisy.
 
   ```bash
   cd /opt/mis-finanzas
-  sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+  sudo -u <deploy-user> env IMAGE_TAG=sha-<previous> \
     docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
-  printf '%s\n' sha-<previous> | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+  printf '%s\n' sha-<previous> | sudo -u <deploy-user> tee /var/lib/mis-finanzas-deploy/staging.tag
   ```
 
   Or re-run "Deploy staging" of an older Pipeline run (Actions → the run →
@@ -1610,10 +1616,10 @@ it gets noisy.
 
   ```bash
   cd /opt/mis-finanzas
-  sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down
+  sudo -u <deploy-user> docker compose -f deploy/staging/compose.yml down
   docker volume inspect mis-finanzas-staging-pgdata --format '{{.Name}}'   # must print the STAGING volume
   docker volume rm mis-finanzas-staging-pgdata
-  sudo -u finanzas-deploy env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
+  sudo -u <deploy-user> env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
     docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
   ```
 
@@ -1623,7 +1629,7 @@ it gets noisy.
 
   ```bash
   cd /opt/mis-finanzas
-  sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down     # the volume stays
+  sudo -u <deploy-user> docker compose -f deploy/staging/compose.yml down     # the volume stays
   sudo rm /etc/nginx/sites-enabled/staging.finanzas.omnigestion.app
   sudo nginx -t && sudo systemctl reload nginx
   # Optional, once you are sure: the volume (docker volume rm mis-finanzas-staging-pgdata),

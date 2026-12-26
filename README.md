@@ -2,6 +2,8 @@
 
 A personal expense tracker. Accounts are created by invitation only (multi-user, admin-managed), the UI is in Spanish and Italian, and it installs as a PWA. Receipts can be scanned with the user's **own** AI key (Gemini or OpenRouter), saved encrypted in the app's settings; there are no global provider keys.
 
+**All rights reserved.** The code is published for display only: no license is granted to use, copy, modify or distribute it.
+
 ## Run it locally
 
 Requires JDK 22. Docker is **not** required.

@@ -23,7 +23,7 @@ ante cualquier duda, manda la sección enlazada.
 ## Conectarse y actualizar el checkout
 
 ```bash
-ssh administrator@<vps>
+ssh <vps-user>@<vps>
 cd /opt/mis-finanzas
 git fetch origin
 git checkout main
@@ -88,9 +88,9 @@ docker compose -f deploy/staging/compose.yml ps
 sudo cat /var/lib/mis-finanzas-deploy/staging.tag
 
 # Volver a una imagen anterior (deploy.sh ya lo hace solo si la nueva no arranca)
-sudo -u finanzas-deploy env IMAGE_TAG=sha-<previous> \
+sudo -u <deploy-user> env IMAGE_TAG=sha-<previous> \
   docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
-printf '%s\n' sha-<previous> | sudo -u finanzas-deploy tee /var/lib/mis-finanzas-deploy/staging.tag
+printf '%s\n' sha-<previous> | sudo -u <deploy-user> tee /var/lib/mis-finanzas-deploy/staging.tag
 
 # Smoke check
 deploy/vps/smoke-check.sh staging https://staging.finanzas.omnigestion.app
@@ -105,9 +105,9 @@ por su nombre, nunca con `down -v` ni `prune`):
 
 ```bash
 cd /opt/mis-finanzas
-sudo -u finanzas-deploy docker compose -f deploy/staging/compose.yml down
+sudo -u <deploy-user> docker compose -f deploy/staging/compose.yml down
 docker volume rm mis-finanzas-staging-pgdata
-sudo -u finanzas-deploy env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
+sudo -u <deploy-user> env IMAGE_TAG="$(sudo cat /var/lib/mis-finanzas-deploy/staging.tag)" \
   docker compose -f deploy/staging/compose.yml up -d --no-build --pull never
 ```
 

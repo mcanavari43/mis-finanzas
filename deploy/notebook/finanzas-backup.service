@@ -1,7 +1,8 @@
 # Pulls the nightly PostgreSQL backup from the VPS (deploy/README.md, 14.6).
-# A SYSTEM unit running as `administrator`, not a user unit: waking the machine from
+# A SYSTEM unit running as `<notebook-user>`, not a user unit: waking the machine from
 # suspend (WakeSystem= in the timer) needs CAP_WAKE_ALARM, which user managers lack,
 # and a system service also runs with nobody logged in.
+# <notebook-user> is a placeholder, replaced at install time (README 14.6).
 [Unit]
 Description=Pull the Mis Finanzas database backup from the VPS
 Wants=network-online.target
@@ -9,7 +10,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-User=administrator
+User=<notebook-user>
 # FINANZAS_BACKUP_HOST=<VPS host> (required); see deploy/README.md 14.6.
 EnvironmentFile=/etc/default/finanzas-backup
 
@@ -32,7 +33,7 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/home/administrator/backups-finanzas
+ReadWritePaths=/home/<notebook-user>/backups-finanzas
 RuntimeDirectory=finanzas-backup
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
