@@ -27,12 +27,10 @@
 # gets an image that passed the E2E checks.
 #
 # Environments: staging and prod are referenced so deployments show up in
-# the repo's Environments view. On a PRIVATE repo on the Free plan, environment
-# secrets and protection rules are unavailable, so VPS_* (and, until then,
-# E2E_EMAIL / E2E_PASSWORD) are REPOSITORY secrets. A job with `environment:`
-# reads an environment secret first and falls back to the repository one, so
-# moving them into the environment later needs no change here. See
-# deploy/README.md, "CI/CD" and section 15.
+# the repo's Environments view. VPS_* live in both environments and the E2E_*
+# credentials in `staging`; none of them is a repository secret. Both
+# environments only accept deployments from main. Required reviewers need a
+# public repo on the Free plan. See deploy/README.md, "CI/CD" and section 15.
 name: Pipeline
 
 on:
@@ -284,8 +282,8 @@ jobs:
     # Each browser takes under 2 minutes (setup included); 3 of them are the
     # readiness wait's own cap.
     timeout-minutes: 12
-    # E2E_EMAIL / E2E_PASSWORD (admin) and E2E_USER_EMAIL / E2E_USER_PASSWORD (user): secrets of the
-    # `staging` environment once those are available, until then repository secrets of the same name.
+    # E2E_EMAIL / E2E_PASSWORD (admin) and E2E_USER_EMAIL / E2E_USER_PASSWORD (user) are secrets of
+    # the `staging` environment.
     environment:
       name: staging
       url: https://staging.finanzas.omnigestion.app
